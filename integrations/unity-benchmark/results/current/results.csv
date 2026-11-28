@@ -1,0 +1,11 @@
+run,profile,scene,mode,instances,frames,fps_mean,fps_1pct_low,frame_ms_mean,frame_ms_p95,frame_ms_p99,frame_ms_max,draw_calls_mean,instanced_draw_calls_mean,rendered_triangles_mean,unity_used_mb_max,process_rss_mb_peak,gfx_driver_mb_max,texture_mb,gpu_dedicated_mb_peak,gpu_shared_mb_peak,frustum_inside,frustum_outside,animated_npcs,moving_vehicles,occlusion_data_bytes,lod_transitions,cpu_utilization,gpu_utilization,load_time_s
+probe-umbra,current,city-0100,native,100,600,50.56,46.02,19.78,20.87,21.48,22.0,97.4,0.0,3510513,326,655,208,40,0,380,82,18,50,20,19806,unavailable,unavailable,unavailable,unavailable
+probe-umbra,current,city-0100,no-lods,100,600,44.63,40.9,22.41,23.54,24.11,25.24,147.1,0.0,6082418,327,1372,208,40,0,393,82,18,50,20,19806,unavailable,unavailable,unavailable,unavailable
+probe-umbra,current,city-0100,instancing,100,600,49.48,44.81,20.21,21.29,21.78,23.22,80.8,42.4,3510513,327,1056,208,40,0,393,82,18,50,20,19806,unavailable,unavailable,unavailable,unavailable
+probe-umbra,current,city-0100,occlusion,100,600,50.47,45.15,19.82,21.1,21.63,23.27,97.2,0.0,3510513,327,1096,208,40,0,393,82,18,50,20,19806,unavailable,unavailable,unavailable,unavailable
+probe-umbra,current,city-0100,narrow-frustum,100,600,49.82,44.66,20.07,21.21,21.77,23.19,90.2,0.0,3513188,327,1105,208,40,0,393,67,33,50,20,19806,unavailable,unavailable,unavailable,unavailable
+full-city-0500,current,city-0500,native,500,600,11.25,10.74,88.93,91.94,92.7,94.14,392.9,0.0,17431718,889,2690,761,40,0,1510,317,183,250,100,72237,unavailable,unavailable,unavailable,unavailable
+full-city-0500,current,city-0500,no-lods,500,600,10.6,9.52,94.31,101.26,104.76,105.27,548.9,0.0,25738855,893,1998,761,40,0,1522,317,183,250,100,72237,unavailable,unavailable,unavailable,unavailable
+full-city-0500,current,city-0500,instancing,500,600,11.57,10.8,86.44,89.61,91.12,97.46,333.9,139.3,17431835,893,1998,761,40,0,1523,317,183,250,100,72237,unavailable,unavailable,unavailable,unavailable
+full-city-0500,current,city-0500,occlusion,500,600,11.88,10.87,84.15,90.38,91.76,92.27,382.3,0.0,16747680,893,2001,761,40,0,1522,317,183,250,100,72237,unavailable,unavailable,unavailable,unavailable
+full-city-0500,current,city-0500,narrow-frustum,500,600,11.88,11.13,84.2,87.42,88.82,91.27,337.5,0.0,17023573,893,2005,761,40,0,1522,267,233,250,100,72237,unavailable,unavailable,unavailable,unavailable

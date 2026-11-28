@@ -71,7 +71,7 @@ public sealed class CityBench : MonoBehaviour
         {
             if (only != null && !only.Contains(scenario.name)) continue;
             yield return SceneManager.LoadSceneAsync(scenario.name, LoadSceneMode.Single);
-            var scene = FindFirstObjectByType<CityBenchScene>();
+            var scene = FindAnyObjectByType<CityBenchScene>();
             if (scene == null || (mode == "occlusion" && scene.occlusionBytes <= 0))
             {
                 Debug.LogError($"Missing scene or occlusion bake for {scenario.name}");

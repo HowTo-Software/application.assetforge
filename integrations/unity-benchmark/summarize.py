@@ -36,6 +36,9 @@ def load(path):
         raise ValueError("Some Unity cases have no frame samples.")
 
     device = path / "nvidia-device-memory.csv"
+    windows = path / "windows-gpu-memory.csv"
+    process_gpu = [(datetime.fromisoformat(row["timestamp_utc"]), int(row["dedicated_bytes"]), int(row["shared_bytes"]))
+                   for row in read_rows(windows)] if windows.is_file() else []
     telemetry = defaultdict(list)
     if device.is_file():
         for row in read_rows(device):
@@ -63,6 +66,9 @@ def load(path):
             "peak_device_used_mib": {gpu: max((value for stamp, value in readings if start <= stamp <= end), default=None)
                                      for gpu, readings in telemetry.items()},
         }
+        for index, name in ((1, "dedicated"), (2, "shared")):
+            samples[f"peak_windows_gpu_{name}_bytes"] = max(
+                (row[index] for row in process_gpu if start <= row[0] <= end), default=None)
         for metric in ("draw_calls", "batches", "instanced_draw_calls", "rendered_triangles", "unity_used_bytes",
                        "process_rss_bytes", "gfx_driver_bytes", "texture_bytes"):
             values = [int(row[metric]) for row in rows if row[metric] != ""]
@@ -86,7 +92,8 @@ def compare(current, light):
             raise ValueError(f"Scenario composition differs: {key}")
         changes[key] = {name: candidate[name] - base[name] for name in (
             "mean_fps", "one_percent_low_fps", "p95_frame_ms", "mean_draw_calls", "peak_process_rss_bytes",
-            "peak_gfx_driver_bytes") if candidate[name] is not None and base[name] is not None}
+            "peak_gfx_driver_bytes", "peak_windows_gpu_dedicated_bytes", "peak_windows_gpu_shared_bytes")
+                        if candidate[name] is not None and base[name] is not None}
     return changes
 
 

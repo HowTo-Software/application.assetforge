@@ -19,6 +19,14 @@ public static class CityBenchBuild
     [MenuItem("AssetForge/Build isolated benchmark")]
     public static void Build()
     {
+        // ASSETFORGE_BENCH_PLAYER_ONLY=1: rebuild ONLY the player from the scenes (and baked occlusion data) already in the project: no re-import, no re-bake.
+        // Needed when the player must be rebuilt for a reason that does not change the scenes (e.g. enabling the Umbra module, without which the player ignores the baked data).
+        if (Environment.GetEnvironmentVariable("ASSETFORGE_BENCH_PLAYER_ONLY") == "1")
+        {
+            try { BuildPlayerOnly(); if (Application.isBatchMode) EditorApplication.Exit(0); }
+            catch (Exception error) { Debug.LogException(error); if (Application.isBatchMode) EditorApplication.Exit(1); }
+            return;
+        }
         var build = BuildScenes();
         void Update()
         {
@@ -36,6 +44,34 @@ public static class CityBenchBuild
             }
         }
         EditorApplication.update += Update;
+    }
+
+    private static void BuildPlayerOnly()
+    {
+        var output = Required("ASSETFORGE_PLAYER");
+        var scenarios = JsonUtility.FromJson<CityBench.ScenarioFile>(File.ReadAllText(Required("ASSETFORGE_BENCH_CASES"))).cases;
+        var scenes = new List<string> {$"{Root}/Bootstrap.unity"};
+        scenes.AddRange(scenarios.Select(scenario => $"{Root}/{scenario.name}.unity"));
+        var missing = scenes.Where(path => !File.Exists(path)).ToArray();
+        if (missing.Length > 0) throw new InvalidOperationException("Player-only build needs the existing scenes; missing: " + string.Join(", ", missing));
+        // Same graphics settings as BuildScenes (the pipeline asset already exists in the project).
+        var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>($"{Root}/URP.asset");
+        if (pipeline == null) throw new InvalidOperationException("URP.asset missing: run a full build first.");
+        pipeline.useSRPBatcher = false;
+#if !UNITY_6000_6_OR_NEWER
+        pipeline.supportsDynamicBatching = false;
+#endif
+        EditorUtility.SetDirty(pipeline);
+        GraphicsSettings.defaultRenderPipeline = pipeline;
+        QualitySettings.renderPipeline = pipeline;
+        var buildTarget = BuildTarget.StandaloneWindows64;
+        PlayerSettings.runInBackground = true;
+        PlayerSettings.SetUseDefaultGraphicsAPIs(buildTarget, false);
+        PlayerSettings.SetGraphicsAPIs(buildTarget, new[] {GraphicsDeviceType.Direct3D11});
+        AssetDatabase.SaveAssets();
+        var report = BuildPipeline.BuildPlayer(scenes.ToArray(), output, buildTarget, BuildOptions.Development);
+        if (report.summary.result != BuildResult.Succeeded)
+            throw new InvalidOperationException($"Unity build failed: {report.summary.result}");
     }
 
     private static IEnumerator BuildScenes()
@@ -62,12 +98,17 @@ public static class CityBenchBuild
             AssetDatabase.CreateAsset(pipeline, pipelinePath);
         }
         pipeline.useSRPBatcher = false;
+#if !UNITY_6000_6_OR_NEWER
         pipeline.supportsDynamicBatching = false;
+#endif
         EditorUtility.SetDirty(pipeline);
         GraphicsSettings.defaultRenderPipeline = pipeline;
         QualitySettings.renderPipeline = pipeline;
-        PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneLinux64, false);
-        PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneLinux64, new[] {GraphicsDeviceType.Vulkan});
+        var windows = Application.platform == RuntimePlatform.WindowsEditor;
+        var buildTarget = windows ? BuildTarget.StandaloneWindows64 : BuildTarget.StandaloneLinux64;
+        PlayerSettings.runInBackground = true;
+        PlayerSettings.SetUseDefaultGraphicsAPIs(buildTarget, false);
+        PlayerSettings.SetGraphicsAPIs(buildTarget, new[] {windows ? GraphicsDeviceType.Direct3D11 : GraphicsDeviceType.Vulkan});
         var ground = LoadOrCreateMaterial($"{Root}/Ground.mat", new Color(.22f, .25f, .27f));
 
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -90,14 +131,22 @@ public static class CityBenchBuild
             if (!StaticOcclusionCulling.GenerateInBackground())
                 throw new InvalidOperationException($"Occlusion bake could not start for {scenario.name}");
             while (StaticOcclusionCulling.isRunning) yield return null;
-            city.occlusionBytes = StaticOcclusionCulling.umbraDataSize;
-            if (city.occlusionBytes <= 0) throw new InvalidOperationException($"Occlusion bake failed for {scenario.name}");
+            // Unity 6.6 can generate the asset before reporting a nonzero in-memory size.
+            yield return null;
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, filename);
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            var bake = AssetDatabase.GetDependencies(filename)
+                .FirstOrDefault(path => path.EndsWith("/OcclusionCullingData.asset", StringComparison.Ordinal));
+            if (bake == null || !File.Exists(bake))
+                throw new InvalidOperationException($"Occlusion bake was not linked to {scenario.name}");
+            city.occlusionBytes = new FileInfo(bake).Length;
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, filename);
             scenes.Add(filename);
         }
         AssetDatabase.SaveAssets();
-        var report = BuildPipeline.BuildPlayer(scenes.ToArray(), output, BuildTarget.StandaloneLinux64, BuildOptions.Development);
+        var report = BuildPipeline.BuildPlayer(scenes.ToArray(), output, buildTarget, BuildOptions.Development);
         if (report.summary.result != BuildResult.Succeeded)
             throw new InvalidOperationException($"Unity build failed: {report.summary.result}");
     }
@@ -123,17 +172,27 @@ public static class CityBenchBuild
         UnityEngine.Object.DestroyImmediate(plane.GetComponent<Collider>());
 
         city.buildings = new GameObject[data.buildings];
+        city.bakeOccluders = new GameObject("Bake-only building occluders");
+        city.bakeOccluders.transform.SetParent(city.transform);
         for (var i = 0; i < city.buildings.Length; i++)
         {
             var item = Place(building, city.transform, Parcel(i, side, parcel), i * 90);
             var lod = item.GetComponent<LODGroup>();
+            // Both profiles bake the same archived light mesh, independent of their rendered LOD chain.
+            foreach (var renderer in lod.GetLODs()[1].renderers)
+            {
+                var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                var proxy = new GameObject("Building occluder", typeof(MeshFilter), typeof(MeshRenderer));
+                proxy.transform.SetParent(city.bakeOccluders.transform);
+                proxy.transform.SetPositionAndRotation(renderer.transform.position, renderer.transform.rotation);
+                proxy.transform.localScale = renderer.transform.lossyScale;
+                proxy.GetComponent<MeshFilter>().sharedMesh = mesh;
+                proxy.GetComponent<MeshRenderer>().sharedMaterials = renderer.sharedMaterials;
+                GameObjectUtility.SetStaticEditorFlags(proxy, StaticEditorFlags.OccluderStatic);
+            }
             if (profile == "light") PromoteLighterLevel(lod);
-            var front = lod.GetLODs()[0].renderers;
-            foreach (var renderer in front)
-                GameObjectUtility.SetStaticEditorFlags(renderer.gameObject, StaticEditorFlags.OccluderStatic);
             foreach (var renderer in item.GetComponentsInChildren<MeshRenderer>())
-                GameObjectUtility.SetStaticEditorFlags(renderer.gameObject,
-                    GameObjectUtility.GetStaticEditorFlags(renderer.gameObject) | StaticEditorFlags.OccludeeStatic);
+                GameObjectUtility.SetStaticEditorFlags(renderer.gameObject, StaticEditorFlags.OccludeeStatic);
             city.buildings[i] = item;
         }
         city.npcs = new Animation[data.npcs];
@@ -181,8 +240,8 @@ public static class CityBenchBuild
         }
 
         var area = new GameObject("Occlusion bake volume").AddComponent<OcclusionArea>();
-        area.center = Vector3.up * city.span * .5f;
-        area.size = Vector3.one * city.span * 2.7f;
+        area.center = Vector3.up * city.span * .36f;
+        area.size = new Vector3(1.9f, .80f, 1.9f) * city.span;
         return city;
     }
 

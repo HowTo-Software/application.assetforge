@@ -20,6 +20,7 @@ public sealed class CityBenchScene : MonoBehaviour
     }
 
     public Camera view;
+    public GameObject bakeOccluders;
     public GameObject[] buildings;
     public Animation[] npcs;
     public Vehicle[] vehicles;
@@ -28,6 +29,7 @@ public sealed class CityBenchScene : MonoBehaviour
 
     public void Configure(string mode)
     {
+        bakeOccluders.SetActive(false);
         view.useOcclusionCulling = mode == "occlusion";
         view.fieldOfView = mode == "narrow-frustum" ? 28 : 44;
         foreach (var group in GetComponentsInChildren<LODGroup>())

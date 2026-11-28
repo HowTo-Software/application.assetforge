@@ -18,6 +18,16 @@ Use um diretório de pacotes com `building`, `npc` e `vehicle` do AssetForge. Ca
 
 O exemplo arquivado está na 206 em `~/assetforge-phase3/category-040-unity-packages`. Esse conjunto tem lacunas na cadeia de LOD. O estágio Docker grava os FBXs e as revisões em uma pasta nova e confere o SHA-256 dos GLBs de entrada. Os ensaios incluem derivados experimentais com avisos de revisão. O build registra apenas os níveis disponíveis.
 
+No Windows, copie os pacotes e o diretório de movimento já preparado para a máquina local. O script usa o Editor instalado pelo Hub ou o caminho informado em `-Editor`, seleciona o URP do template local quando disponível e gera um player Direct3D 11. O Editor precisa ter Windows Standalone Build Support e licença ativa. O benchmark coleta memória gráfica dedicada e compartilhada por processo pelo WDDM quando o contador está disponível.
+
+```powershell
+.\integrations\unity-benchmark\run_windows.ps1 -Mode build -Packages C:\Bench\packages -Motion C:\Bench\motion -Output C:\Bench\out -AllowPartial
+.\integrations\unity-benchmark\run_windows.ps1 -Mode build -Profile light -Packages C:\Bench\packages -Motion C:\Bench\motion -Output C:\Bench\out -AllowPartial
+.\integrations\unity-benchmark\run_windows.ps1 -Mode run -Output C:\Bench\out -RunId ab1
+.\integrations\unity-benchmark\run_windows.ps1 -Mode run -Output C:\Bench\out -Profile light -RunId ab1
+python integrations/unity-benchmark/summarize.py C:\Bench\out\current\runs\ab1 C:\Bench\out\light\runs\ab1
+```
+
 ```sh
 export ASSETFORGE_WORKER_IMAGE=assetforge-worker:city-category-040-webp
 export ASSETFORGE_BENCH_ALLOW_PARTIAL=1

@@ -750,3 +750,56 @@ Também usada como referência extra: a torre `reports_out/engines/refs/tower.pn
 7. **Corrigir/reportar o limite do ggml** (`cpy.cu:229`) para habilitar 1536 real no C++ (patch ou issue upstream).
 8. **Workers de produção** (Spark e 4090 ativos) com scheduler FIFO por compatibilidade/disponibilidade/consumo real, provider HTTP em container separado (como `triposr-gpu`), cancelamento/retomada, histórico de versões, upload em massa, painel com visualização interativa — **só depois** da aprovação do piloto. **Não iniciar produção comercial sem aprovação.**
 9. Kits procedurais, Gemini + procedural e híbrido devem competir com as **mesmas** referências/câmeras/luz (ainda não rodados nesta fase); **não são obrigatórios**.
+
+
+---
+
+# BENCHMARK UNITY (Windows nativo, Intel UHD) — estado ao fim da sessão de 2026-11-28
+
+Resultados reais, tabelas, gráficos, limitações e orçamentos sugeridos: **`integrations/unity-benchmark/RESULTS.md`** e `integrations/unity-benchmark/results/current/` (`results.csv`, `results.json`, 6 PNGs). Leia antes de continuar.
+
+## O que foi feito (não repetir)
+
+* O Codex havia deixado: Unity 6000.6.11f1 instalada e licenciada em batch, projeto importado, **oclusão baked** para as 5 cenas (100/500/1.000/2.000/4.096) com oclusores leves, e um player D3D11. O benchmark havia sido encerrado à mão (sem créditos).
+* **Achado**: o player original **ignorava a oclusão** (`'OcclusionCullingData' is not supported because the module Umbra is disabled in the build`), então o modo `occlusion` era idêntico ao `native`. **Correção**: `com.unity.modules.umbra` no `Packages/manifest.json` e **recompilação só do player** (`run_windows.ps1 -Mode build -PlayerOnly`, novo modo em `CityBenchBuild.BuildPlayerOnly`: sem reimportar e sem refazer o bake). Com isso o Umbra passou a atuar (−2,7 % de draw calls e −3,9 % de triângulos a 500 instâncias; nada a 100).
+* Medições do primeiro player (`local-a1`) **descartadas** (arquivadas em `reports_out/engines/unity-local/output/current/runs_discarded/`); 100 e 500 instâncias foram **refeitas com o player final** (`runs/probe-umbra` = city-0100 e `runs/full-city-0500`).
+* `run_sequence.ps1` roda uma cena por vez com **vigia de RAM** (aborta só o benchmark se a RAM livre < 0,7 GB, ou se `frames.csv` parar 12 min) e grava `sequence.csv`. `consolidate.py` gera CSV/JSON/gráficos só de runs com `complete.txt`.
+
+## Estado exato dos dados
+
+| Cena | Estado | Observação |
+| --- | --- | --- |
+| city-0100 | **completa** (5 modos) | `runs/probe-umbra` |
+| city-0500 | **completa** (5 modos) | `runs/full-city-0500` |
+| city-1000 | **abortada por memória** (`aborted_memory`) | RAM livre chegou a 0,02 GB; o 1º modo gravou frames sob pressão extrema e foi **descartado como comprometido** (`runs/full-city-1000` incompleto, não usar) |
+| city-2000 / 4096 | **não executadas** | o vigia abortou na carga (0,46 GB livres) |
+
+Nenhum processo Unity/AssetForgeBench ficou rodando. **Perfil `light` (candidatos otimizados): NÃO foi construído nem medido** (`output/light` não existe; a pasta `input/light` tem só o movimento do NPC). Portanto **não existe comparação atual × otimizado**.
+
+## Máquina usada (completa)
+
+Windows 11 Pro 10.0.26200 · i5-12450H (8 núcleos/12 threads) · 2 × 8 GB 3200 MHz (15,7 GB; ≈ 6,3 GB livres no começo) · Intel UHD Graphics (driver 32.0.101.7082; **0 B de memória dedicada**, só compartilhada) · Unity 6000.6.11f1, URP 17.6.0, Direct3D 11, 1920×1080 em janela, build Development.
+
+## Principais resultados (reais)
+
+* ~**50 FPS a 100 instâncias** e ~**11 FPS a 500** (3,51 M → 17,43 M triângulos). Frame time ≈ 2,3 ms + 5,0 ms por milhão de triângulos: **o gargalo é a geometria na iGPU**, não draw calls (GPU Instancing: −15/−17 % de draws, FPS ±3 %).
+* LOD: `no-lods` renderiza +73 % (100) e +48 % (500) de triângulos. Oclusão: ganho pequeno (câmera aérea). Frustum estreito: −2,4 % de triângulos a 500.
+* **Memória**: ≈ 5 MB de RSS por instância no pico; a 1.000 o player passou de 5 GB e esta máquina de 16 GB ficou sem RAM. Memória Unity 326 → 889 MB; driver 208 → 761 MB; GPU compartilhada ≈ 1,5 GB a 500.
+* Orçamento sugerido (derivado de 2 pontos, **só para esta iGPU, a validar**): ≈ 2,9 M triângulos/frame para 60 FPS e ≈ 6,2 M para 30 FPS; assets atuais têm ≈ 43–55 mil triângulos por instância visível, é preciso ≈ 20 mil. Valores iniciais por categoria no `RESULTS.md` §5.
+* Não coletado (`unavailable`): CPU/GPU %, transições de LOD, tempo de carga.
+
+## Como retomar (Windows; usar `& 'script.ps1'`, **não** `-File`, porque o `$PSScriptRoot` chega vazio com acento no caminho)
+
+```
+# pasta de trabalho: C:\Users\Malaio\Desktop\geração 3D ; <u> = reports_out\engines\unity-local ; entradas = <u>\input ; saída = <u>\output
+& .\integrations\unity-benchmark\run_sequence.ps1 -Output <u>\output -Profile current -Scenes city-1000      # exige RAM livre (fechar navegador/apps antes)
+python integrations\unity-benchmark\consolidate.py --out <u>\results\current --run probe-umbra=<u>\output\current\runs\probe-umbra --run full-city-0500=<u>\output\current\runs\full-city-0500 [--run full-city-1000=...]
+```
+
+## Pendências (ordem sugerida)
+
+1. **Construir e medir o perfil `light`** (`run_windows.ps1 -Mode build -Profile light ...` faz import + bake completos; o bake a 2.000 instâncias já estourou a RAM uma vez: fazer com o PC livre) e comparar com `current` nas mesmas cenas/câmeras (`summarize.py` ou `consolidate.py`).
+2. **Medir 1.000, 2.000 e 4.096 instâncias**: precisam de mais RAM (liberar o PC, ou outra máquina). Sem isso os resultados acima valem só para 100 e 500.
+3. Coletar CPU/GPU %, transições de LOD e tempo de carregamento (hoje `unavailable`), e repetir cada modo para ter variância.
+4. Validar os orçamentos em GPU dedicada (o ajuste linear vem de 2 pontos numa iGPU fraca).
+5. Não iniciar baterias de geração/otimização nem o Projeto Dragão; a RTX 4090 estava em manutenção (a máquina agora reporta 126 GB de RAM e um container novo `assetforge-4090-stage` que **não** foi criado por mim: confirmar com o dono antes de usar; o HANDOFF acima que diz "22 GB de RAM" na 4090 está **desatualizado**).
