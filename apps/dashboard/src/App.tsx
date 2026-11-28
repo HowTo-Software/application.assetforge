@@ -153,7 +153,7 @@ export function App() {
             </NavLink>
           ))}
         </nav>
-        <div className="sidebar-foot">v0.1</div>
+        <div className="sidebar-foot">v0.4.0</div>
       </aside>
       <div className="main">
         <header className="topbar">

@@ -153,7 +153,7 @@ class PreparationParams(StrictModel):
     bake_size: Literal[256, 512, 1024, 2048] = 512
     impostor: bool = False
     projection: Literal["adaptive", "fixed"] = "adaptive"
-    evaluation_profile: Literal["city-screen-v1"] = "city-screen-v1"
+    evaluation_profile: Literal["city-screen-v1", "city-category-v1"] = "city-category-v1"
 
     @model_validator(mode="after")
     def _validate_lods(self):

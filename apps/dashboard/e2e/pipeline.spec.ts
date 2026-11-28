@@ -30,7 +30,7 @@ test("asset preparation offers automatic and manual methods and compares the pub
   });
   await page.route("**/api/v1/workers", (route) => route.fulfill({ json: [{
     id: "wrk_cpu", name: "CPU de otimização", state: "enabled", online: true,
-    capabilities: { features: ["asset.prepare", "asset.prepare-optimization", "asset.prepare-instant", "asset.prepare-screen-v1"] },
+    capabilities: { features: ["asset.prepare", "asset.prepare-optimization", "asset.prepare-instant", "asset.prepare-category-v1"] },
   }] }));
   await page.route("**/api/v1/jobs", (route) => route.fulfill({ status: 201, json: {
     id: "job_optimization_ui", status: "succeeded", asset_version: 2,
@@ -68,7 +68,7 @@ test("screen LOD comparison exposes rejected candidates and the projected size",
     files: [{ name: "quality.json" }] };
   const score = { iso_ne: { silhouette_iou: 0.91, color_mae: 0.06, coverage_error: 0.08, dark_patches: 0 } };
   const variants = [
-    { id: "hull", method: "vehicle_components", triangles: 290, bytes: 150000, primitives: 1,
+    { id: "hull", method: "vehicle_components", triangles: 290, bytes: 150000, primitives: 1, materials: 1, texture_rgba8_mip_bytes: 1048576,
       issues: ["coverage_error"], file: "candidates/hull.glb", preview_prefix: "hull", screen_scores: { 32: score } },
     { id: "fine", method: "planar_proxy_simplified", triangles: 450, bytes: 190000, primitives: 1,
       issues: ["silhouette_iou"], file: "candidates/fine.glb", preview_prefix: "fine", screen_scores: { 32: score } },
@@ -86,6 +86,7 @@ test("screen LOD comparison exposes rejected candidates and the projected size",
   await page.getByLabel("Senha").fill("e2e-admin-password");
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByText("Sem candidato adequado para este LOD")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Texturas RGBA8 estimadas" })).toBeVisible();
   await page.getByRole("button", { name: "32 px" }).click();
   await page.getByRole("button", { name: "Proxy planar simplificado" }).click();
   await expect(page.getByRole("link", { name: "Baixar candidato" })).toHaveAttribute("href", /candidates\/fine\.glb/);

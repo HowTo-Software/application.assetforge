@@ -68,7 +68,7 @@ function PreparationForm({ source, version, initialProfile }: { source: Asset; v
     && worker.capabilities.features?.includes("asset.prepare")
     && (optimized
       ? worker.capabilities.features.includes("asset.prepare-optimization")
-        && worker.capabilities.features.includes("asset.prepare-screen-v1")
+        && worker.capabilities.features.includes("asset.prepare-category-v1")
         && (method !== "instant" || worker.capabilities.features.includes("asset.prepare-instant"))
       : (!(numbers(ratios)[0] < 1) || worker.capabilities.features.includes("asset.prepare-density"))));
   const selectedWorkerId = compatible.some((worker) => worker.id === workerId) ? workerId : "";

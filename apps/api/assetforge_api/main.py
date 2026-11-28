@@ -91,7 +91,7 @@ def create_app(settings: Settings | None = None, *, start_reaper: bool = True) -
             task.cancel()
         db.dispose()
 
-    app = FastAPI(title="AssetForge API", version="0.1.0", lifespan=lifespan,
+    app = FastAPI(title="AssetForge API", version="0.4.0", lifespan=lifespan,
                   description="Self-hosted distributed game asset generation. Integration API for the dashboard, "
                               "workers and AI agents (no arbitrary code or shell execution is exposed).",
                   openapi_url="/api/openapi.json", docs_url="/api/docs", redoc_url=None)

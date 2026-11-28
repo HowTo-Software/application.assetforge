@@ -153,9 +153,9 @@ def test_optimization_routes_only_to_the_requested_capable_worker(client, app, a
         db.add(AssetVersion(asset_id=asset_id, version=1, files=[{"name": "model.glb"}],
                             manifest={"category": "vehicle", "generator_id": "experimental.reconstruct"}))
         db.commit()
-    standard = make_worker(features=("asset.prepare", "blender", "asset.prepare-optimization", "asset.prepare-screen-v1"))
+    standard = make_worker(features=("asset.prepare", "blender", "asset.prepare-optimization", "asset.prepare-category-v1"))
     instant = make_worker(features=("asset.prepare", "blender", "asset.prepare-optimization",
-                                   "asset.prepare-screen-v1", "asset.prepare-instant"))
+                                   "asset.prepare-category-v1", "asset.prepare-instant"))
     params = {"category": "vehicle", "source_version": 1, "height_m": 3.6, "method": "instant",
               "triangle_targets": [6000, 2400, 600], "lod_heights": [0.55, 0.16, 0.04], "impostor": True}
     payload = {"name": "Truck", "job_type": "asset.prepare", "asset_id": asset_id, "params": params}
@@ -186,7 +186,7 @@ def test_optimization_uploads_lods_quality_and_unity_zip(client, app, admin, mak
     source.mkdir(parents=True)
     master = trimesh.creation.icosphere(subdivisions=3).export(file_type="glb")
     (source / "model.glb").write_bytes(master)
-    worker = make_worker(features=("asset.prepare", "blender", "asset.prepare-optimization", "asset.prepare-screen-v1"))
+    worker = make_worker(features=("asset.prepare", "blender", "asset.prepare-optimization", "asset.prepare-category-v1"))
     job = client.post("/api/v1/jobs", headers=admin, json={
         "name": "Unity package", "job_type": "asset.prepare", "asset_id": asset_id,
         "params": {"category": "prop", "source_version": 1, "height_m": 2, "method": "conservative",
@@ -208,7 +208,7 @@ def test_optimization_uploads_lods_quality_and_unity_zip(client, app, admin, mak
     base = f"/api/v1/assets/{asset_id}/files"
     report = client.get(f"{base}/quality.json?version=2", headers=admin).json()
     assert report["master_sha256"] == hashlib.sha256(master).hexdigest()
-    assert report["pipeline_version"] == "0.3.1"
+    assert report["pipeline_version"] == "0.4.0"
     assert report["screen_sizes"] == [512, 256, 128, 64, 32]
     assert len(report["levels"]) == 4
     metadata = client.get(f"{base}/assetforge-import.json?version=2", headers=admin).json()

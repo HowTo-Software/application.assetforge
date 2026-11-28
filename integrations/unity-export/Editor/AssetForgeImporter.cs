@@ -59,15 +59,29 @@ namespace AssetForge
         private static void Build()
         {
             string metadata = AssetDatabase.GetAssetPath(Selection.activeObject);
-            string root = Path.GetDirectoryName(metadata).Replace('\\', '/');
-            Manifest info = JsonUtility.FromJson<Manifest>(File.ReadAllText(metadata));
-            if (info.schema != 2 || info.lods == null || info.lods.Length == 0)
-                throw new InvalidDataException("Expected an AssetForge schema 2 export.");
+            Manifest info = ReadManifest(metadata);
             if (info.missingLods != null && info.missingLods.Length > 0 &&
                 !EditorUtility.DisplayDialog("Incomplete AssetForge LOD chain",
                     "Missing levels: " + string.Join(", ", info.missingLods) +
-                    ". Unity will retain the preceding available mesh until the next supplied threshold.", "Import partial prefab", "Cancel"))
+                    ". Existing levels may become visible outside their measured range.", "Import partial prefab", "Cancel"))
                 return;
+            BuildPrefab(metadata, true);
+        }
+
+        private static Manifest ReadManifest(string metadata)
+        {
+            Manifest info = JsonUtility.FromJson<Manifest>(File.ReadAllText(metadata));
+            if (info.schema != 2 || info.lods == null || info.lods.Length == 0)
+                throw new InvalidDataException("Expected an AssetForge schema 2 export.");
+            return info;
+        }
+
+        public static GameObject BuildPrefab(string metadata, bool allowPartial)
+        {
+            string root = Path.GetDirectoryName(metadata).Replace('\\', '/');
+            Manifest info = ReadManifest(metadata);
+            if (!allowPartial && info.missingLods != null && info.missingLods.Length > 0)
+                throw new InvalidDataException("Incomplete LOD chain. Explicitly allow partial benchmark inputs.");
             Shader lit = Shader.Find("Universal Render Pipeline/Lit");
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
             if (!lit || !unlit) throw new InvalidOperationException("Install and enable URP in this project.");
@@ -96,8 +110,9 @@ namespace AssetForge
                     group.SetLODs(lods.ToArray());
                 }
                 AddCollider(instance, info.collider);
-                PrefabUtility.SaveAsPrefabAsset(instance, root + "/AssetForge.prefab");
+                var prefab = PrefabUtility.SaveAsPrefabAsset(instance, root + "/AssetForge.prefab");
                 AssetDatabase.SaveAssets();
+                return prefab;
             }
             finally { UnityEngine.Object.DestroyImmediate(instance); }
         }

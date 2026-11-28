@@ -48,6 +48,8 @@ def requirements_for(job_type: str, formats: list[str], vram_mb: int = 7000, pro
             features.append("asset.prepare-optimization")
             if params.get("evaluation_profile") == "city-screen-v1":
                 features.append("asset.prepare-screen-v1")
+            elif params.get("evaluation_profile") == "city-category-v1":
+                features.append("asset.prepare-category-v1")
             if params["method"] == "instant":
                 features.append("asset.prepare-instant")
         elif params and params["lod_ratios"][0] < 1:

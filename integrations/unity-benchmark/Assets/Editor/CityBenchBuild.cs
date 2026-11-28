@@ -35,7 +35,9 @@ public static class CityBenchBuild
         public Collision collider;
         public Level[] lods;
         public Surface[] materials;
+        public Impostor impostor;
     }
+    [Serializable] private sealed class Impostor { public string atlas; }
 
     [MenuItem("AssetForge/Build isolated benchmark")]
     public static void Build()
@@ -77,17 +79,26 @@ public static class CityBenchBuild
         var src = Path.Combine(input, category);
         var dst = $"{root}/{category}";
         var meta = JsonUtility.FromJson<Package>(File.ReadAllText(Path.Combine(src, "assetforge-import.json")));
-        if (meta.schema != 1 || meta.units != "meters" || meta.lods.Length == 0)
+        if ((meta.schema != 1 && meta.schema != 2) || meta.units != "meters" || meta.lods.Length == 0)
             throw new InvalidOperationException($"Invalid package: {category}");
         Directory.CreateDirectory(dst);
         File.Copy(Path.Combine(src, "model.fbx"), $"{dst}/model.fbx", true);
+        File.Copy(Path.Combine(src, "assetforge-import.json"), $"{dst}/assetforge-import.json", true);
         foreach (var surface in meta.materials)
         {
             CopyMap(surface.albedo, src, dst);
             CopyMap(surface.normal, src, dst);
             CopyMap(surface.metallicSmoothness, src, dst);
         }
+        if (meta.impostor?.atlas == "impostor/atlas.png")
+        {
+            Directory.CreateDirectory($"{dst}/impostor");
+            File.Copy(Path.Combine(src, meta.impostor.atlas), $"{dst}/{meta.impostor.atlas}", true);
+        }
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        if (meta.schema == 2)
+            return AssetForge.AssetForgeImporter.BuildPrefab($"{dst}/assetforge-import.json",
+                Environment.GetEnvironmentVariable("ASSETFORGE_BENCH_ALLOW_PARTIAL") == "1");
         var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{dst}/model.fbx");
         if (model == null) throw new InvalidOperationException($"FBX import failed: {category}");
         var holder = new GameObject(category);

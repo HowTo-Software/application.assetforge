@@ -10,6 +10,38 @@ import tempfile
 from pathlib import Path
 
 
+def _dimensions(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24:
+        return struct.unpack_from(">II", data, 16)
+    if not data.startswith(b"\xff\xd8"):
+        return None
+    i = 2
+    while i + 9 < len(data) and data[i] == 255:
+        marker = data[i + 1]
+        i += 2
+        if marker == 255:
+            i -= 1
+            continue
+        length = struct.unpack_from(">H", data, i)[0]
+        if marker in (192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207) and length >= 7:
+            height, width = struct.unpack_from(">HH", data, i + 3)
+            return width, height
+        if length < 2:
+            break
+        i += length
+    return None
+
+
+def rgba8_mip_bytes(width, height):
+    total = 0
+    while width >= 1 and height >= 1:
+        total += 4 * width * height
+        if width == height == 1:
+            break
+        width, height = max(1, width // 2), max(1, height // 2)
+    return total
+
+
 def inspect_glb(path: Path) -> dict:
     with path.open("rb") as file:
         magic, version, size = struct.unpack("<4sII", file.read(12))
@@ -24,22 +56,34 @@ def inspect_glb(path: Path) -> dict:
             raise ValueError(f"Missing GLB binary chunk: {path}")
         binary_offset = file.tell()
         image_hashes = set()
+        decoded_bytes = 0
+        unknown_images = 0
         for image in doc.get("images", []):
             view = doc["bufferViews"][image["bufferView"]]
             offset, size = view.get("byteOffset", 0), view["byteLength"]
             if view["buffer"] != 0 or offset < 0 or size < 1 or offset + size > length:
                 raise ValueError(f"Invalid embedded image in {path}")
             file.seek(binary_offset + offset)
-            image_hashes.add(hashlib.sha256(file.read(size)).hexdigest())
+            payload = file.read(size)
+            image_hashes.add(hashlib.sha256(payload).hexdigest())
+            dimensions = _dimensions(payload)
+            decoded_bytes += rgba8_mip_bytes(*dimensions) if dimensions else 0
+            unknown_images += dimensions is None
     counts = []
+    materials = set()
     for mesh in doc["meshes"]:
         for primitive in mesh["primitives"]:
             if primitive.get("mode", 4) != 4:
                 raise ValueError(f"Only triangle primitives are supported: {path}")
             accessor = primitive.get("indices", primitive["attributes"]["POSITION"])
             counts.append(doc["accessors"][accessor]["count"] // 3)
+            if "material" in primitive:
+                materials.add(primitive["material"])
     return {"bytes": path.stat().st_size, "triangles": sum(counts), "primitives": len(counts),
-            "image_sha256": sorted(image_hashes)}
+            "image_sha256": sorted(image_hashes), "materials": len(materials),
+            "textures": len(doc.get("images", [])), "unknown_texture_sizes": unknown_images,
+            "texture_rgba8_mip_bytes": decoded_bytes, "skins": len(doc.get("skins", [])),
+            "animations": [item.get("name", "") for item in doc.get("animations", [])]}
 
 
 def main() -> None:

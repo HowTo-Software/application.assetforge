@@ -12,10 +12,13 @@ case "$mode" in
     : "${UNITY_EDITOR_IMAGE:?set a licensed Unity 6000.0.65f1 Linux Editor image with Linux Build Support}"
     docker run --rm --name assetforge-unity-benchmark-build \
       -e ASSETFORGE_PACKAGES=/packages -e ASSETFORGE_PLAYER=/out/player/AssetForgeBench \
-      -v "$packages:/packages:ro" -v "$src:/template:ro" -v "$out:/out" \
+      -e ASSETFORGE_BENCH_ALLOW_PARTIAL \
+      -v "$packages:/packages:ro" -v "$src:/template:ro" -v "$src/../unity-export:/integration:ro" -v "$out:/out" \
       --entrypoint /bin/bash "$UNITY_EDITOR_IMAGE" -ec '
         mkdir -p /out/project /out/player
         cp -a /template/Assets /template/Packages /template/ProjectSettings /out/project/
+        mkdir -p /out/project/Assets/AssetForgeIntegration
+        cp -a /integration/Editor /integration/Runtime /out/project/Assets/AssetForgeIntegration/
         unity="${UNITY_BIN:-/opt/unity/Editor/Unity}"
         "$unity" -batchmode -nographics -quit -projectPath /out/project \
           -executeMethod CityBenchBuild.Build -logFile /out/build.log
@@ -28,7 +31,8 @@ case "$mode" in
     : "${XAUTHORITY:?set the X11 access file for that display}"
     docker run --rm --name assetforge-unity-benchmark-run --gpus all --network none \
       -e DISPLAY -e XAUTHORITY=/display.auth -e NVIDIA_DRIVER_CAPABILITIES=graphics,display,utility,compute \
-      -e ASSETFORGE_BENCH_OUTPUT=/out/results -v "$out:/out" \
+      -e ASSETFORGE_BENCH_OUTPUT=/out/results -e ASSETFORGE_BENCH_CASES=/cases.json \
+      -v "${ASSETFORGE_BENCH_CASES_FILE:-$src/city-loads.json}:/cases.json:ro" -v "$out:/out" \
       -v "$XAUTHORITY:/display.auth:ro" -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
       --entrypoint /out/player/AssetForgeBench "$UNITY_PLAYER_IMAGE" \
       -force-vulkan -screen-fullscreen 0 -screen-width 1920 -screen-height 1080 -logFile /out/player.log

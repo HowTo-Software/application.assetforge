@@ -1,5 +1,11 @@
 // English translations keyed by the original Portuguese UI messages.
 export const english: Readonly<Record<string, string>> = {
+  "Reconstrução de planos arquitetônicos": "Architectural plane reconstruction",
+  "Reconstrução planar da carroceria": "Vehicle body plane reconstruction",
+  "Malha com suporte nas articulações": "Joint-preserving mesh",
+  "Texturas RGBA8 estimadas": "Estimated RGBA8 texture memory",
+  "Planos arquitetônicos com mais detalhe": "Higher-detail architectural planes",
+  "Carroceria planar com mais detalhe": "Higher-detail planar body",
   "Superfície simplificada com projeção": "Simplified surface with projection",
   "Diferença de cor": "Color difference",
   "Proxy arquitetônico texturizado": "Textured architectural proxy",

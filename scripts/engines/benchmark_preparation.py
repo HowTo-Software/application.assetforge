@@ -74,7 +74,8 @@ def main():
     scripts = Path(__file__).resolve().parent
     revision = hashlib.sha256()
     for name in ("benchmark_preparation.py", "prepare_optimized.py", "city_retopology.py", "city_proxy.py",
-                 "city_quality.py", "lod_profile.py", "prepare_game.py", "optimize_master.py"):
+                 "city_quality.py", "lod_profile.py", "prepare_game.py", "optimize_master.py",
+                 "category_geometry.py", "category_vehicle.py", "category_npc.py"):
         revision.update((scripts / name).read_bytes())
     revision.update((scripts.parents[1] / "pipeline/export/assetforge_export/ai_runner.py").read_bytes())
     for name in ("gltfpack", os.environ["BLENDER_BIN"]):
@@ -95,7 +96,8 @@ def main():
     with (args.output / "lods.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(("asset", "category", "level", "level_status", "candidate", "selected", "method",
-                         "target", "triangles", "bytes", "primitives", "pixels", "worst_iou", "worst_color_mae",
+                         "target", "triangles", "bytes", "primitives", "materials", "textures", "texture_rgba8_mip_bytes",
+                         "pixels", "worst_iou", "worst_color_mae",
                          "worst_interior_missing", "worst_dark_patches", "issues", "package_seconds"))
         for name, report in results.items():
             for entry in report.get("levels", []):
@@ -108,7 +110,8 @@ def main():
                         scores = views.values()
                         writer.writerow((name, report["category"], entry["index"], entry["status"], item["id"],
                                          item is accepted, item["method"], entry["target"], item.get("triangles"),
-                                         item.get("bytes"), item.get("primitives"), pixels,
+                                         item.get("bytes"), item.get("primitives"), item.get("materials"), item.get("textures"),
+                                         item.get("texture_rgba8_mip_bytes"), pixels,
                                          min((v["silhouette_iou"] for v in scores), default=None),
                                          max((v["color_mae"] for v in scores), default=None),
                                          max((v["interior_missing"] for v in scores), default=None),

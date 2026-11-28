@@ -8,7 +8,7 @@ else:
     from city_quality import compare
 
 
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 SIZES = (512, 256, 128, 64, 32)
 CITY_VIEWS = (("iso_ne", 35, 35), ("iso_se", 125, 35),
               ("iso_sw", 215, 35), ("high_nw", 305, 55))

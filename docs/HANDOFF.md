@@ -3,6 +3,18 @@
 Escrito para: outro agente de código (Codex) que vai continuar o trabalho sem o histórico da conversa. A documentação usa PT-BR e o dashboard oferece português e inglês.
 Commits em Conventional Commits; PRs em português **e** inglês. Atribuição nos commits: `Co-Authored-By: <modelo> <noreply@anthropic.com>` se feitos por Claude.
 
+## Pipelines por categoria no AssetForge 0.4.0 · 28/11/2026
+
+O worker anuncia `asset.prepare-category-v1` para o perfil novo. Pedidos que já registraram `city-screen-v1` continuam usando as estratégias anteriores. Os mestres são lidos do mesmo modo, com conferência de SHA-256. Os novos candidatos do modo automático passam pelas mesmas câmeras, alturas e limiares da versão 0.3.1.
+
+- **Construções**. A malha intermediária estima a orientação dominante das fachadas e agrupa planos por direção, altura ou profundidade. Ajusta vértices próximos aos planos suportados, dissolve superfícies coplanares e registra fachadas, coberturas horizontais e áreas inclinadas. Janelas e acabamentos passam pelo baking PBR próximo ou pela transferência da aparência direcional em candidatos mais distantes. Há uma alternativa próxima com mais geometria, sinalizada se exceder o alvo.
+- **Veículos**. A carroceria usa reconstrução planar e uma alternativa volumétrica no LOD1. O LOD2 e o LOD3 mantêm as estratégias da 0.3.1. O GLB experimental separa as faces associadas à carroceria, aos componentes baixos arredondados e ao vidro quando há evidência geométrica ou de material. Mantém posições, UVs e pivôs por peça. Os nomes e pivôs são hipóteses; portas, dobradiças e direção continuam pendentes de verificação.
+- **NPCs**. A redução dá maior peso às regiões de articulação. O teste experimental estima pontos anatômicos, cria 19 ossos e normaliza até quatro pesos por vértice com suavização por adjacência. O GLB inclui materiais e os clipes `Walk` e `Run`. O relatório registra articulações, cobertura de skinning e alongamento de arestas e deslocamento em quadros amostrados. O rig é uma variante separada e requer revisão de pose, topologia e deformação.
+
+Os arquivos experimentais ficam em `experiments/` no ZIP e na lista de arquivos do derivado. A aba **Comparar** mostra a quantidade de materiais e a memória estimada das texturas RGBA8 com mipmaps em malhas. O atlas do impostor usa RGBA8 sem mipmaps, conforme a configuração de importação. A estimativa precede compressão e carregamento pela Unity.
+
+O projeto Unity isolado agora tem cenários de 256 e 1.024 instâncias por categoria, além de misturas de 1.024 e 4.096. O importador do benchmark reutiliza a importação do AssetForge para pacotes com impostores. O runtime registra os contadores disponíveis de desenho, triângulos, materiais, memória e LODs. [Configuração Docker e cenários](../integrations/unity-benchmark/README.md) · [Animações glTF no Blender](https://docs.blender.org/manual/en/4.5/addons/import_export/scene_gltf2.html) · [Contadores na Unity](https://docs.unity.com/en-us/engine/6000.0/manual/analysis/profiler/counters-reference)
+
 ## LODs avaliados pelo tamanho na tela · 28/11/2026
 
 O pipeline `0.3.1` usa quatro câmeras ortográficas em azimutes de 35°, 125°, 215° e 305° com elevações de 35° e 55°. Cada câmera usa o enquadramento do master para medir as versões com 512, 256, 128, 64 e 32 px de altura projetada. `quality.json` registra as medidas por ângulo, candidato e tamanho. A cobertura, os erros de cor e a silhueta são medidos nas vistas alinhadas. As regiões de janelas, portas, rodas e membros são aproximações para triagem visual.

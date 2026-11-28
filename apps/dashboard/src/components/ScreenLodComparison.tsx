@@ -7,6 +7,7 @@ import { Viewer3D } from "./Viewer3D";
 type ScreenScore = { silhouette_iou: number; color_mae: number; interior_missing: number;
   dark_patches: number; coverage_error: number };
 type Candidate = { id: string; method: string; projection?: string | null; issues: string[]; triangles?: number; bytes?: number; primitives?: number;
+  materials?: number; texture_rgba8_mip_bytes?: number;
   file?: string; atlas?: string; preview_prefix?: string; screen_scores?: Record<string, Record<string, ScreenScore>> };
 type Level = { index: number; status: "missing" | "above_target" | "published"; target: number;
   accepted: Candidate | null; attempts: Candidate[] };
@@ -20,6 +21,11 @@ const methods: Record<string, string> = {
   architectural_proxy: "Proxy arquitetônico texturizado", vehicle_components: "Proxy com componentes do veículo",
   planar_proxy_simplified: "Proxy planar simplificado", screen_proxy: "Proxy distante", impostor: "Impostor angular",
   projected_surface: "Superfície simplificada com projeção",
+  architectural_planes: "Reconstrução de planos arquitetônicos",
+  vehicle_planes: "Reconstrução planar da carroceria",
+  architectural_planes_detail: "Planos arquitetônicos com mais detalhe",
+  vehicle_planes_detail: "Carroceria planar com mais detalhe",
+  anatomy_surface: "Malha com suporte nas articulações",
 };
 const findings: Record<string, string> = {
   silhouette_iou: "Silhueta abaixo do limiar", interior_missing: "Aberturas ou partes ausentes",
@@ -46,6 +52,7 @@ export function ScreenLodComparison({ asset, version, token, report }: {
     : level.attempts;
   const selected = candidates.find((entry) => entry.id === selectedId) ??
     candidates.find((entry) => entry.preview_prefix) ?? candidates[0];
+  const hasPayloadMetrics = candidates.some((entry) => entry.materials !== undefined);
   const sourceVersion = Number(asset.manifest?.provenance.source_version);
   const shot = report.frames[view];
   const width = shot ? Math.round(shot.width * pixels / shot.object_height) : pixels;
@@ -106,8 +113,10 @@ export function ScreenLodComparison({ asset, version, token, report }: {
       <h3>{t("Candidatos")}</h3>
       <div className="af-screen-table">
         <table>
-          <thead><tr><th>{t("Método")}</th><th>{t("Triângulos")}</th><th>{t("Tamanho")}</th>
-            <th>{t("Primitivas de renderização")}</th><th>{t("Controle de qualidade")}</th></tr></thead>
+          <thead><tr><th scope="col">{t("Método")}</th><th scope="col">{t("Triângulos")}</th><th scope="col">{t("Tamanho")}</th>
+            <th scope="col">{t("Primitivas de renderização")}</th>
+            {hasPayloadMetrics && <><th scope="col">{t("Materiais")}</th><th scope="col">{t("Texturas RGBA8 estimadas")}</th></>}
+            <th scope="col">{t("Controle de qualidade")}</th></tr></thead>
           <tbody>{candidates.map((entry) => {
             const measured = entry.screen_scores?.[pixels]?.[view];
             return <tr key={entry.id} data-selected={entry.id === selected?.id}>
@@ -118,6 +127,10 @@ export function ScreenLodComparison({ asset, version, token, report }: {
             <td>{entry.triangles === undefined ? "–" : format.format(entry.triangles)}</td>
             <td>{entry.bytes === undefined ? "–" : size(entry.bytes)}</td>
             <td>{entry.primitives ?? "–"}</td>
+            {hasPayloadMetrics && <>
+              <td>{entry.materials ?? "–"}</td>
+              <td>{entry.texture_rgba8_mip_bytes === undefined ? "–" : size(entry.texture_rgba8_mip_bytes)}</td>
+            </>}
             <td>{entry.issues.length ? entry.issues.map((issue) => t(findings[issue] ?? issue)).join(" · ")
               : t(entry.id === level.accepted?.id ? "Publicado" : "Passou na triagem")}
               {measured && <div className="muted">{t("Silhueta")} {percent.format(measured.silhouette_iou)} · {t("Diferença de cor")} {percent.format(measured.color_mae)}</div>}

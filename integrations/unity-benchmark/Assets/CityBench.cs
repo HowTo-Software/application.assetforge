@@ -46,8 +46,10 @@ public sealed class CityBench : MonoBehaviour
         using var draws = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count");
         using var triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
         using var memory = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "Total Used Memory");
+        using var textures = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "Texture Memory");
+        using var materials = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "Material Count");
         using var csv = new StreamWriter(Path.Combine(path, "frames.csv"));
-        csv.WriteLine("scenario,frame,frame_ms,draw_calls,rendered_triangles,used_bytes,visible_lod_switches");
+        csv.WriteLine("scenario,frame,frame_ms,draw_calls,rendered_triangles,used_bytes,visible_lod_switches,texture_bytes,material_count,instances");
         foreach (var scenario in cases)
         {
             if (string.IsNullOrWhiteSpace(scenario.name) || scenario.name.Contains(',') ||
@@ -64,18 +66,21 @@ public sealed class CityBench : MonoBehaviour
                 levels.Add(Array.ConvertAll(group.GetLODs(), level => level.renderers));
             }
             var endOfFrame = new WaitForEndOfFrame();
+            var span = Math.Max(Math.Max(Math.Sqrt(scenario.buildings) * 48, Math.Sqrt(scenario.vehicles) * 9),
+                Math.Sqrt(scenario.npcs) * 3);
+            view.farClipPlane = Mathf.Max(1300, (float)span * 4);
             const int warmUp = 120, frames = 600;
             for (var frame = -warmUp; frame < frames; frame++)
             {
                 var phase = Mathf.Clamp01((float)frame / (frames - 1));
-                var distance = Mathf.Lerp(250, 15, Mathf.PingPong(phase * 2, 1));
+                var distance = Mathf.Lerp(Mathf.Max(250, (float)span * 1.15f), 15, Mathf.PingPong(phase * 2, 1));
                 view.transform.position = new Vector3(distance * 0.6f, distance * 0.45f + 2, -distance);
                 view.transform.LookAt(new Vector3(0, Mathf.Lerp(10, 1.6f, phase), 0));
                 yield return endOfFrame;
                 var switches = CountVisibleLodSwitches();
                 if (frame >= 0)
                     csv.WriteLine(FormattableString.Invariant(
-                        $"{scenario.name},{frame},{Time.unscaledDeltaTime * 1000:F4},{Metric(draws)},{Metric(triangles)},{Metric(memory)},{switches}"));
+                        $"{scenario.name},{frame},{Time.unscaledDeltaTime * 1000:F4},{Metric(draws)},{Metric(triangles)},{Metric(memory)},{switches},{Metric(textures)},{Metric(materials)},{scenario.buildings + scenario.vehicles + scenario.npcs}"));
             }
             csv.Flush();
             Destroy(world);

@@ -129,6 +129,8 @@ def capabilities(cfg: WorkerConfig, blender_bin: str | None, ai: dict | None = N
             features.append("asset.prepare-optimization")
             if (scripts / "lod_profile.py").is_file():
                 features.append("asset.prepare-screen-v1")
+            if (scripts / "category_npc.py").is_file():
+                features.append("asset.prepare-category-v1")
             if shutil.which("instant-meshes"):
                 features.append("asset.prepare-instant")
     vm = psutil.virtual_memory()

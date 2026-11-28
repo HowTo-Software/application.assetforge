@@ -34,6 +34,8 @@ def run_preparation(job: dict, work: Path, emit, threads: int) -> dict:
                     "--projection", params.projection, "--bake-size", str(params.bake_size)])
         if params.impostor:
             cmd.append("--impostor")
+        if params.evaluation_profile == "city-screen-v1":
+            cmd.append("--compatible-screen-v1")
     else:
         flags.append(("lod-ratios", params.lod_ratios))
     for flag, values in flags:
@@ -77,7 +79,8 @@ def run_preparation(job: dict, work: Path, emit, threads: int) -> dict:
                 detail = ", ".join(item.detail or item.name for item in check.errors)
                 raise PipelineError(f"O GLB {lod.file} não passou pela validação estrutural. {detail}")
         paths.append(("quality.json", "report"))
-        for folder, role in (("quality", "preview"), ("impostor", "texture"), ("candidates", "model")):
+        for folder, role in (("quality", "preview"), ("impostor", "texture"), ("candidates", "model"),
+                             ("experiments", "model")):
             paths.extend((item.relative_to(out).as_posix(), "metadata" if item.suffix == ".json" else role)
                          for item in sorted((out / folder).rglob("*")) if item.is_file())
     files = [_file_entry(out / name, out, role, Path(name).suffix[1:]) for name, role in paths]

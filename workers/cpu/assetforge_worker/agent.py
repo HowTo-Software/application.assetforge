@@ -31,7 +31,7 @@ from .policy import lease_gate, parse_active_hours
 from .resources import capabilities, detect_gpus, telemetry
 
 log = logging.getLogger("assetforge.worker")
-WORKER_VERSION = "0.1.0"
+WORKER_VERSION = "0.4.0"
 
 
 class Agent:

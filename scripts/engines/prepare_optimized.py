@@ -16,6 +16,9 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from city_proxy import ORTHOS, bake_views, build_proxy, city_shots, project_surfaces
+from category_geometry import specialized_mesh
+from category_vehicle import split_vehicle
+from category_npc import rig_npc
 from city_retopology import (bake, decimate, finalize_mesh, framing_from, quadriflow,
                              remesh, render, scaffold_mesh, select_only, simplify, tri_count)
 from lod_profile import CITY_VIEWS as VIEWS, SIZES, VERSION, projected_height, screen_concerns, screen_scores
@@ -273,7 +276,8 @@ def export_package(levels, root, args, source_hash, quality, export_height, matr
         select_only(part)
         name = f"lod{i}.glb"
         bpy.ops.export_scene.gltf(filepath=str(root / name), export_format="GLB", use_selection=True, export_tangents=True)
-        count = inspect_glb(root / name)["triangles"]
+        metrics = inspect_glb(root / name)
+        count = metrics["triangles"]
         if not count:
             raise ValueError(f"LOD {i} has no triangles")
         entry = quality["levels"][i]
@@ -281,6 +285,7 @@ def export_package(levels, root, args, source_hash, quality, export_height, matr
         if selected.get("file"):
             (root / selected["file"]).unlink()
         selected["file"] = name
+        selected.update({key: metrics[key] for key in PAYLOAD_METRICS})
         entry.update(triangles=count, bytes=(root / name).stat().st_size, target_met=count <= entry["target"])
         report["lods"].append({"index": i, "relativeHeight": export_height[i], "file": name, "triangles": count,
                                "materialSlots": [item.name if item else "" for item in part.data.materials]})
@@ -294,7 +299,7 @@ def export_package(levels, root, args, source_hash, quality, export_height, matr
     (root / "assetforge-import.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
-def strategies_for(args, level, default):
+def base_strategies(args, level, default):
     if level == 3:
         return [("screen_proxy", None)]
     if level and args.category in ("building", "vehicle"):
@@ -312,6 +317,27 @@ def strategies_for(args, level, default):
     return choices
 
 
+def strategies_for(args, level, default):
+    choices = base_strategies(args, level, default)
+    if args.compatible_screen_v1 or args.method != "auto" or level > 2:
+        return choices
+    if args.category == "building":
+        choices.append(("architectural_planes", "fixed" if level == 0 else None))
+        if level == 0:
+            choices.append(("architectural_planes_detail", "fixed"))
+    elif args.category == "vehicle" and level < 2:
+        choices.append(("vehicle_planes", "fixed" if level == 0 else None))
+        if level == 0:
+            choices.append(("vehicle_planes_detail", "fixed"))
+    elif args.category == "npc":
+        choices.append(("anatomy_surface", "fixed"))
+    return choices
+
+
+PAYLOAD_METRICS = ("triangles", "bytes", "primitives", "materials", "textures",
+                   "texture_rgba8_mip_bytes", "unknown_texture_sizes")
+
+
 def export_candidate(low, matrix, path):
     version = low.copy()
     bpy.context.collection.objects.link(version)
@@ -322,7 +348,7 @@ def export_candidate(low, matrix, path):
     finally:
         bpy.data.objects.remove(version, do_unlink=True)
     result = inspect_glb(path)
-    return {key: result[key] for key in ("triangles", "bytes", "primitives")}
+    return {key: result[key] for key in PAYLOAD_METRICS}
 
 
 def choose_level(context, args, level, target, selection):
@@ -338,7 +364,18 @@ def choose_level(context, args, level, target, selection):
         low = None
         retained = False
         try:
-            if method in ("architectural_proxy", "vehicle_components", "screen_proxy", "planar_proxy_simplified", "projected_surface"):
+            if method in ("architectural_planes", "vehicle_planes", "anatomy_surface",
+                          "architectural_planes_detail", "vehicle_planes_detail"):
+                budget = target * 2 if method.endswith("_detail") else target
+                low, entry["specialization"] = specialized_mesh(scaffold, budget, args.category,
+                                                                 volume=method == "vehicle_planes" and level == 1)
+                if mode is None:
+                    if not (scratch / "projection-south.png").exists():
+                        photos = bake_views(high, framing, scratch, args.threads, load_pixels)
+                    else:
+                        photos = [load_pixels(scratch / f"projection-{name}.png") for name, _, _ in ORTHOS]
+                    project_surfaces(low, framing, photos, scratch)
+            elif method in ("architectural_proxy", "vehicle_components", "screen_proxy", "planar_proxy_simplified", "projected_surface"):
                 if not (scratch / "projection-south.png").exists():
                     photos = bake_views(high, framing, scratch, args.threads, load_pixels)
                 else:
@@ -406,6 +443,42 @@ def choose_level(context, args, level, target, selection):
     return best, result
 
 
+def category_artifacts(root, levels, quality, category):
+    if category not in ("vehicle", "npc"):
+        return
+    folder = root / "experiments"
+    folder.mkdir()
+    file = folder / ("vehicle-parts.glb" if category == "vehicle" else "npc-rig.glb")
+    imported = None
+    try:
+        if category == "vehicle":
+            source = levels.get(1, levels[0])
+            result = split_vehicle(source, file)
+        else:
+            tested = (item for entry in quality["levels"][:2] for item in entry["attempts"]
+                      if item["method"] == "anatomy_surface" and item.get("file"))
+            anatomy = min(tested, key=lambda item: (len(set(item["issues"]) - {"over_target"}), item["triangles"]), default=None)
+            if anatomy:
+                imported = import_mesh(root / anatomy["file"])
+            source = imported or levels.get(1, levels[0])
+            result = rig_npc(source, file)
+            result["topology_source"] = anatomy["method"] if anatomy else "selected_static_derivative"
+            result["static_screen_issues"] = anatomy["issues"] if anatomy else []
+        if file.is_file():
+            stats = inspect_glb(file)
+            result.update({key: stats[key] for key in (*PAYLOAD_METRICS, "skins", "animations")})
+            result["file"] = file.relative_to(root).as_posix()
+            if category == "npc" and (stats["skins"] == 0 or not {"Walk", "Run"}.issubset(stats["animations"])):
+                result["status"] = "invalid_animation_export"
+    except (RuntimeError, ValueError, IndexError, TypeError) as error:
+        result = {"status": "failed", "reason": str(error)}
+    finally:
+        if imported:
+            bpy.data.objects.remove(imported, do_unlink=True)
+    quality["experiment"] = result
+    (folder / "review.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("master", type=Path)
@@ -422,6 +495,7 @@ def main():
     parser.add_argument("--projection", choices=("adaptive", "fixed"), default="adaptive")
     parser.add_argument("--compare-projection", action="store_true", help="Benchmark both projection modes")
     parser.add_argument("--impostor", action="store_true")
+    parser.add_argument("--compatible-screen-v1", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     args.master, args.output_dir = args.master.resolve(), args.output_dir.resolve()
     if args.output_dir.exists() or args.master.is_relative_to(args.output_dir):
@@ -443,7 +517,8 @@ def main():
         evidence = root / "quality"
         evidence.mkdir()
         (root / "candidates").mkdir()
-        high_count = inspect_glb(args.master)["triangles"]
+        original_payload = inspect_glb(args.master)
+        high_count = original_payload["triangles"]
         source = args.master
         if any(args.rotation_deg):
             from mathutils import Euler
@@ -466,6 +541,7 @@ def main():
         quality = {"schema": 2, "pipeline_version": VERSION,
                    "master_sha256": source_hash, "master_triangles": high_count,
                    "master_bytes": args.master.stat().st_size, "category": args.category,
+                   "master_payload": {key: original_payload[key] for key in PAYLOAD_METRICS},
                    "requested_method": args.method, "geometry": shape, "semantic_review_required": True,
                    "views": [name for name, _, _ in VIEWS], "screen_sizes": SIZES,
                    "camera_angles": [{"name": name, "azimuth": az, "elevation": el} for name, az, el in VIEWS],
@@ -488,7 +564,9 @@ def main():
                     view_png(image, evidence / f"{prefix}-{name}.png")
                 impostor = measure(original, images, args, i)
                 impostor.update(id=prefix, method="impostor", projection=None, triangles=2, primitives=1,
-                                bytes=(root / metadata["atlas"]).stat().st_size, target_met=True,
+                                bytes=(root / metadata["atlas"]).stat().st_size, target_met=True, materials=1, textures=1,
+                                texture_rgba8_mip_bytes=4 * metadata["tile_size"]**2 * metadata["columns"] * metadata["rows"],
+                                unknown_texture_sizes=0,
                                 atlas=metadata["atlas"], preview_prefix=prefix,
                                 seconds=round(time.monotonic() - started_atlas, 3))
                 attempts.append(impostor)
@@ -515,6 +593,8 @@ def main():
             quality["levels"].append(level)
         bpy.data.objects.remove(high, do_unlink=True)
         export_package(levels, root, args, source_hash, quality, args.lod_heights, matrix, dimensions, billboard)
+        if not args.compatible_screen_v1:
+            category_artifacts(root, levels, quality, args.category)
         if digest(args.master) != source_hash:
             raise RuntimeError("Master changed during package construction")
         quality["seconds"] = round(time.monotonic() - started, 3)
