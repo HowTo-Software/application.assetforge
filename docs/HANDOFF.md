@@ -3,6 +3,16 @@
 Escrito para: outro agente de código (Codex) que vai continuar o trabalho sem o histórico da conversa. A documentação usa PT-BR e o dashboard oferece português e inglês.
 Commits em Conventional Commits; PRs em português **e** inglês. Atribuição nos commits: `Co-Authored-By: <modelo> <noreply@anthropic.com>` se feitos por Claude.
 
+## Validação em jogo na Unity 6 · 28/11/2026
+
+Prioridade atual é a execução gráfica do projeto isolado `integrations/unity-benchmark`. A matriz tem cidades com 100, 500, 1.000, 2.000 e 4.096 instâncias. Cada variante usa o mesmo percurso de câmera, NPCs com caminhada e corrida e veículos em movimento. Os modos comparam LOD automático, LOD fixo, GPU Instancing, oclusão pré-calculada e um frustum mais estreito. A coleta inclui FPS médio, 1% low, frame time, draw calls, RSS e memória gráfica. O `nvidia-smi` opcional registra o uso do dispositivo, incluindo outros processos. Contadores indisponíveis ficam vazios. [Projeto e execução Docker](../integrations/unity-benchmark/README.md)
+
+O perfil atual e o leve usam os mesmos três masters de referência, com variantes já arquivadas. O leve começa no LOD1 das construções e veículos e usa o LOD1 com rig para NPCs. As rodas identificadas giram no veículo segmentado do perfil atual. Os níveis distantes disponíveis foram mantidos. A cadeia dos pacotes de exemplo tem lacunas, registradas no importador. Os orçamentos anteriores servem como contexto histórico até a medição real.
+
+Foram feitos ensaios direcionados no Blender em Docker, com entradas somente leitura e verificação de hash. Os dois NPCs de benchmark foram reimportados em FBX com 19 ossos e os clipes `Walk` e `Run`. Em um terceiro derivado, com 4.208 triângulos, a nova ligação de pesos por posição e a suavização reduziram o pior p99 de alongamento de arestas nas pernas de 51,8% para 26,6% na caminhada e de 117,2% para 31,2% na corrida. A medição usa ambos os GLBs reimportados e inclui o ajuste de amplitude das passadas. Os NPCs dos perfis atual e leve ainda reprovaram nessa checagem localizada e continuam experimentais.
+
+No caminhão fundido single-view, a seleção por conectividade preservou quatro rodas candidatas e devolveu 532 faces periféricas à carroceria, mantendo 123.117 triângulos no conjunto. Os cortes ainda têm bordas abertas. No veículo dos cenários Unity foram encontradas três rodas candidatas. As amostras e os logs estão em `~/assetforge-phase3/bench-game-validation` na 206. Os pacotes de entrada ficam em `~/assetforge-phase3/category-040-unity-packages`. O Windows e a 206 seguem sem um Editor Unity licenciado detectado. O projeto ainda precisa de importação, bake de oclusão e execução do player na Unity para obter medições reais. A implantação existente e a RTX 4090 em manutenção foram preservadas.
+
 ## Pipelines por categoria no AssetForge 0.4.0 · 28/11/2026
 
 O worker anuncia `asset.prepare-category-v1` para o perfil novo. Pedidos que já registraram `city-screen-v1` continuam usando as estratégias anteriores. Os mestres são lidos do mesmo modo, com conferência de SHA-256. Os novos candidatos do modo automático passam pelas mesmas câmeras, alturas e limiares da versão 0.3.1.

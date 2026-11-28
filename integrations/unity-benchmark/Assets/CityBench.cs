@@ -3,131 +3,116 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using Unity.Profiling;
 using UnityEngine;
+using UnityEngine.Profiling;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 
 public sealed class CityBench : MonoBehaviour
 {
-    [Serializable]
-    private sealed class Scenario
+    [Serializable] public sealed class Scenario
     {
         public string name;
-        public int buildings;
-        public int npcs;
-        public int vehicles;
+        public int buildings, npcs, vehicles;
     }
 
-    [Serializable] private sealed class ScenarioFile { public Scenario[] cases; }
-
-    public GameObject building, npc, vehicle;
-    public Camera view;
-    private readonly List<LODGroup> groups = new();
-    private readonly List<int> current = new();
-    private readonly List<Renderer[][]> levels = new();
+    [Serializable] public sealed class ScenarioFile { public Scenario[] cases; }
+    public Scenario[] scenarios;
+    public string profile;
 
     private IEnumerator Start()
     {
         if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
-            throw new InvalidOperationException("A graphics device is required for a rendering benchmark.");
+        {
+            Debug.LogError("A graphics device is required.");
+            Application.Quit(1);
+            yield break;
+        }
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = -1;
+        DontDestroyOnLoad(gameObject);
         var path = Environment.GetEnvironmentVariable("ASSETFORGE_BENCH_OUTPUT") ?? Application.persistentDataPath;
         Directory.CreateDirectory(path);
+        var modes = (Environment.GetEnvironmentVariable("ASSETFORGE_BENCH_MODES") ??
+            "native,no-lods,instancing,occlusion,narrow-frustum").Split(',');
+        var only = Environment.GetEnvironmentVariable("ASSETFORGE_BENCH_SCENES")?.Split(',');
+        if (modes.Any(mode => mode != "native" && mode != "no-lods" && mode != "instancing" &&
+            mode != "occlusion" && mode != "narrow-frustum") ||
+            (only != null && only.Any(name => !scenarios.Any(item => item.name == name))) ||
+            (modes.Contains("instancing") && !SystemInfo.supportsInstancing))
+        {
+            Debug.LogError("Invalid benchmark cases or missing hardware instancing support.");
+            Application.Quit(1);
+            yield break;
+        }
+
         File.WriteAllText(Path.Combine(path, "environment.txt"),
             $"{Application.unityVersion}\n{SystemInfo.graphicsDeviceName}\n{SystemInfo.graphicsDeviceType}\n" +
-            $"{SystemInfo.processorType}\n{Screen.width}x{Screen.height}\n");
-        var scenarioPath = Environment.GetEnvironmentVariable("ASSETFORGE_BENCH_CASES");
-        var cases = string.IsNullOrEmpty(scenarioPath) ? DefaultCases()
-            : JsonUtility.FromJson<ScenarioFile>(File.ReadAllText(scenarioPath)).cases;
-        if (cases == null || cases.Length == 0)
-            throw new InvalidOperationException("Configure at least one benchmark scenario.");
-
+            $"{SystemInfo.processorType}\n{Screen.width}x{Screen.height}\n{profile}\n" +
+            $"{SystemInfo.systemMemorySize}\n{SystemInfo.graphicsMemorySize}\n");
         using var draws = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count");
+        using var batches = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
+        using var instanced = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Instanced Batched Draw Calls Count");
         using var triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
         using var memory = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "Total Used Memory");
         using var textures = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "Texture Memory");
-        using var materials = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "Material Count");
         using var csv = new StreamWriter(Path.Combine(path, "frames.csv"));
-        csv.WriteLine("scenario,frame,frame_ms,draw_calls,rendered_triangles,used_bytes,visible_lod_switches,texture_bytes,material_count,instances");
-        foreach (var scenario in cases)
+        csv.WriteLine("profile,scenario,mode,instances,frame,frame_ms,draw_calls,batches,instanced_draw_calls," +
+            "rendered_triangles,unity_used_bytes,process_rss_bytes,gfx_driver_bytes,texture_bytes");
+        using var probes = new StreamWriter(Path.Combine(path, "scenes.csv"));
+        probes.WriteLine("profile,scenario,mode,instances,frustum_inside,frustum_outside,occlusion_data_bytes,animated_npcs,moving_vehicles,start_utc,end_utc");
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        var end = new WaitForEndOfFrame();
+        var samples = new List<string>(600);
+        foreach (var scenario in scenarios)
+        foreach (var mode in modes)
         {
-            if (string.IsNullOrWhiteSpace(scenario.name) || scenario.name.Contains(',') ||
-                scenario.buildings < 0 || scenario.npcs < 0 || scenario.vehicles < 0)
-                throw new InvalidOperationException("Invalid benchmark scenario.");
-            var world = new GameObject("Scenario");
-            Place(building, scenario.buildings, world.transform, 48, 1.5f);
-            Place(npc, scenario.npcs, world.transform, 3, 0.2f);
-            Place(vehicle, scenario.vehicles, world.transform, 9, 1.1f);
-            groups.AddRange(world.GetComponentsInChildren<LODGroup>());
-            foreach (var group in groups)
+            if (only != null && !only.Contains(scenario.name)) continue;
+            yield return SceneManager.LoadSceneAsync(scenario.name, LoadSceneMode.Single);
+            var scene = FindFirstObjectByType<CityBenchScene>();
+            if (scene == null || (mode == "occlusion" && scene.occlusionBytes <= 0))
             {
-                current.Add(-1);
-                levels.Add(Array.ConvertAll(group.GetLODs(), level => level.renderers));
+                Debug.LogError($"Missing scene or occlusion bake for {scenario.name}");
+                Application.Quit(1);
+                yield break;
             }
-            var endOfFrame = new WaitForEndOfFrame();
-            var span = Math.Max(Math.Max(Math.Sqrt(scenario.buildings) * 48, Math.Sqrt(scenario.vehicles) * 9),
-                Math.Sqrt(scenario.npcs) * 3);
-            view.farClipPlane = Mathf.Max(1300, (float)span * 4);
-            const int warmUp = 120, frames = 600;
-            for (var frame = -warmUp; frame < frames; frame++)
+            var total = scenario.buildings + scenario.npcs + scenario.vehicles;
+            scene.Configure(mode);
+            scene.Step(.5f);
+            var within = scene.FrustumCount();
+            const int warmup = 120, frames = 600;
+            samples.Clear();
+            DateTimeOffset start = default;
+            for (var frame = -warmup; frame < frames; frame++)
             {
-                var phase = Mathf.Clamp01((float)frame / (frames - 1));
-                var distance = Mathf.Lerp(Mathf.Max(250, (float)span * 1.15f), 15, Mathf.PingPong(phase * 2, 1));
-                view.transform.position = new Vector3(distance * 0.6f, distance * 0.45f + 2, -distance);
-                view.transform.LookAt(new Vector3(0, Mathf.Lerp(10, 1.6f, phase), 0));
-                yield return endOfFrame;
-                var switches = CountVisibleLodSwitches();
-                if (frame >= 0)
-                    csv.WriteLine(FormattableString.Invariant(
-                        $"{scenario.name},{frame},{Time.unscaledDeltaTime * 1000:F4},{Metric(draws)},{Metric(triangles)},{Metric(memory)},{switches},{Metric(textures)},{Metric(materials)},{scenario.buildings + scenario.vehicles + scenario.npcs}"));
+                scene.Step(Mathf.Repeat((float)frame / frames, 1));
+                if (frame == 0) start = DateTimeOffset.UtcNow;
+                yield return end;
+                if (frame < 0) continue;
+                var rss = "";
+                var driver = "";
+                if (frame % 30 == 0)
+                {
+                    process.Refresh();
+                    rss = Positive(process.WorkingSet64);
+                    driver = Positive(Profiler.GetAllocatedMemoryForGraphicsDriver());
+                }
+                samples.Add(FormattableString.Invariant(
+                    $"{profile},{scenario.name},{mode},{total},{frame},{Time.unscaledDeltaTime * 1000:F4},{Metric(draws)},{Metric(batches)},{Metric(instanced)},{Metric(triangles)},{Metric(memory)},{rss},{driver},{Metric(textures)}"));
             }
+            probes.WriteLine($"{profile},{scenario.name},{mode},{total},{within},{total - within}," +
+                $"{scene.occlusionBytes},{scene.npcs.Length},{scene.vehicles.Length},{start:O},{DateTimeOffset.UtcNow:O}");
+            probes.Flush();
+            foreach (var line in samples) csv.WriteLine(line);
             csv.Flush();
-            Destroy(world);
-            groups.Clear();
-            current.Clear();
-            levels.Clear();
-            yield return null;
         }
+        File.WriteAllText(Path.Combine(path, "complete.txt"), "complete\n");
         Application.Quit(0);
     }
 
-    private static Scenario[] DefaultCases() => new[] {
-        new Scenario {name = "empty"},
-        new Scenario {name = "buildings-small", buildings = 12},
-        new Scenario {name = "buildings-large", buildings = 60},
-        new Scenario {name = "npcs-small", npcs = 24},
-        new Scenario {name = "npcs-large", npcs = 160},
-        new Scenario {name = "vehicles-small", vehicles = 12},
-        new Scenario {name = "vehicles-large", vehicles = 80},
-        new Scenario {name = "mixed", buildings = 30, npcs = 100, vehicles = 40},
-    };
-
-    private static string Metric(ProfilerRecorder recorder) => recorder.Valid && recorder.Count > 0
-        ? recorder.LastValue.ToString(CultureInfo.InvariantCulture) : "";
-
-    private static void Place(GameObject prefab, int count, Transform parent, float spacing, float shift)
-    {
-        if (count == 0) return;
-        var side = Mathf.CeilToInt(Mathf.Sqrt(count));
-        for (var i = 0; i < count; i++)
-        {
-            var x = (i % side - (side - 1) * 0.5f + shift) * spacing;
-            var z = (i / side - (side - 1) * 0.5f) * spacing;
-            Instantiate(prefab, new Vector3(x, 0, z), Quaternion.Euler(0, i * 57, 0), parent);
-        }
-    }
-
-    private int CountVisibleLodSwitches()
-    {
-        var switches = 0;
-        for (var i = 0; i < groups.Count; i++)
-        {
-            var previous = current[i];
-            var visible = Array.FindIndex(levels[i], level => Array.Exists(level, renderer => renderer.isVisible));
-            if (visible >= 0 && previous >= 0 && previous != visible) switches++;
-            current[i] = visible;
-        }
-        return switches;
-    }
+    private static string Metric(ProfilerRecorder value) => value.Valid && value.Count > 0
+        ? value.LastValue.ToString(CultureInfo.InvariantCulture) : "";
+    private static string Positive(long value) => value > 0 ? value.ToString(CultureInfo.InvariantCulture) : "";
 }

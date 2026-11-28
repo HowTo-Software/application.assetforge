@@ -1,13 +1,9 @@
 {
   "cases": [
-    {"name":"empty","buildings":0,"npcs":0,"vehicles":0},
-    {"name":"buildings-256","buildings":256,"npcs":0,"vehicles":0},
-    {"name":"buildings-1024","buildings":1024,"npcs":0,"vehicles":0},
-    {"name":"vehicles-256","buildings":0,"npcs":0,"vehicles":256},
-    {"name":"vehicles-1024","buildings":0,"npcs":0,"vehicles":1024},
-    {"name":"npcs-256","buildings":0,"npcs":256,"vehicles":0},
-    {"name":"npcs-1024","buildings":0,"npcs":1024,"vehicles":0},
-    {"name":"mixed-1024","buildings":128,"npcs":640,"vehicles":256},
-    {"name":"mixed-4096","buildings":512,"npcs":2560,"vehicles":1024}
+    {"name": "city-0100", "buildings": 30, "npcs": 50, "vehicles": 20},
+    {"name": "city-0500", "buildings": 150, "npcs": 250, "vehicles": 100},
+    {"name": "city-1000", "buildings": 300, "npcs": 500, "vehicles": 200},
+    {"name": "city-2000", "buildings": 600, "npcs": 1000, "vehicles": 400},
+    {"name": "city-4096", "buildings": 1229, "npcs": 2048, "vehicles": 819}
   ]
 }

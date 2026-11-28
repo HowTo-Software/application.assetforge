@@ -1,17 +1,36 @@
-# Benchmarks AssetForge para Unity
+# Validação de jogo do AssetForge na Unity
 
-Projeto isolado com Unity 6000.0.65f1 e URP 17.0.4. O editor importa três pacotes AssetForge, incluindo pacotes de esquema 2 com impostores, e cria a cena de benchmark, os prefabs, as colisões e os LODGroups. O player usa `city-loads.json` para gerar cenários de 256 e 1.024 instâncias por categoria e cidades mistas de 1.024 e 4.096 instâncias. O enquadramento inicial leva em conta a extensão do cenário.
+Projeto independente em Unity 6000.0.65f1 e URP 17.0.4. O build cria cinco cenas com 100, 500, 1.000, 2.000 e 4.096 instâncias de construções, NPCs e veículos. As cenas usam os mesmos lotes e uma câmera de city builder com deslocamento, giro e aproximação. Os NPCs tocam caminhada e corrida. Os veículos percorrem trajetórias, e as rodas disponíveis giram na variante segmentada.
 
-Extraia os pacotes `building`, `npc` e `vehicle` em um diretório comum. O modo padrão exige os LODs definidos. Para um ensaio exploratório com níveis ausentes, defina `ASSETFORGE_BENCH_ALLOW_PARTIAL=1` no build e registre a escolha na comparação. Use `ASSETFORGE_BENCH_CASES_FILE` para substituir a matriz de cenários. Os rigs experimentais podem ser inspecionados em Blender ou em um importador glTF e ficam fora dos prefabs estáticos desta bateria.
+| Modo | O que muda |
+| --- | --- |
+| `native` | LODGroup e frustum culling da câmera |
+| `no-lods` | Primeiro nível da variante forçado, com o mesmo frustum |
+| `instancing` | Instancing de malhas estáticas com material e malha compartilhados |
+| `occlusion` | Dados de oclusão pré-calculados por cena, com construções como oclusores |
+| `narrow-frustum` | Campo vertical de 28° com a mesma trajetória e oclusão desligada. O controle usa 44° |
 
-```bash
-bash integrations/unity-benchmark/run_docker.sh build /path/packages /path/results
-bash integrations/unity-benchmark/run_docker.sh run /path/packages /path/results
-python integrations/unity-benchmark/summarize.py /path/results/results
+O frustum culling nativo fica ativo em todos os modos. A sonda de frustum conta bounds por instância em uma posição fixa e fica fora da amostragem de frames. A variante de GPU Instancing desliga o SRP Batcher e o dynamic batching nas duas condições para isolar o efeito do instancing. NPCs com skinning rodam como renderizadores skinned. [GPU Instancing](https://docs.unity3d.com/6000.0/Documentation/Manual/GPUInstancing.html) · [Occlusion Culling](https://docs.unity3d.com/6000.0/Documentation/Manual/OcclusionCulling.html)
+
+## Preparar e executar
+
+Use um diretório de pacotes com `building`, `npc` e `vehicle` do AssetForge. Cada perfil reaproveita os arquivos existentes. O perfil `current` usa a cadeia da construção, o veículo segmentado no primeiro nível e o NPC com skinning aplicado ao LOD0. O perfil `light` promove o LOD1 disponível da construção e do veículo e aplica o mesmo rigging ao LOD1 do NPC. O veículo mais leve se desloca com a carroceria inteira. Os perfis preservam os LODs subsequentes presentes nos pacotes, inclusive impostores. Cada NPC animado tem um nível de geometria com culling à distância. Compare os cortes e a animação antes de tomar decisões sobre orçamento geométrico.
+
+O exemplo arquivado está na 206 em `~/assetforge-phase3/category-040-unity-packages`. Esse conjunto tem lacunas na cadeia de LOD. O estágio Docker grava os FBXs e as revisões em uma pasta nova e confere o SHA-256 dos GLBs de entrada. Os ensaios incluem derivados experimentais com avisos de revisão. O build registra apenas os níveis disponíveis.
+
+```sh
+export ASSETFORGE_WORKER_IMAGE=assetforge-worker:city-category-040-webp
+export ASSETFORGE_BENCH_ALLOW_PARTIAL=1
+bash integrations/unity-benchmark/run_docker.sh stage /path/packages /path/bench
+bash integrations/unity-benchmark/run_docker.sh build /path/packages /path/bench current
+bash integrations/unity-benchmark/run_docker.sh build /path/packages /path/bench light
+ASSETFORGE_BENCH_RUN_ID=ab1 bash integrations/unity-benchmark/run_docker.sh run /path/packages /path/bench current
+ASSETFORGE_BENCH_RUN_ID=ab1 bash integrations/unity-benchmark/run_docker.sh run /path/packages /path/bench light
+python integrations/unity-benchmark/summarize.py /path/bench/current/runs/ab1 /path/bench/light/runs/ab1
 ```
 
-O build requer uma imagem do Editor com Linux Build Support e licença ativa provisionada por operação. Informe a imagem em `UNITY_EDITOR_IMAGE`. O player requer uma imagem de runtime com Vulkan e X11, indicada em `UNITY_PLAYER_IMAGE`, e um display acelerado com `DISPLAY` e `XAUTHORITY`. O editor pode compilar com `-nographics`. O player mede os frames com o dispositivo gráfico ativo.
+O build requer `UNITY_EDITOR_IMAGE` com Editor ativado e Linux Build Support. O player requer `UNITY_PLAYER_IMAGE` com Vulkan e X11 e uma sessão gráfica acessível via `DISPLAY` e `XAUTHORITY`. Use `ASSETFORGE_BENCH_GPU=device=0` ou o UUID da GPU se precisar escolher o dispositivo Docker. O estágio do Blender pode rodar sem Editor. Use `ASSETFORGE_BENCH_CASES_FILE` no build para substituir a matriz e `ASSETFORGE_BENCH_SCENES=city-0100` ou `ASSETFORGE_BENCH_MODES=native,instancing` no player para um ensaio menor. Use o mesmo dispositivo, resolução, ordem de casos e condições de carga nos dois perfis.
 
-O CSV inclui frame time, draw calls, triângulos submetidos ao renderizador, memória usada, memória de texturas, contagem de materiais, total de instâncias e mudanças de LOD entre níveis visíveis consecutivos. As colunas de contador permanecem vazias se o player não os expuser. O resumo inclui FPS médio e percentis de frame time. Compare com a mesma matéria-prima, qualidade gráfica, cenário e hardware.
+O player registra 600 frames após 120 de aquecimento. O 1% low é o inverso da média do tempo dos 1% de frames mais lentos. O CSV inclui draw calls, lotes, triângulos, memória Unity, RSS do processo e alocação do driver gráfico. Contadores indisponíveis ficam vazios. Com `ASSETFORGE_BENCH_VRAM_SAMPLE=1` e `nvidia-smi` acessível, o player também coleta memória usada por GPU via Docker. O valor do dispositivo inclui outros processos. A alocação do driver da Unity é reportada separadamente. O resumo recusa ensaios incompletos e rejeita comparações com composição, resolução ou dispositivo divergentes. [Contadores da Unity](https://docs.unity3d.com/6000.0/Documentation/Manual/ProfilerRendering.html) · [Memória do driver](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Profiling.Profiler.GetAllocatedMemoryForGraphicsDriver.html)
 
-Referências [ProfilerRecorder](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Unity.Profiling.ProfilerRecorder.html) · [Contadores da Unity](https://docs.unity3d.com/6000.0/Documentation/Manual/ProfilerRendering.html)
+Os ensaios gráficos desta matriz ainda aguardam um Editor licenciado e um player rodando com GPU. Os FBXs foram exportados e reimportados no Blender em Docker.
