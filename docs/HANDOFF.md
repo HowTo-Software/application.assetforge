@@ -20,6 +20,22 @@ Em **Biblioteca → Comparar**, escolha o LOD, o tamanho em pixels, a câmera e 
 
 Em um host Docker, `bash scripts/engines/verify_preparation_docker.sh` constrói o worker e exercita o roteamento, a publicação de candidatos e a exportação. O script pode testar uma imagem já construída com `ASSETFORGE_PREP_SKIP_BUILD=1` e `ASSETFORGE_PREP_IMAGE` apontando para a tag local. O benchmark grava em `run.json` a impressão digital dos scripts, executáveis e parâmetros. A retomada recusa versões incompatíveis e verifica os hashes dos masters.
 
+A 206 construiu `assetforge-central:city-screen-031` e `assetforge-worker:city-screen-031` com Docker. Os dois testes de integração da preparação passaram nessa imagem. A implantação usa `~/assetforge-phase3/lod-screen-031.override.yml` após `workflow.override.yml` e recriou somente `api` e `worker-cpu`. Os IDs dos demais contêineres coincidiram antes e depois. A API confirmou prontidão do PostgreSQL e do armazenamento, e o worker CPU anunciou `asset.prepare-screen-v1`. Para rollback, use o Compose de produção com o `workflow.override.yml` anterior e recrie somente esses dois serviços. A RTX 4090 permanece em manutenção.
+
+O piloto dedicado ao caminhão `veh_industrial_001_sv_1024_4090` publicou um proxy de **448 triângulos no LOD2** e um impostor de **dois triângulos no LOD3**. O LOD1 ficou ausente por perda de detalhe no proxy de 1.126 triângulos. O proxy de 290 triângulos do LOD2 reprovou em silhueta e área projetada. A folha `reports_out/engines/city-lod-031/truck/caminhao-lods-por-pixel.jpg` mostra as alternativas em todos os tamanhos medidos. O piloto na imagem de produção usa o mesmo código do benchmark, com duas threads e a escala de 3,6 m.
+
+A bateria final rodou os 40 masters em Docker na 206, com o código montado como somente leitura, seis processos de três threads e o fingerprint `745b69022807bd6438146784f6995a0c766b89eb91cccfe1caaeb6df32c5e387`. Os 40 SHA-256 coincidiram com a bateria anterior. Houve 361 candidatos medidos nas quatro câmeras e mediana de 75,1 s por master. A altura nativa do master foi de pelo menos 515 px em cada câmera. A tabela conta os níveis que passaram na triagem e atingiram o alvo de triângulos.
+
+| Categoria | Masters | LOD0 | LOD1 | LOD2 | LOD3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Construções | 16 | 0 | 2 | 0 | 14 |
+| Veículos | 12 | 0 | 4 | 8 | 12 |
+| NPCs | 12 | 0 | 5 | 0 | 0 |
+
+Todos os LOD0 ficaram acima do alvo. Os quatro LOD1 de veículos com proxy de componentes usaram 614 a 810 triângulos. Os oito LOD2 de veículos usaram 382 a 450, com seis proxies planares simplificados e dois proxies de componentes. No caminhão, o LOD2 teve IoU mínima de 95,08% em 128/64 px e ocupou 320.312 bytes. O impostor teve IoU mínima de 90,08% em 64/32 px e o atlas ocupou 1.121.035 bytes. Os 26 LOD3 selecionados foram impostores. Um proxy arquitetônico residencial de 36 triângulos também passou no LOD3 e ficou disponível como alternativa ao impostor. Houve 75 níveis sem candidato adequado.
+
+Na 206, os resultados estão em `~/assetforge-phase3/lod-screen-031-archive40`. A cópia local fica em `reports_out/engines/city-lod-031` com `run.json`, `results.json` e `lods.csv`. Os 10 cenários Playwright e os 11 testes unitários do dashboard passaram. As escolhas de câmera, altura projetada e download do candidato foram exercitadas no navegador. A importação e o custo por quadro na Unity ainda precisam de validação no Editor.
+
 ## Preparação integrada de assets · 28/11/2026
 
 A tela **Preparação de assets** aceita seleção automática ou manual de híbrido planar, voxel com baking, Instant Meshes, QuadriFlow e gltfpack conservador. Os alvos de Low, Mid e High Poly são editáveis e provisórios. O perfil Master integral continua disponível na exportação clássica. O worker anuncia o pipeline quando encontra Blender e gltfpack e anuncia Instant Meshes separadamente. Os leases continuam entregando o GLB da versão original. O SHA-256 é conferido ao final da preparação.
