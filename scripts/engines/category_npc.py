@@ -81,7 +81,7 @@ def bind(obj, specs, points, height, relative, lateral, mid):
     bpy.ops.object.mode_set(mode="OBJECT")
     names = list(specs)
     distances = np.empty((len(points), len(names)), dtype=np.float32)
-    # Side and height priors keep fused limbs from binding across the midline.
+    # Use side and height priors to avoid weighting a leg to the opposite chain.
     for i, name in enumerate(names):
         head, tail, _ = specs[name]
         point = points - np.asarray(head, dtype=np.float32)
@@ -100,12 +100,25 @@ def bind(obj, specs, points, height, relative, lateral, mid):
     edges = np.empty(len(obj.data.edges) * 2, dtype=np.int32)
     obj.data.edges.foreach_get("vertices", edges)
     left, right = edges.reshape(-1, 2).T
-    degree = np.bincount(edges, minlength=len(points))[:, None]
-    for _ in range(4):
+    # glTF duplicates vertices at UV seams. Smooth and assign weights per position so
+    # coincident vertices stay coincident in linear skinning without touching UVs.
+    spatial, shared = np.unique(np.rint((points - points.min(axis=0)) / (height * 1e-5)).astype(np.int64),
+                                axis=0, return_inverse=True)
+    count = np.bincount(shared)[:, None]
+    merged = np.zeros((len(count), len(names)), dtype=weight.dtype)
+    np.add.at(merged, shared, weight)
+    weight = merged / count
+    links = np.unique(np.sort(shared[edges].reshape(-1, 2), axis=1), axis=0)
+    links = links[links[:, 0] != links[:, 1]]
+    a, b = links.T
+    strength = 1 / np.maximum(np.linalg.norm(spatial[a] - spatial[b], axis=1) * 1e-5, .002)
+    degree = (np.bincount(a, strength, minlength=len(count)) + np.bincount(b, strength, minlength=len(count)))[:, None]
+    for _ in range(6):
         smooth = np.zeros_like(weight)
-        np.add.at(smooth, left, weight[right])
-        np.add.at(smooth, right, weight[left])
+        np.add.at(smooth, a, weight[b] * strength[:, None])
+        np.add.at(smooth, b, weight[a] * strength[:, None])
         weight = np.where(degree > 0, .65 * weight + .35 * smooth / np.maximum(degree, 1), weight)
+    weight = weight[shared]
     for group in list(obj.vertex_groups):
         obj.vertex_groups.remove(group)
     groups = [obj.vertex_groups.new(name=name) for name in names]
@@ -120,7 +133,7 @@ def bind(obj, specs, points, height, relative, lateral, mid):
     obj.parent = rig
     mod = obj.modifiers.new("Four-influence skin", "ARMATURE")
     mod.object = rig
-    mod.use_deform_preserve_volume = True
+    mod.use_deform_preserve_volume = False
     return rig, left, right
 
 
@@ -133,9 +146,9 @@ def _pose(rig, lateral, height, phase, run, frame):
         step = sign * sway
         name = bone.name.split(".")[0]
         if name == "thigh":
-            angle = step * (40 if run else 27)
+            angle = step * (33 if run else 25)
         elif name == "shin":
-            angle = -max(0, -step) * (58 if run else 44)
+            angle = -max(0, -step) * (48 if run else 40)
         elif name == "foot":
             angle = -step * (15 if run else 10)
         elif name == "upper_arm":
@@ -160,6 +173,8 @@ def locomotion(rig, obj, points, edges, height, lateral):
     left, right = edges
     base = np.linalg.norm(points[left] - points[right], axis=1)
     useful = base > height * .0005
+    rest_z = (points[:, 2] - points[:, 2].min()) / height
+    leg_edges = useful & (np.maximum(rest_z[left], rest_z[right]) < .54)
     report = {}
     tracks = []
     animation = rig.animation_data_create()
@@ -168,17 +183,20 @@ def locomotion(rig, obj, points, edges, height, lateral):
         animation.action = action
         for frame in range(1, frames + 2, 2):
             _pose(rig, lateral, height, math.tau * (frame - 1) / frames, run, frame)
-        max_move, worst, lowest = 0.0, 0.0, float(points[:, 2].min())
+        max_move, worst, leg_worst, lowest = 0.0, 0.0, 0.0, float(points[:, 2].min())
         for frame in range(1, frames + 2, 2):
             scene.frame_set(frame)
             evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
             deformed = _coords(evaluated.data.vertices, "co", 3)
             distances = np.linalg.norm(deformed[left] - deformed[right], axis=1)
             worst = max(worst, float(np.quantile(abs(distances[useful] / base[useful] - 1), .95)))
+            if leg_edges.any():
+                leg_worst = max(leg_worst, float(np.quantile(abs(distances[leg_edges] / base[leg_edges] - 1), .99)))
             max_move = max(max_move, float(np.linalg.norm(deformed - points, axis=1).max() / height))
             lowest = min(lowest, float(deformed[:, 2].min()))
         report[name] = {"frames": frames, "samples": frames // 2 + 1, "duration_seconds": frames / 24,
-                        "edge_strain_p95_worst": worst, "max_vertex_motion_fraction": max_move,
+                        "edge_strain_p95_worst": worst, "leg_edge_strain_p99_worst": leg_worst,
+                        "max_vertex_motion_fraction": max_move,
                         "ground_penetration_fraction": (float(points[:, 2].min()) - lowest) / height}
         slot = animation.action_slot
         animation.action = None
@@ -195,7 +213,7 @@ def locomotion(rig, obj, points, edges, height, lateral):
     return report
 
 
-def rig_npc(source, output):
+def rig_npc(source, output, fbx=None):
     obj = source.copy()
     obj.data = source.data.copy()
     obj.name = "Humanoid"
@@ -207,12 +225,17 @@ def rig_npc(source, output):
         clips = locomotion(rig, obj, points, (left, right), height, lateral)
         unbound = sum(not vertex.groups for vertex in obj.data.vertices)
         issues = [name for name, test in clips.items() if test["edge_strain_p95_worst"] > .35
+                  or test["leg_edge_strain_p99_worst"] > .50
                   or test["ground_penetration_fraction"] > .09 or test["max_vertex_motion_fraction"] < .08]
         if unbound or min(feet.values()) < 8:
             issues.append("landmarks_or_weights")
         select([rig, obj])
         bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", use_selection=True,
                                   export_animation_mode="NLA_TRACKS", export_tangents=True)
+        if fbx:
+            bpy.ops.export_scene.fbx(filepath=str(fbx), use_selection=True, add_leaf_bones=False,
+                                     bake_anim_use_nla_strips=True, bake_anim_use_all_actions=False,
+                                     bake_anim_simplify_factor=0, path_mode="COPY", embed_textures=True)
         return {"status": "failed_motion_screen" if issues else "needs_review", "bones": len(specs),
                 "unbound_vertices": unbound, "skin_vertices": len(points), "foot_landmark_samples": feet,
                 "issues": issues, "clips": clips}

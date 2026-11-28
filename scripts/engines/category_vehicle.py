@@ -37,6 +37,41 @@ def _paint(mesh, faces):
     return colors
 
 
+def _wheel_patch(mesh, mask, welded, centers, pivot_2d, forward, span):
+    """Connect candidate faces across UV seams and select the tire-sized patch."""
+    indices = np.flatnonzero(mask)
+    if len(indices) < 12:
+        return None
+    edges = {}
+    parents = {int(i): int(i) for i in indices}
+
+    def root(i):
+        while parents[i] != i:
+            parents[i] = parents[parents[i]]
+            i = parents[i]
+        return i
+
+    for i in indices:
+        for a, b in mesh.polygons[int(i)].edge_keys:
+            key = tuple(sorted((int(welded[a]), int(welded[b]))))
+            if key[0] != key[1]:
+                neighbor = edges.setdefault(key, int(i))
+                parents[root(int(i))] = root(neighbor)
+    groups = {}
+    for i in indices:
+        groups.setdefault(root(int(i)), []).append(i)
+    patch = np.asarray(max(groups.values(), key=len))
+    if len(patch) < 12 or len(patch) < .35 * len(indices):
+        return None
+    coords = centers[patch][:, [forward, 2]]
+    if (np.ptp(coords, axis=0) < span * .45).any():
+        return None
+    # Use the trimmed tread boundary to center the axle, dropping isolated spikes.
+    bounds = np.quantile(coords, [.05, .95], axis=0)
+    center = np.clip(bounds.mean(axis=0), pivot_2d - span * .2, pivot_2d + span * .2)
+    return patch, center, len(indices)
+
+
 def classify(obj):
     mesh = obj.data
     coords = _coords(mesh.vertices, "co", 3)
@@ -48,6 +83,7 @@ def classify(obj):
     forward = int(np.argmax(extent[:2]))
     lateral = 1 - forward
     vertices = (coords - origin) / extent
+    _, welded = np.unique(np.rint(vertices * 100_000).astype(np.int64), axis=0, return_inverse=True)
     normalized = (centers - origin) / extent
     length, width, z = normalized[:, forward], normalized[:, lateral], normalized[:, 2]
     labels = np.full(len(centers), "body", dtype=object)
@@ -67,15 +103,17 @@ def classify(obj):
             axis, height = (lo + hi) / 2
             radius_l, radius_z = np.maximum((hi - lo) * .70, .018)
             mask = side_faces & (((length - axis) / radius_l)**2 + ((z - height) / radius_z)**2 <= 1.25)
-            if mask.sum() < 12:
+            connected = _wheel_patch(mesh, mask, welded, normalized, np.array([axis, height]), forward, hi - lo)
+            if connected is None:
                 continue
+            patch, (axis, height), region_faces = connected
             label = f"wheel_{side}_{axle}"
-            labels[mask] = label
+            labels[patch] = label
             center = np.zeros(3)
-            center[[forward, lateral, 2]] = [axis, np.median(evidence[:, lateral]), height]
+            center[[forward, lateral, 2]] = [axis, np.median(width[patch]), height]
             parts[label] = {"pivot": origin + center * extent, "axis_blender": lateral,
-                            "evidence": "low_side_round_component", "confidence": "review",
-                            "face_count": int(mask.sum())}
+                            "evidence": "connected_tire_candidate", "confidence": "review",
+                            "face_count": len(patch), "region_faces": region_faces}
     material_names = [mat.name.casefold() if mat else "" for mat in mesh.materials]
     declared = np.asarray([bool(material_names and any(x in material_names[min(p.material_index, len(material_names)-1)]
                                                         for x in ("glass", "window", "vidro", "windscreen")))
@@ -94,8 +132,19 @@ def classify(obj):
     return labels, parts
 
 
-def split_vehicle(source, output):
+def _open_edges(bm, extent):
+    counts = {}
+    for edge in bm.edges:
+        if edge.is_boundary:
+            ends = [tuple(round(float(c) / extent * 100_000) for c in vertex.co) for vertex in edge.verts]
+            key = tuple(sorted(ends))
+            counts[key] = counts.get(key, 0) + 1
+    return sum(value == 1 for value in counts.values())
+
+
+def split_vehicle(source, output, fbx=None):
     labels, parts = classify(source)
+    extent = max(source.dimensions)
     created = []
     try:
         for name, part in parts.items():
@@ -110,6 +159,7 @@ def split_vehicle(source, output):
                 bm.from_mesh(mesh)
                 bm.faces.ensure_lookup_table()
                 bmesh.ops.delete(bm, geom=[face for face in bm.faces if not chosen[face.index]], context="FACES")
+                part["open_edges"] = _open_edges(bm, extent)
                 bm.to_mesh(mesh)
             finally:
                 bm.free()
@@ -122,6 +172,8 @@ def split_vehicle(source, output):
             return {"status": "no_distinct_parts", "parts": parts, "unresolved": ["wheels", "glass", "doors", "hinges"]}
         select(created)
         bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB", use_selection=True, export_tangents=True)
+        if fbx:
+            bpy.ops.export_scene.fbx(filepath=str(fbx), use_selection=True, path_mode="COPY", embed_textures=True)
         return {"status": "needs_review", "parts": parts, "unresolved": ["doors", "hinges", "steering"],
                 "triangles_before": sum(len(p.vertices) - 2 for p in source.data.polygons),
                 "triangles_after": sum(len(p.vertices) - 2 for obj in created for p in obj.data.polygons)}
