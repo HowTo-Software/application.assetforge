@@ -13,6 +13,16 @@ from pathlib import Path
 def _dimensions(data):
     if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24:
         return struct.unpack_from(">II", data, 16)
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        kind = data[12:16]
+        if kind == b"VP8X" and len(data) >= 30:
+            return tuple(1 + int.from_bytes(data[start:start + 3], "little") for start in (24, 27))
+        if kind == b"VP8L" and len(data) >= 25 and data[20] == 0x2f:
+            packed = int.from_bytes(data[21:25], "little")
+            return 1 + (packed & 0x3fff), 1 + ((packed >> 14) & 0x3fff)
+        if kind == b"VP8 " and len(data) >= 30 and data[23:26] == b"\x9d\x01\x2a":
+            return tuple(size & 0x3fff for size in struct.unpack_from("<HH", data, 26))
+        return None
     if not data.startswith(b"\xff\xd8"):
         return None
     i = 2
