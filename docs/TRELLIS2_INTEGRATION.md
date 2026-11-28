@@ -70,7 +70,7 @@ de preview (`mesh_renderer`, `pbr_mesh_renderer`, `trellis2_texturing`; o nvdiff
   histórico de versões, cancelamento/retomada.
 * Orçamentos por categoria (NPC, veículo, casa, arranha-céu, prédio público, indústria, vegetação, monumento, objeto urbano): reaproveitar
   `CATEGORY_BUDGETS` e acrescentar texturas, dimensões, escala e pivot.
-* 4090 (203): candidata a worker auxiliar **só nas configurações que cabem** em 24 GB de VRAM e 22 GB de RAM (provavelmente 512/1024); **hipótese, ainda
+* 4090 (203): candidata a worker auxiliar **só nas configurações que cabem** em 24 GB de VRAM e 22 GB de RAM (configuração ANTERIOR: em 2026-11-28 o sistema da 203 passou a reportar ≈ 123 GiB de RAM, `MemTotal` 129.358.240 kB; a RAM física instalada não foi confirmada e a máquina está em manutenção; ver docs/HANDOFF.md) (provavelmente 512/1024); **hipótese, ainda
   não medida**.
 
 ## 5. Bloqueios e pendências

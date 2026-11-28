@@ -12,6 +12,7 @@ param(
     [string]$Scenes,
     [string]$Modes,
     [switch]$AllowPartial,
+    [switch]$Utilization, # also sample CPU % of the player process and GPU 3D-engine % (WMI, every 2 s) into windows-utilization.csv; adds a little sampling overhead, so keep it off for the official FPS runs
     [switch]$PlayerOnly   # rebuild only the player from the scenes/occlusion data already in the project (no re-import, no re-bake)
 )
 $ErrorActionPreference = 'Stop'
@@ -106,16 +107,28 @@ $p = Start-BenchProcess $player @('-force-d3d11','-screen-fullscreen','0','-scre
     '-logFile',(Join-Path $result 'player.log')) $envs
 $ram = [IO.StreamWriter]::new((Join-Path $result 'windows-process-memory.csv'))
 $gpu = if ($hasGpuCounters) { [IO.StreamWriter]::new((Join-Path $result 'windows-gpu-memory.csv')) }
+$util = if ($Utilization) { [IO.StreamWriter]::new((Join-Path $result 'windows-utilization.csv')) }
+$logical = (Get-CimInstance Win32_Processor | Measure-Object NumberOfLogicalProcessors -Sum).Sum
 try {
     $ram.WriteLine('timestamp_utc,rss_bytes')
     if ($gpu) { 
         $gpu.WriteLine('timestamp_utc,dedicated_bytes,shared_bytes')
     }
+    if ($util) { $util.WriteLine('timestamp_utc,process_cpu_percent_of_one_core,logical_cores,gpu_3d_engine_percent,gpu_all_engines_percent') }
     while (!$p.WaitForExit(2000)) {
         $p.Refresh()
         $timestamp = [DateTimeOffset]::UtcNow
         $ram.WriteLine(('{0:O},{1}' -f $timestamp, $p.WorkingSet64))
         $ram.Flush()
+        if ($util) {
+            try {
+                $cpuRow = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$($p.Id)" -ErrorAction Stop
+                $gpuRows = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Filter "Name LIKE 'pid_$($p.Id)_%'" -ErrorAction Stop)
+                $gpu3d = ($gpuRows | Where-Object { $_.Name -match 'engtype_3D$' } | Measure-Object UtilizationPercentage -Sum).Sum
+                $gpuAll = ($gpuRows | Measure-Object UtilizationPercentage -Sum).Sum
+                $util.WriteLine(('{0:O},{1},{2},{3},{4}' -f $timestamp, $cpuRow.PercentProcessorTime, $logical, $gpu3d, $gpuAll)); $util.Flush()
+            } catch { }
+        }
         if ($gpu) {
             $rows = @(Get-CimInstance -ClassName $hasGpuCounters.CimClassName -Filter "Name LIKE 'pid_$($p.Id)_%'")
             if ($rows.Count) {
@@ -130,6 +143,7 @@ try {
 finally {
     $ram.Dispose()
     if ($gpu) { $gpu.Dispose() }
+    if ($util) { $util.Dispose() }
 }
 if ($p.ExitCode -ne 0 -or !(Test-Path (Join-Path $result 'complete.txt'))) {
     throw "Player não concluiu. Log em $result"

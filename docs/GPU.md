@@ -25,6 +25,6 @@ carregado entre jobs em vez de reiniciar o processo a cada job.
 ## Limites conhecidos
 * A 4090 tem 24 GB e é dividida entre os dois serviços: o Qwen usa ~17,8 GB enquanto carregado, por isso se descarrega 20 s após cada análise e devolve a VRAM (`empty_cache`).
   Se um job do TripoSR cair exatamente durante uma análise, falta VRAM, a tentativa falha e a nova tentativa (10 s depois) passa (medido: 108 s em vez de 67 s).
-* A 203 tem 22 GB de RAM (o container do Qwen usa ~4 GB, o do TripoSR ~4,4 GB).
+* A 203 tinha 22 GB de RAM (configuração ANTERIOR: em 2026-11-28 o sistema da 203 passou a reportar ≈ 123 GiB de RAM, `MemTotal` 129.358.240 kB; a RAM física instalada não foi confirmada e a máquina está em manutenção; ver docs/HANDOFF.md) (o container do Qwen usa ~4 GB, o do TripoSR ~4,4 GB).
 * O TripoSR continua sendo ruim para casas e prédios; serve para objetos isolados em fundo liso. Para casas o caminho é Imagem → casa (Qwen + kit).
 * Bug do TripoSR corrigido na imagem GPU: o assamento de textura criava as posições na CPU com o modelo na GPU (`cuda:0 and cpu`).

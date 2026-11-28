@@ -5,7 +5,8 @@ param(
     [string[]]$Scenes = @('city-0500','city-1000','city-2000','city-4096'),
     [string]$RunPrefix = 'full',
     [double]$MinFreeGb = 0.7,        # abort the player (never Windows) below this much free RAM
-    [int]$StallMinutes = 12          # abort the player if frames.csv does not grow for this long
+    [int]$StallMinutes = 12,         # abort the player if frames.csv does not grow for this long
+    [switch]$Utilization             # pass through: sample CPU/GPU utilisation (adds a little overhead)
 )
 # Runs the scenes ONE AT A TIME (separate RunId each, so every scene is its own checkpoint) with a RAM / stall watchdog.
 # Writes <Output>\<Profile>\sequence.csv: scene,status,seconds,min_free_gb,note   (status: ok | aborted_memory | aborted_stall | failed)
@@ -21,7 +22,7 @@ foreach ($scene in $Scenes) {
     $dir = Join-Path $Output "$Profile\runs\$runId"
     if (Test-Path (Join-Path $dir 'complete.txt')) { "$scene already complete: skipping"; continue }
     if (Test-Path $dir) { Move-Item $dir ($dir + '_incomplete_' + (Get-Date -Format 'HHmmss')) }   # never reuse a partial measurement
-    $cmd = "& '$runner' -Mode run -Profile $Profile -Output '$Output' -RunId $runId -Scenes $scene"
+    $cmd = "& '$runner' -Mode run -Profile $Profile -Output '$Output' -RunId $runId -Scenes $scene" + $(if ($Utilization) { ' -Utilization' } else { '' })
     $t0 = Get-Date
     $p = Start-Process powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command',('"' + $cmd + '"')) -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput "$Output\$Profile\run_$runId.out.txt" -RedirectStandardError "$Output\$Profile\run_$runId.err.txt"

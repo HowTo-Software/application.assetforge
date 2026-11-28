@@ -1,90 +1,103 @@
-# Benchmark Unity do AssetForge — resultados reais (Windows, Intel UHD, Direct3D 11)
+# Benchmark Unity do AssetForge — `current` × `light` (Windows, Intel UHD, Direct3D 11)
 
-Medido em 2026-11-28. **Perfil `current`** (assets atuais). O perfil `light` (candidatos otimizados) **ainda não foi compilado nem medido**, portanto **não há comparação atual × otimizado**.
-Nada aqui é estimativa: tudo vem de `frames.csv`/`scenes.csv` do player e dos contadores do Windows. Contador não coletado = `unavailable`.
-Arquivos: `results/current/results.csv`, `results.json` e os gráficos `*.png` desta pasta de resultados.
+Medido em 2026-11-28. Tudo vem de `frames.csv` / `scenes.csv` do player e dos contadores do Windows; contador não coletado = `unavailable`. Nada é estimativa, exceto onde está
+escrito "ajuste" ou "hipótese". Arquivos: `results/current/` (perfil `current`), `results/light/` (perfil `light`) e `results/compare/` (comparação direta: `compare.csv`, `compare.json` e gráficos `cmp_*.png`).
 
-## 1. Máquina e configuração
+* **`current`** = assets atuais (cadeia completa de LOD, NPC com ~72 mil vértices skinned, veículo segmentado).
+* **`light`** = candidatos otimizados (LOD1 promovido nas construções e nos veículos; NPC com o mesmo rig aplicado ao LOD1).
+* Mesmas cenas, mesma distribuição e mesma câmera, mesmos oclusores no bake, mesma resolução (1920×1080, janela), mesmo URP/D3D11. Só mudam as malhas/LODs e o movimento dos veículos (o `light` move a carroceria inteira).
 
-| Item | Valor |
+## 1. Máquina
+
+Windows 11 Pro 10.0.26200 · Intel Core i5-12450H (8 núcleos, 12 threads) · 2 × 8 GB DDR4 3200 MHz (15,7 GB; ≈ 6 GB livres antes dos testes) · **Intel UHD Graphics integrada** (driver 32.0.101.7082; **0 B de memória dedicada**, só compartilhada com a RAM) · Unity 6000.6.11f1, URP 17.6.0, build Development, Direct3D 11.
+Cada modo mede 600 frames após 120 de aquecimento. 1% low = 1000 / média do tempo dos 1 % de frames mais lentos.
+
+## 2. Comparação direta (modo `native`: LOD automático + frustum + oclusão desligada)
+
+| Instâncias | Perfil | FPS | 1% low | ms médio | p99 (ms) | Draw calls | Triângulos | RSS pico | Driver gráfico | Compartilhada pico |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | `current` | 50,6 | 46,0 | 19,8 | 21,5 | 97 | 3,51 M | 655 MB | 208 MB | 380 MB |
+| 100 | **`light`** | **397,2** | 206,9 | 2,5 | 4,0 | 97 | 0,07 M | 314 MB | 50 MB | 92 MB |
+| 500 | `current` | 11,3 | 10,7 | 88,9 | 92,7 | 393 | 17,43 M | 2.690 MB | 761 MB | 1.510 MB |
+| 500 | **`light`** | **206,7** | 138,3 | 4,8 | 6,8 | 394 | 0,33 M | 377 MB | 60 MB | 118 MB |
+| 1.000 | `current` | **não executável** (RAM do PC esgotada) | | | | | | | | |
+| 1.000 | `light` | 133,3 | 91,4 | 7,5 | 10,4 | 741 | 0,61 M | 416 MB | 73 MB | 151 MB |
+| 2.000 | `light` | 75,9 | 48,2 | 13,2 | 19,4 | 1.348 | 1,06 M | 529 MB | 100 MB | 207 MB |
+| 4.096 | `light` | 43,8 | 31,6 | 22,8 | 30,5 | 2.473 | 1,84 M | 912 MB | 155 MB | 287 MB |
+
+* **`light` é 7,9× mais rápido a 100 instâncias e 18,4× a 500**, com ~50× menos triângulos e 2,1×/7,1× menos RSS. Os draw calls e a contagem dentro do frustum são **idênticos** (97 / 394; 82 / 317): a cena é a mesma, só a geometria muda.
+* O `current` **não roda 1.000, 2.000 nem 4.096** neste PC (aborta por memória; a tentativa a 1.000 chegou a 0,02 GB livres). O `light` roda **todas as cinco cenas**, inclusive 4.096 instâncias a ~44 FPS com 0,9 GB de RSS.
+* **Variação entre execuções**: repetindo a mesma cena e modo, o FPS variou 0–4,3 % (`current` 100: 3,9 %; `current` 500: 1,6 %; `light` 500: 0,0 %; `light` 4.096: 4,3 %; mais duas medições do `light` 100/500 com player diferente: 4,3 % e 3,2 %). Diferenças menores que ~4 % entre modos **não são conclusivas**.
+* Valores de todos os modos e das repetições: `results/compare/compare.csv`. Gráficos: `cmp_fps.png`, `cmp_p99.png`, `cmp_rss.png`, `cmp_triangles.png`, `cmp_draws.png`, `cmp_gpu_shared.png`, `cmp_frame_decomposition.png`.
+
+### Modos (LOD, GPU Instancing, Occlusion, frustum)
+
+* **LOD**: sem LOD (`no-lods`) o `current` renderiza +73 % de triângulos a 100 e +48 % a 500; o `light`, +68 % a +90 % (1.000–4.096). O FPS quase não muda no `light` (0,99–1,02×), pois a geometria já é leve.
+* **GPU Instancing**: reduz os draw calls (−6 % a −13 %), mas o FPS fica em 0,94–1,01×: **nesta configuração o número de draw calls não é o gargalo**. Atenção: o benchmark desliga o SRP Batcher e o dynamic batching nas duas condições para isolar o instancing; um projeto real usaria o SRP Batcher, então o custo de draw call medido aqui não representa o jogo.
+* **Occlusion (Umbra)**: funciona (o primeiro player não aplicava; módulo ativado), mas o ganho é pequeno com a câmera aérea: 2–5 % de triângulos no `light` (até ~4 % no `current` a 500). Os dados de oclusão **não são idênticos** entre os perfis (100: 19.806 B `current` × 16.117 B `light`; 500: 72.237 × 53.783), pois o Umbra usa a geometria dos objetos; por isso **cada perfil usa o seu próprio bake** (o do `light` é regerado de forma determinística com os mesmos oclusores) e a validação é pelo efeito medido.
+* **Frustum estreito (28°)**: +8 % de FPS a 2.000 e 4.096 instâncias (−20 % a −24 % de draw calls); é o modo com ganho mais claro nas cenas grandes.
+
+## 3. O gargalo é realmente geométrico?
+
+**Para o perfil `current`, sim.** Ajuste do frame time médio com **7 pontos** (`native`: 2 do `current` + 5 do `light`), 3 parâmetros:
+
+`frame_ms ≈ 1,92 + 0,0029 × instâncias + 4,91 × (milhões de triângulos)` — erro máximo de 0,33 ms em todos os pontos.
+
+* No `current` (100 e 500 instâncias) **>97 % do frame time vem da geometria** (≈ 5 ms por milhão de triângulos). A utilização da GPU confirma: o motor 3D da Intel UHD fica a **91–94 %** (e a CPU, 70–81 % da máquina, somando todas as threads do processo).
+* **Shaders e fill rate não são o fator**: o `light` usa o mesmo shader URP, a mesma resolução e o mesmo número de pixels e roda 7,9–18,4× mais rápido. Se o limite fosse pixel/shader, o FPS não escalaria assim.
+* **No `light` o gargalo muda com a escala**: a 4.096 instâncias o termo **por instância** (≈ 2,9 µs/instância ⇒ 11,9 ms) passa a pesar mais que a geometria (9,0 ms) e o fixo (1,9 ms). Ali a GPU está a 64 % e a CPU a 44,5 % (nenhuma saturada), o que sugere custo por instância do lado da CPU/driver (animação de ~2.000 NPCs, culling, ~2.500 draw calls). Não consigo separar *thread principal* × *thread de render* × driver com os contadores que coletei.
+* **Não foi possível medir** (hipóteses, **não** conclusões): largura de banda da memória compartilhada (sem contador), tempo de CPU × GPU por frame (`FrameTimingManager` não coletado), custo isolado do skinning/animação. O custo de memória do skinning do `current` (ver §4) sugere pressão de banda na memória compartilhada, mas não foi verificado.
+
+## 4. Investigação de memória (~5 MB por instância no `current`)
+
+Medido (RSS pico, native, delta por instância): `current` 100→500 = **5,09 MB** (contadores que se sobrepõem, não somam: memória Unity 1,41, driver gráfico 1,38 e GPU compartilhada 2,83 MB por instância); `light` 100→4.096 = **0,15 MB** (Unity 0,049, driver 0,026 e compartilhada 0,049 MB por instância), ≈ **34× menos**.
+Auditoria estática das cenas (`Assets/Editor/CityBenchMemoryAudit.cs`, só leitura; estimativas do Editor, não do player), `current` a 500 instâncias:
+
+| Item | Achado |
 | --- | --- |
-| Sistema | Windows 11 Pro 10.0.26200 |
-| CPU | 12th Gen Intel Core i5-12450H (8 núcleos, 12 threads) |
-| RAM | 2 × 8 GB a 3200 MHz = **15,7 GB** utilizáveis (≈ 6,3 GB livres antes dos testes) |
-| GPU | **Intel UHD Graphics (integrada)**, driver 32.0.101.7082. **Memória dedicada: 0 B**; a memória gráfica é **compartilhada** com a RAM |
-| Unity / render | Unity 6000.6.11f1, URP 17.6.0, **Direct3D 11**, janela 1920×1080 (não tela cheia), build Development |
-| Condições | mesmas cenas, mesma câmera de city builder (deslocamento, giro e aproximação), 120 frames de aquecimento + 600 medidos por modo |
+| Duplicação de meshes | **Não há**: 3 meshes únicos para 150 construções, 1 para 250 NPCs, 7 para 100 veículos (`sharedMesh` correto) |
+| Duplicação de materiais | **Não há**: 3/1/3 materiais únicos; **0** cópias `(Instance)` |
+| Duplicação de texturas | **Não há**: 6+0+2 texturas únicas, ≈ 13 MB no total e **constante** com a escala |
+| Mesh/textura com cópia na CPU (Read/Write) | 1 mesh legível por categoria (construção e veículo), custo ≈ 0 MB; texturas legíveis: 0 |
+| Memória de meshes únicos | 15 MB no total (2,1 + 6,3 + 6,6), **constante** (não escala com instâncias) |
+| GameObjects / componentes | 7.256 GameObjects e 11.563 componentes (construção 4 GO/13 comp.; NPC **22 GO/25 comp.**; veículo 10 GO/29 comp.) — custo estimado na casa de dezenas de MB, não GB |
+| **NPC animado** | **19 ossos, 1 `SkinnedMeshRenderer`, 1 `Animation` e ~72,5 mil vértices por instância** (70 mil triângulos somando os LODs): cada skinned renderer mantém o seu buffer de saída de skinning. 250 NPCs × ~72,5 mil vértices explicam o crescimento do driver gráfico (+553 MB) |
 
-Modos: `native` (LOD + frustum), `no-lods` (nível 0 forçado), `instancing` (GPU Instancing; SRP Batcher e dynamic batching desligados nas duas condições), `occlusion` (Umbra com dados pré-calculados), `narrow-frustum` (FOV 28° contra 44°, sem oclusão).
-Cenas: 100, 500, 1.000, 2.000 e 4.096 instâncias (construções + NPCs animados + veículos em movimento).
+**Conclusão**: o consumo por instância **não vem de duplicação de assets**, e sim da **geometria skinned dos NPCs** (e, em menor grau, das construções/veículos pesados). Com o `light` (NPC de ~1,4 mil vértices) o custo cai ≈ 34×. Não testei Entities Graphics / DOTS (exigem outra arquitetura e ficam **fora** do benchmark original para não comprometer a comparação); o termo por instância medido (≈ 2,9 µs) indica que, acima de ~4 mil instâncias, o custo por instância da CPU (animação, culling, draw) é o que DOTS/GPU-animation atacariam.
 
-## 2. O que foi concluído e o que não foi
+## 5. O que isto permite dizer — e o que não
 
-| Cena | Estado |
-| --- | --- |
-| city-0100 (100 inst.) | **Completa**, 5 modos |
-| city-0500 (500 inst.) | **Completa**, 5 modos |
-| city-1000 | **Abortada por memória** (RAM livre do PC chegou a 0,02 GB com o player em ≈ 5,4 GB). O 1º modo gravou frames sob pressão extrema e foi **descartado como comprometido** (arquivado em `runs_discarded`/`_incomplete`) |
-| city-2000, city-4096 | **Não executadas**: a carga já ultrapassava a RAM livre (o vigia abortou em 0,46 GB livres). Resultado real: **esta máquina de 16 GB não comporta ≥ 1.000 instâncias com estes assets** |
+* **Faixa observada** (não é orçamento): o `light` (somando todos os LODs presentes: construção ≈ 2,4 mil, NPC ≈ 1,2 mil e veículo ≈ 1,2 mil triângulos por instância) sustentou **44 FPS a 4.096 instâncias** na Intel UHD (≈ 1,84 M de triângulos visíveis, 2.473 draw calls); o `current` (≈ 39 mil / 70 mil / 99 mil por instância) ficou em **11 FPS a 500**.
+* **Orçamento geométrico definitivo: NÃO estabelecido.** Há só **dois perfis de asset**, muito distantes entre si (≈ 40–100× em triângulos por instância); **faltam pontos intermediários** (por exemplo 5 mil, 10 mil, 20 mil). O ajuste de §3 vale para esta GPU, esta câmera aérea e este layout, com 7 pontos e 3 parâmetros.
 
-Correções feitas nesta sessão (em vez de repetir builds): (1) o primeiro player ignorava a oclusão porque o módulo **Umbra estava desativado** no build (`'OcclusionCullingData' is not supported because the module Umbra is disabled`);
-foi adicionado `com.unity.modules.umbra` ao manifest e **só o player foi recompilado** (`-PlayerOnly`: sem reimportar, sem refazer o bake). (2) As medições do primeiro player (`local-a1`) foram **descartadas** (arquivadas) e 100/500 foram refeitas com o player final.
+## 6. Limitações
 
-## 3. Resultados (média de 600 frames por linha)
-
-| Cena | Modo | FPS | 1% low | ms médio | p95 | p99 | Draw calls | Triângulos | RSS pico | Unity (MB) | Driver gráfico (MB) | GPU compartilhada pico (MB) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 100 | native | 50,6 | 46,0 | 19,8 | 20,9 | 21,5 | 97 | 3,51 M | 655 MB | 326 | 208 | 380 |
-| 100 | no-lods | 44,6 | 40,9 | 22,4 | 23,5 | 24,1 | 147 | 6,08 M | 1372 MB | 327 | 208 | 393 |
-| 100 | instancing | 49,5 | 44,8 | 20,2 | 21,3 | 21,8 | 81 | 3,51 M | 1056 MB | 327 | 208 | 393 |
-| 100 | occlusion | 50,5 | 45,2 | 19,8 | 21,1 | 21,6 | 97 | 3,51 M | 1096 MB | 327 | 208 | 393 |
-| 100 | narrow-frustum | 49,8 | 44,7 | 20,1 | 21,2 | 21,8 | 90 | 3,51 M | 1105 MB | 327 | 208 | 393 |
-| 500 | native | 11,3 | 10,7 | 88,9 | 91,9 | 92,7 | 393 | 17,43 M | 2690 MB | 889 | 761 | 1510 |
-| 500 | no-lods | 10,6 | 9,5 | 94,3 | 101,3 | 104,8 | 549 | 25,74 M | 1998 MB | 893 | 761 | 1522 |
-| 500 | instancing | 11,6 | 10,8 | 86,4 | 89,6 | 91,1 | 334 | 17,43 M | 1998 MB | 893 | 761 | 1523 |
-| 500 | occlusion | 11,9 | 10,9 | 84,2 | 90,4 | 91,8 | 382 | 16,75 M | 2001 MB | 893 | 761 | 1522 |
-| 500 | narrow-frustum | 11,9 | 11,1 | 84,2 | 87,4 | 88,8 | 338 | 17,02 M | 2005 MB | 893 | 761 | 1522 |
-
-Não coletado (`unavailable`): utilização de CPU e de GPU, transições de LOD e tempo de carregamento (o `start_utc` é gravado depois do aquecimento). O RSS do primeiro modo de cada cena inclui a carga da cena (por isso `native` mostra mais que os seguintes).
-
-## 4. O que os números dizem
-
-* **A Intel UHD é o gargalo, e é por triângulos.** O frame time cresce quase linearmente com os triângulos renderizados: 19,8 ms a 3,51 M e 88,9 ms a 17,43 M (≈ **5,0 ms por milhão de triângulos** e ≈ 2,3 ms fixos). Com 100 instâncias o jogo roda a ~50 FPS; com 500, a ~11 FPS.
-* **LOD vale a pena de forma mensurável**: `no-lods` renderiza **+73 %** de triângulos a 100 instâncias (6,08 M contra 3,51 M) e **+48 %** a 500, e custa 12 % e 6 % de FPS.
-* **GPU Instancing reduziu os draw calls** (−17 % a 100, −15 % a 500), mas o FPS quase não mudou (−2 % / +3 %): a cena é limitada por triângulos, não por draw calls.
-* **Occlusion culling (Umbra) funciona, com ganho pequeno**: a 500 instâncias reduziu draw calls em 2,7 % e triângulos em 3,9 % (FPS +5,6 %); a 100 não mudou nada. (O primeiro player não aplicava a oclusão por causa do módulo desativado; esse dado foi descartado.) A vista aérea do city builder oclui pouco.
-* **Frustum**: o campo de visão estreito (28°) não reduziu os triângulos de forma relevante (−2,4 % a 500), pois a câmera aproxima e afasta ao longo da trajetória.
-* **Memória**: RSS cresce de ≈ 0,7 GB (100) para ≈ 2,0–2,7 GB (500), cerca de 5 MB por instância no pico; a 1.000 o player passou de 5 GB e o PC (≈ 6,3 GB livres) ficou sem memória. Memória Unity: 326 → 889 MB; driver gráfico 208 → 761 MB; GPU compartilhada pico ≈ 1,5 GB; **dedicada = 0** (iGPU). Não confundir a memória compartilhada com VRAM.
-* **Estabilidade**: 1% low próximo da média (relação ≈ 0,9) e p99 ≈ 1,09× a média; sem travamentos nas cenas completas. As falhas foram só de memória a partir de 1.000 instâncias.
-
-## 5. Orçamentos geométricos iniciais sugeridos para o CITY+++ (derivados, a validar)
-
-Base: ajuste linear de **apenas dois pontos** (100 e 500 instâncias) na Intel UHD: `frame_ms ≈ 2,3 + 5,0 × (M triângulos)`.
-
-| Alvo nesta iGPU | Triângulos renderizados por frame |
-| --- | --- |
-| 60 FPS (16,7 ms) | ≈ 2,9 M |
-| 30 FPS (33,3 ms) | ≈ 6,2 M |
-
-Triângulos por instância visível nos assets atuais: **≈ 43 mil** (100 inst.: 3,51 M / 82 visíveis) e **≈ 55 mil** (500 inst.: 17,43 M / 317 visíveis). Para caber em ~6 M com ~300 instâncias visíveis é preciso **≈ 20 mil triângulos médios por instância visível**
-(≈ 2,5× menos que hoje). Valores iniciais por categoria (ponto de partida, **não** comprovados): construção em LOD0 ≤ 15 mil com LOD1 7,5 mil / LOD2 2,5 mil / LOD3 500; NPC animado ≤ 5 mil; veículo ≤ 5 mil; usar LOD agressivo e impostores à distância.
-Isto é um orçamento **para uma iGPU fraca**: uma GPU dedicada permitirá valores muito maiores; refazer o ajuste na GPU alvo.
-
-## 6. Limitações dos testes
-
-* **Hardware fraco e não representativo**: Intel UHD integrada, 16 GB de RAM com pouco livre; janela, não tela cheia; build Development (mais lento que Release).
-* **Só dois pontos de escala medidos** (100 e 500); 1.000, 2.000 e 4.096 **não foram medidos**. O ajuste linear mistura triângulos e draw calls (crescem juntos com as instâncias) e não separa as causas.
-* **Sem comparação atual × otimizado**: o perfil `light` não foi construído (exige novo import e bake de oclusão, que já estourou a RAM uma vez a 2.000 instâncias).
-* Sem uso de CPU/GPU, transições de LOD e tempo de carga; uma repetição por modo (sem estatística entre execuções).
-* Oclusão com ganho pequeno pode refletir a câmera aérea e os oclusores leves usados no bake, não um limite geral da técnica.
+* **Uma máquina fraca e não representativa** (iGPU, 16 GB de RAM com pouco livre), janela em vez de tela cheia, build Development.
+* **Uma repetição por ponto** (variação medida entre execuções: até ~4 %); sem estatística robusta.
+* CPU/GPU % vêm de WMI a cada 2 s (`windows-utilization.csv`), são médias do processo (CPU somando todas as threads) e adicionam um pouco de sobrecarga; só foram coletados em execuções de repetição.
+* Não coletados (`unavailable`): transições de LOD, tempo de carregamento, largura de banda da memória, tempo de CPU × GPU por frame.
+* O benchmark desliga o SRP Batcher e o dynamic batching (isola o instancing); o `current` não foi medido além de 500 instâncias.
+* A comparação `current` × `light` mede a **soma de vários efeitos** (menos triângulos, menos vértices skinned, veículo inteiro em vez de segmentado, menos GameObjects); não isola cada um.
 
 ## 7. Como reproduzir / retomar (Windows)
 
+Use `& 'caminho\script.ps1'` (não `-File`): com acento no caminho o `$PSScriptRoot` chega vazio. Entradas em `reports_out\engines\unity-local\input`; saídas em `...\output\<perfil>`.
+
 ```powershell
-# (já feito) build do player; para recompilar só o player sem reimportar nem refazer o bake:
-& .\integrations\unity-benchmark\run_windows.ps1 -Mode build -Profile current -Packages <input> -Motion <input> -Output <output> -AllowPartial -PlayerOnly
-# executar cenas uma a uma com vigia de RAM (aborta só o benchmark se a RAM livre < 0,7 GB):
-& .\integrations\unity-benchmark\run_sequence.ps1 -Output <output> -Profile current -Scenes city-1000
-python integrations\unity-benchmark\consolidate.py --out results\current --run probe-umbra=<runs>\probe-umbra --run full-city-0500=<runs>\full-city-0500
+# build (current já existe; recompilar só o player: -PlayerOnly). light com as 5 cenas:
+& .\integrations\unity-benchmark\run_windows.ps1 -Mode build -Profile light -Packages <input> -Motion <input> -Output <output> -AllowPartial -Cases .\integrations\unity-benchmark\city-loads.json
+# executar cenas uma a uma com vigia de RAM (aborta só o benchmark); -Utilization adiciona CPU/GPU %
+& .\integrations\unity-benchmark\run_sequence.ps1 -Output <output> -Profile light -RunPrefix p5 -MinFreeGb 1.0 -Scenes city-0100,city-0500,city-1000,city-2000,city-4096
+python integrations\unity-benchmark\consolidate.py --out results\light --run ...        # um perfil
+python integrations\unity-benchmark\compare_profiles.py --out results\compare --current ... --light ... [--rep-current ... --rep-light ...]
+python integrations\unity-benchmark\compare_charts.py results\compare
 ```
-Use `& 'caminho\script.ps1'` (não `-File`): com caminhos que têm acento o `$PSScriptRoot` chega vazio. Pré-requisito para ≥ 1.000 instâncias: **liberar RAM** (fechar navegador/apps) ou usar uma máquina com mais memória; o perfil `light` (LOD1 promovido) deve reduzir a memória e precisa ser medido.
+
+Auditoria de memória (Editor em batch, uma por perfil, **sem benchmark ativo**): `Unity.exe -batchmode -nographics -projectPath <projeto> -executeMethod CityBenchMemoryAudit.Run` com `ASSETFORGE_AUDIT_SCENES` e `ASSETFORGE_AUDIT_OUT`.
+
+## 8. Próximos passos sugeridos
+
+1. Gerar perfis **intermediários** (assets com 5 mil, 10 mil e 20 mil triângulos) para derivar um orçamento com mais de dois pontos.
+2. Coletar `FrameTimingManager` (CPU × GPU por frame) e testar com SRP Batcher ligado; isolar NPCs (com e sem animação) para medir skinning e animação separadamente.
+3. Repetir em GPU dedicada e com mais RAM; refazer o ajuste.
+4. Avaliar Entities Graphics / animação por GPU como **ramo de arquitetura separado** do benchmark original.

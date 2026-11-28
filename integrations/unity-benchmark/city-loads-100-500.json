@@ -1,0 +1,6 @@
+{
+  "cases": [
+    {"name": "city-0100", "buildings": 30, "npcs": 50, "vehicles": 20},
+    {"name": "city-0500", "buildings": 150, "npcs": 250, "vehicles": 100}
+  ]
+}

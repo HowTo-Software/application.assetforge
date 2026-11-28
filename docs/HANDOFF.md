@@ -736,7 +736,7 @@ Também usada como referência extra: a torre `reports_out/engines/refs/tower.pn
 ## 7. Política de utilização máxima SEGURA do hardware (sem limitações artificiais)
 
 * **Sem tetos artificiais** de resolução, complexidade do master, VRAM ou RAM: usar a capacidade real de cada máquina (4090: os 24 GB de VRAM; Spark: até a memória unificada disponível). Não reduzir qualidade em silêncio: registrar sempre a resolução efetiva.
-* **Segurança (não é limite de qualidade)**: (a) **um job pesado por máquina por vez** (lock `~/assetforge-engines/.lock`); (b) o guarda do `run_cpp.sh` para **só o nosso container** se a RAM disponível cair abaixo de `MIN_AVAIL_GB` (padrão 10 GB; na 4090 há 22 GB de RAM no total) ou se o run do Hank (`clonez-mesh`) voltar; (c) nunca encerrar/alterar processos de outros projetos; (d) Qwen e TripoSR ficam disponíveis enquanto não interferirem — se algum job deles disputar a GPU, **pedir autorização** antes de suspendê-los, preservando os dados; (e) sem mudar BIOS/firmware/driver/kernel sem autorização; (f) Spark: usar a conta do Hank só para ler código/pesos dele e para rodar os nossos containers em `~/assetforge-engines`.
+* **Segurança (não é limite de qualidade)**: (a) **um job pesado por máquina por vez** (lock `~/assetforge-engines/.lock`); (b) o guarda do `run_cpp.sh` para **só o nosso container** se a RAM disponível cair abaixo de `MIN_AVAIL_GB` (padrão 10 GB; na 4090 há 22 GB de RAM [DESATUALIZADO: ver a seção 'RTX 4090 — documentação corrigida' no fim deste arquivo] no total) ou se o run do Hank (`clonez-mesh`) voltar; (c) nunca encerrar/alterar processos de outros projetos; (d) Qwen e TripoSR ficam disponíveis enquanto não interferirem — se algum job deles disputar a GPU, **pedir autorização** antes de suspendê-los, preservando os dados; (e) sem mudar BIOS/firmware/driver/kernel sem autorização; (f) Spark: usar a conta do Hank só para ler código/pesos dele e para rodar os nossos containers em `~/assetforge-engines`.
 * Meta: manter **ambas as máquinas trabalhando** quando houver demanda. O scheduler de produção (FIFO, compatibilidade, disponibilidade e consumo real) **ainda não existe**: ver §8.
 
 ## 8. Pendências (ordem sugerida; nada disto foi iniciado além do dito)
@@ -802,4 +802,46 @@ python integrations\unity-benchmark\consolidate.py --out <u>\results\current --r
 2. **Medir 1.000, 2.000 e 4.096 instâncias**: precisam de mais RAM (liberar o PC, ou outra máquina). Sem isso os resultados acima valem só para 100 e 500.
 3. Coletar CPU/GPU %, transições de LOD e tempo de carregamento (hoje `unavailable`), e repetir cada modo para ter variância.
 4. Validar os orçamentos em GPU dedicada (o ajuste linear vem de 2 pontos numa iGPU fraca).
-5. Não iniciar baterias de geração/otimização nem o Projeto Dragão; a RTX 4090 estava em manutenção (a máquina agora reporta 126 GB de RAM e um container novo `assetforge-4090-stage` que **não** foi criado por mim: confirmar com o dono antes de usar; o HANDOFF acima que diz "22 GB de RAM" na 4090 está **desatualizado**).
+5. Não iniciar baterias de geração/otimização nem o Projeto Dragão; a RTX 4090 estava em manutenção (a máquina agora reporta 126 GB de RAM e um container novo `assetforge-4090-stage` que **não** foi criado por mim: confirmar com o dono antes de usar; o HANDOFF acima que diz "22 GB de RAM [DESATUALIZADO: ver a seção 'RTX 4090 — documentação corrigida' no fim deste arquivo]" na 4090 está **desatualizado**).
+
+
+---
+
+# ATUALIZAÇÃO — BENCHMARK UNITY: perfil `light` construído e medido (2026-11-28, tarde) — **substitui** o estado "light não construído" da seção anterior
+
+Relatório completo, tabelas e gráficos: **`integrations/unity-benchmark/RESULTS.md`** e `integrations/unity-benchmark/results/{current,light,compare,memory-audit}/`. Leia antes de continuar.
+
+## O que foi feito (não repetir)
+
+* **Perfil `light` construído** (`run_windows.ps1 -Mode build -Profile light ... -Cases city-loads.json`, ~3 min) com as **5 cenas** e oclusão baked em todas (inclusive 4.096, que no `current` havia estourado a RAM). Um build anterior com só 100/500 foi arquivado em `output/light/player_2cenas`.
+* **Medido (todas `ok`)**: `light` em 100, 500, 1.000, 2.000 e 4.096 instâncias (5 modos cada; execuções `p5-*`) mais repetições (`full-*` de 100/500 com o player de 2 cenas e `util-*` com amostragem de CPU/GPU). `current` em 100 e 500 (`probe-umbra`, `full-city-0500`) e repetições `util-*`.
+* **Dados de oclusão**: os do `light` e do `current` **não são idênticos** (100: 16.117 B × 19.806 B; 500: 53.783 B × 72.237 B), porque o Umbra usa a geometria dos objetos; cada perfil usa o seu próprio bake. Validação pelo efeito medido (pequeno com a câmera aérea).
+* **Auditoria de memória** (Editor batch, `CityBenchMemoryAudit.cs`, só leitura): sem duplicação de meshes/materiais/texturas; o custo por instância vem do **NPC com ~72,5 mil vértices skinned** (19 ossos, 1 `Animation`). `results/memory-audit/audit_{current,light}.json`.
+* Novos scripts: `compare_profiles.py`, `compare_charts.py`, `consolidate.py`, `run_sequence.ps1` (vigia de RAM; `-Utilization` amostra CPU/GPU), `CityBenchMemoryAudit.cs`, `city-loads-100-500.json`. `run_windows.ps1` ganhou `-PlayerOnly` e `-Utilization`.
+
+## Resultados reais (resumo; tabelas completas no RESULTS.md)
+
+* `light` × `current`: **7,9× mais FPS a 100 instâncias** (397 × 51) e **18,4× a 500** (207 × 11), com ~50× menos triângulos e draw calls/frustum **idênticos**. RSS 314 × 655 MB (100) e 377 × 2.690 MB (500).
+* `light` sustenta **1.000 (133 FPS), 2.000 (76 FPS) e 4.096 (44 FPS, 1% low 31,6; RSS 912 MB)** nesta Intel UHD. O `current` **não roda ≥ 1.000** neste PC (aborta por memória).
+* Memória por instância: `current` **5,09 MB** (RSS) × `light` **0,15 MB** (≈ 34×).
+* Gargalo: ajuste com 7 pontos `frame_ms ≈ 1,92 + 0,0029 × instâncias + 4,91 × Mtri` (erro ≤ 0,33 ms). `current` = **geométrico/GPU** (GPU 3D 91–94 %); shaders/fill rate descartados (o `light` usa o mesmo shader e pixels). `light` a 4.096 = **custo por instância** (11,9 ms de 22,8) com GPU 64 % e CPU 44 %: CPU/driver. Instancing não ganhou FPS; frustum estreito +8 % nas cenas grandes; oclusão 2–5 % de triângulos.
+* **Variação entre execuções**: 0–4,3 % de FPS (uma repetição por ponto).
+* **Orçamento geométrico definitivo NÃO estabelecido**: só dois perfis de asset muito distantes (≈ 40–100× em triângulos/instância) e uma iGPU; faltam pontos intermediários (5k/10k/20k).
+
+## Não coletado / hipóteses (marcado `unavailable` ou como hipótese no RESULTS.md)
+
+Largura de banda da memória compartilhada, tempo CPU × GPU por frame (`FrameTimingManager`), custo isolado de skinning/animação, transições de LOD, tempo de carga. Entities Graphics/DOTS **não foram testados** (ramo de arquitetura separado, fora do benchmark original).
+
+## RTX 4090 (192.168.1.203) — documentação corrigida
+
+* **Memória detectada pelo sistema (medida em 2026-11-28 via SSH, antes de a máquina ficar indisponível)**: `MemTotal` = 129.358.240 kB (≈ **123,4 GiB**; `free -m` = 126.326 MiB), `lsmem` = **130 GiB** online, 8 GiB de swap, ≈ 123 GB disponíveis, VRAM 24.564 MiB. **O que está instalado fisicamente (módulos/DIMMs) não foi confirmado**: `dmidecode` exige root e não há sudo. Antes (2026-11-27) a mesma máquina reportava **22 GB**; portanto **todas as menções a "22 GB de RAM [DESATUALIZADO: ver a seção 'RTX 4090 — documentação corrigida' no fim deste arquivo] na 4090" neste arquivo e no `.txt` de acessos estão DESATUALIZADAS** (valem só para a configuração anterior). O host também mudou: apareceu o container `assetforge-4090-stage`.
+* **Container `assetforge-4090-stage`**: **não foi criado por mim**. A finalidade **não foi identificada**: depois de ver o nome na listagem, a máquina deixou de responder por SSH (`connection timed out`; ping com 50 % de perda) e **não consegui inspecioná-lo**. Não foi alterado, parado nem removido. Antes de tocar nele: inspecionar (somente leitura) `docker inspect assetforge-4090-stage`, imagem, comando, montagens, labels e logs, e obter autorização do dono. A 4090 está em manutenção; Qwen e TripoSR (`vlm-gpu`, `triposr-gpu`) estavam ativos e ociosos antes.
+
+## Pendências (ordem sugerida)
+
+1. Perfis **intermediários** de asset (5k/10k/20k triângulos) e novo ajuste, para só então propor orçamentos.
+2. `FrameTimingManager` (CPU × GPU por frame), SRP Batcher ligado, e isolamento de NPCs (com/sem animação).
+3. Repetir em GPU dedicada/mais RAM e com mais de uma repetição por ponto.
+4. Entities Graphics / animação por GPU como ramo **separado**.
+5. Confirmar a RAM física e a finalidade do `assetforge-4090-stage` quando a 4090 voltar (somente leitura primeiro).
+6. Não iniciar baterias de geração/otimização nem o Projeto Dragão.
