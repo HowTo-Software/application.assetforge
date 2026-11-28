@@ -15,14 +15,11 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from city_quality import compare, concerns
+from city_proxy import ORTHOS, bake_views, build_proxy, city_shots, project_surfaces
 from city_retopology import (bake, decimate, finalize_mesh, framing_from, quadriflow,
                              remesh, render, scaffold_mesh, select_only, simplify, tri_count)
-from prepare_game import collider, digest, inspect_glb, maps, normalize, numbers, select
-
-
-VIEWS = (("front", 0, 10), ("side", 90, 10), ("rear", 180, 10), ("top", 225, 50))
-PIPELINE_VERSION = "0.2.0"
+from lod_profile import CITY_VIEWS as VIEWS, SIZES, VERSION, projected_height, screen_concerns, screen_scores
+from prepare_game import collider, digest, inspect_glb, maps, normalization, numbers, select, transform_parts
 
 
 def import_mesh(path):
@@ -168,52 +165,92 @@ def drift(tree, low, high, extent):
     return max(values)
 
 
-def evaluate(low, high, tree, framing, original, scratch, args, level, miss):
-    render(low, framing, scratch, "test", args.pixels, args.threads, VIEWS)
-    deformed = drift(tree, low, high, framing[1])
-    views = {name: compare(original[name], load_pixels(scratch / f"test-{name}.png"), args.category)
-             for name, _, _ in VIEWS}
-    issues, limits = concerns(views.values(), deformed, miss, level)
-    return {"views": views, "surface_drift_p95": deformed, "projection_miss": miss,
-            "issues": issues, "limits": limits}
+def measure(original, images, args, level, deformed=None, miss=None):
+    sizes = {str(size): {} for size in SIZES}
+    for name, image in images.items():
+        for size, score in screen_scores(original[name], image, args.category).items():
+            sizes[size][name] = score
+    issues, limits, gated = screen_concerns(sizes, level, deformed, miss)
+    return {"views": sizes[str(gated[0])], "screen_scores": sizes, "gated_sizes": gated,
+            "surface_drift_p95": deformed, "projection_miss": miss, "issues": issues, "limits": limits}
 
 
-def atlas(master, root, source_hash, args, threshold):
+def atlas(master, root, source_hash, args, threshold, framing, matrix):
     folder = root / "impostor"
     folder.mkdir()
-    azimuths = [(f"view-{i}", i * 45, 12) for i in range(8)]
-    framing = framing_from(master)
+    directions = [(a * 45, elevation) for elevation in (35, 55) for a in range(8)]
+    azimuths = [(f"view-{i}", a, e) for i, (a, e) in enumerate(directions)]
     tile = 256
-    render(master, framing, folder, "atlas", tile, args.threads, azimuths)
-    packed = np.zeros((3 * tile, 3 * tile, 4), dtype=np.float32)
-    frames = []
-    for i, (name, azimuth, _) in enumerate(azimuths):
-        x, y = i % 3 * tile, (2 - i // 3) * tile
+    render(master, framing, folder, "atlas", tile, args.threads, azimuths, standard=True)
+    packed = np.zeros((4 * tile, 4 * tile, 4), dtype=np.float32)
+    frames, photos = [], []
+    for i, (name, azimuth, elevation) in enumerate(azimuths):
+        x, y = i % 4 * tile, (3 - i // 4) * tile
         path = folder / f"atlas-{name}.png"
         data = load_pixels(path)
         if not np.any(data[:, :, 3] > 0.5):
             raise ValueError(f"Empty impostor view {name}")
         packed[y:y + tile, x:x + tile] = data
-        frames.append({"azimuth_degrees": azimuth, "x": x, "y": y})
+        photos.append(data)
+        frames.append({"azimuth_degrees": azimuth, "elevation_degrees": elevation, "x": x, "y": y})
         path.unlink()
-    image = bpy.data.images.new("Impostor atlas", 3 * tile, 3 * tile, alpha=True)
+    image = bpy.data.images.new("Impostor atlas", 4 * tile, 4 * tile, alpha=True)
     image.colorspace_settings.name = "Non-Color"
     image.pixels.foreach_set(packed.ravel())
     image.filepath_raw, image.file_format = str(folder / "atlas.png"), "PNG"
     image.save()
     bpy.data.images.remove(image)
-    center = framing[0]
-    report = {"atlas": "impostor/atlas.png", "tile_size": tile, "columns": 3, "rows": 3,
-              "elevation_degrees": 12, "origin": "bottom_left", "frames": frames,
+    center = matrix @ framing[0]
+    report = {"atlas": "impostor/atlas.png", "tile_size": tile, "columns": 4, "rows": 4,
+              "directional_frames": True, "origin": "bottom_left", "frames": frames,
               "relativeHeight": 0.0, "meshTransitionHeight": threshold,
-              "world_extent": framing[1] * 1.06, "center_gltf": [center.x, center.z, -center.y],
+              "world_extent": framing[1] * 1.06 * matrix.to_scale().x, "center_gltf": [center.x, center.z, -center.y],
               "master_sha256": source_hash}
     (folder / "atlas.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    return report
+    return report, photos
 
 
-def export_package(high, levels, root, args, source_hash, quality):
-    dimensions = normalize([high, *levels], args.rotation_deg, args.height_m, reference=[high])
+def nearest_frame(frames, azimuth, elevation):
+    alt = math.radians(elevation)
+
+    def match(frame):
+        frame_alt = math.radians(frame["elevation_degrees"])
+        delta = math.radians(azimuth - frame["azimuth_degrees"])
+        return math.sin(alt) * math.sin(frame_alt) + math.cos(alt) * math.cos(frame_alt) * math.cos(delta)
+
+    return max(range(len(frames)), key=lambda index: match(frames[index]))
+
+
+def billboard_image(photo, shot, extent):
+    scale, width, height = shot
+    square = 1.06 * extent
+    u = (np.arange(width) + .5 - width / 2) * (scale / max(width, height)) / square + .5
+    v = (np.arange(height) + .5 - height / 2) * (scale / max(width, height)) / square + .5
+    x, y = (u * (photo.shape[1] - 1)).clip(0, photo.shape[1] - 1), (v * (photo.shape[0] - 1)).clip(0, photo.shape[0] - 1)
+    cols, rows = x.astype(int), y.astype(int)
+    upper = np.minimum(cols + 1, photo.shape[1] - 1)
+    next_ = np.minimum(rows + 1, photo.shape[0] - 1)
+    tx = (x - cols).astype(np.float32)[None, :, None]
+    ty = (y - rows).astype(np.float32)[:, None, None]
+    first = photo[rows[:, None], cols] * (1 - tx) + photo[rows[:, None], upper] * tx
+    second = photo[next_[:, None], cols] * (1 - tx) + photo[next_[:, None], upper] * tx
+    result = first * (1 - ty) + second * ty
+    result[:, :, 3] = ((result[:, :, 3] >= .45) & (v[:, None] >= 0) & (v[:, None] <= 1) & (u >= 0) & (u <= 1))
+    return result
+
+
+def view_png(values, path):
+    height, width = values.shape[:2]
+    image = bpy.data.images.new("QA frame", width, height, alpha=True)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(np.ascontiguousarray(values, dtype=np.float32).ravel())
+    image.filepath_raw, image.file_format = str(path), "PNG"
+    image.save()
+    bpy.data.images.remove(image)
+
+
+def export_package(levels, root, args, source_hash, quality, export_height, matrix, dimensions, billboard):
+    transform_parts(list(levels.values()), matrix)
     bpy.context.scene.unit_settings.system = "METRIC"
     (root / "textures").mkdir()
     (root / "unity").mkdir()
@@ -223,14 +260,14 @@ def export_package(high, levels, root, args, source_hash, quality):
     report = {"schema": 2, "sourceSha256": source_hash, "category": args.category,
               "units": "meters", "pivot": "ground_center", "rotationBlenderDegrees": args.rotation_deg,
               "dimensions": [dimensions.x, dimensions.z, dimensions.y], "quality": "quality.json",
-              "collider": collider(args.category, dimensions), "materials": maps(levels, root), "lods": []}
+              "collider": collider(args.category, dimensions), "materials": maps(levels.values(), root), "lods": [],
+              "missingLods": [entry["index"] for entry in quality["levels"] if entry["status"] == "missing"]}
     shutil.copy2(templates / "README.md", root / "unity" / "README.md")
-    if args.impostor:
-        report["impostor"] = atlas(high, root, source_hash, args, args.lod_heights[-1])
-    bpy.data.objects.remove(high, do_unlink=True)
+    if billboard:
+        report["impostor"] = billboard
     hierarchy = bpy.data.objects.new("AssetForge", None)
     bpy.context.collection.objects.link(hierarchy)
-    for i, (part, threshold) in enumerate(zip(levels, args.lod_heights)):
+    for i, part in levels.items():
         part.name = f"Part_00_LOD{i}"
         part.parent = hierarchy
         select_only(part)
@@ -240,10 +277,14 @@ def export_package(high, levels, root, args, source_hash, quality):
         if not count:
             raise ValueError(f"LOD {i} has no triangles")
         entry = quality["levels"][i]
+        selected = entry["accepted"]
+        if selected.get("file"):
+            (root / selected["file"]).unlink()
+        selected["file"] = name
         entry.update(triangles=count, bytes=(root / name).stat().st_size, target_met=count <= entry["target"])
-        report["lods"].append({"index": i, "relativeHeight": threshold, "file": name, "triangles": count,
+        report["lods"].append({"index": i, "relativeHeight": export_height[i], "file": name, "triangles": count,
                                "materialSlots": [item.name if item else "" for item in part.data.materials]})
-    select([hierarchy, *levels])
+    select([hierarchy, *levels.values()])
     bpy.ops.export_scene.fbx(filepath=str(root / "model.fbx"), use_selection=True, apply_unit_scale=True,
                              apply_scale_options="FBX_SCALE_UNITS", axis_forward="-Z", axis_up="Y",
                              path_mode="COPY", embed_textures=True)
@@ -253,80 +294,116 @@ def export_package(high, levels, root, args, source_hash, quality):
     (root / "assetforge-import.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
-def choose_level(high, previous, tree, framing, original, scratch, evidence, scaffold, args, level, target, selection, ceiling):
-    attempts = []
+def strategies_for(args, level, default):
+    if level == 3:
+        return [("screen_proxy", None)]
+    if level and args.category in ("building", "vehicle"):
+        own = "architectural_proxy" if args.category == "building" else "vehicle_components"
+        detailed = ("planar_proxy_simplified", None)
+        projected = ("projected_surface", None)
+        if args.method == "auto":
+            return [(own, None), detailed, projected, (default, args.projection)]
+        return [(default, None if default == "conservative" else args.projection), (own, None), detailed, projected]
+    choices = [(default, None if default == "conservative" else args.projection)]
+    if level == 0 and default != "conservative":
+        if args.compare_projection or args.category == "vehicle" and args.projection == "adaptive":
+            choices.append((default, "fixed" if args.projection == "adaptive" else "adaptive"))
+        choices.append(("conservative", None))
+    return choices
+
+
+def export_candidate(low, matrix, path):
+    version = low.copy()
+    bpy.context.collection.objects.link(version)
+    try:
+        transform_parts([version], matrix)
+        select_only(version)
+        bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", use_selection=True, export_tangents=True)
+    finally:
+        bpy.data.objects.remove(version, do_unlink=True)
+    result = inspect_glb(path)
+    return {key: result[key] for key in ("triangles", "bytes", "primitives")}
+
+
+def choose_level(context, args, level, target, selection):
+    high, tree, framing, shots, original, scratch, root, source, scaffold, matrix = context
+    choices = strategies_for(args, level, selection)
+    result, best, best_rank = [], None, None
     existing = set(bpy.context.scene.objects)
-    strategies = [(selection, None if selection == "conservative" else args.projection)]
-    comparison = args.compare_projection and selection != "conservative" and level == 0
-    if selection != "conservative" and (args.projection == "adaptive" or comparison):
-        strategies.append((selection, "fixed" if args.projection == "adaptive" else "adaptive"))
-    if level:
-        strategies.append(("conservative_previous", None))
-    if selection != "conservative":
-        strategies.append(("conservative", None))
-    best = None
-    for method, mode in strategies:
+    evidence = root / "quality"
+    for index, (method, mode) in enumerate(choices, 1):
         started = time.monotonic()
-        entry = {"method": method, "projection": mode}
+        prefix = f"lod{level}-candidate{index}"
+        entry = {"id": prefix, "method": method, "projection": mode, "issues": []}
         low = None
         retained = False
         try:
-            source, geometry_method = args.master, method
-            if method == "conservative_previous":
-                source = scratch / "_accepted.glb"
-                select_only(previous)
-                bpy.ops.export_scene.gltf(filepath=str(source), export_format="GLB", use_selection=True, export_tangents=True)
-                geometry_method = "conservative"
-            low = candidate(geometry_method, source, scaffold, scratch, target, args.category, level, args.threads)
+            if method in ("architectural_proxy", "vehicle_components", "screen_proxy", "planar_proxy_simplified", "projected_surface"):
+                if not (scratch / "projection-south.png").exists():
+                    photos = bake_views(high, framing, scratch, args.threads, load_pixels)
+                else:
+                    photos = [load_pixels(scratch / f"projection-{name}.png") for name, _, _ in ORTHOS]
+                if method == "projected_surface":
+                    low = candidate("hybrid", source, scaffold, scratch, target, args.category, level, args.threads)
+                    project_surfaces(low, framing, photos, scratch)
+                else:
+                    masks = [(original[name], (azimuth, elevation), shots[name]) for name, azimuth, elevation in VIEWS]
+                    resolutions = ((42 if level == 1 else 30),) if method == "planar_proxy_simplified" else {
+                        1: (36, 28), 2: (26, 19, 14), 3: (16, 12, 8)}[level]
+                    for resolution in resolutions:
+                        if low:
+                            bpy.data.objects.remove(low, do_unlink=True)
+                        low, entry["proxy"] = build_proxy(high, framing, photos, masks, scratch, args.category, resolution)
+                        if tri_count(low) <= target:
+                            break
+                    if method == "planar_proxy_simplified" and (count := tri_count(low)) > target:
+                        decimate(low, target / count)
+            else:
+                low = candidate(method, source, scaffold, scratch, target, args.category, level, args.threads)
             count = tri_count(low)
             entry["triangles"] = count
-            if not count or count > ceiling:
-                entry["issues"] = ["geometry_ceiling"]
+            entry["target_met"] = count <= target
+            if not count:
+                entry["issues"] = ["method_failed"]
                 continue
+            if level and count > max(250, target * 4):
+                entry["issues"] = ["over_target"]
+                continue
+            miss = None
             if mode:
                 cage, limit, miss = projection_settings(tree, low, max(high.dimensions), mode)
                 entry["projection_distance"] = limit
                 bake(high, low, max(128, args.bake_size >> level), cage=cage, max_distance=limit)
-            else:
-                miss = None
-            entry.update(evaluate(low, high, tree, framing, original, scratch, args, level, miss))
-            if entry["issues"]:
-                prefix = f"lod{level}-attempt{len(attempts) + 1}"
-                for name, _, _ in VIEWS:
-                    shutil.copyfile(scratch / f"test-{name}.png", evidence / f"{prefix}-{name}.png")
-                entry["preview_prefix"] = prefix
-            if comparison and mode:
-                for name, _, _ in VIEWS:
-                    shutil.copyfile(scratch / f"test-{name}.png", args.output_dir.parent / f"projection-{mode}-{name}.png")
-            if not entry["issues"] and comparison and not attempts and mode:
-                retained = True
-                best = (low, entry)
-                existing.add(low)
-            elif not entry["issues"] and best is None:
-                retained = True
-                return low, entry, attempts
+            render(low, framing, evidence, prefix, args.pixels, args.threads, VIEWS, shots=shots, standard=True)
+            images = {name: load_pixels(evidence / f"{prefix}-{name}.png") for name, _, _ in VIEWS}
+            deformation = drift(tree, low, high, framing[1]) if level < 2 else None
+            entry.update(measure(original, images, args, level, deformation, miss))
+            entry["preview_prefix"] = prefix
+            path = root / "candidates" / f"{prefix}.glb"
+            entry.update(export_candidate(low, matrix, path))
+            entry["file"] = path.relative_to(root).as_posix()
+            entry["target_met"] = entry["triangles"] <= target
+            if not entry["target_met"]:
+                entry["issues"].append("over_target")
+            if not entry["issues"] or (level == 0 and entry["issues"] == ["over_target"]):
+                rank = (not entry["target_met"], entry["triangles"], entry["bytes"])
+                if best_rank is None or rank < best_rank:
+                    if best is not None:
+                        bpy.data.objects.remove(best[0], do_unlink=True)
+                    best = (low, entry)
+                    best_rank = rank
+                    retained = True
+                    existing.add(low)
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
             entry.update(issues=["method_failed"], error=str(error))
         finally:
             entry["seconds"] = round(time.monotonic() - started, 3)
-            attempts.append(entry)
+            result.append(entry)
             for obj in set(bpy.context.scene.objects) - existing:
                 if not retained or obj != low:
                     bpy.data.objects.remove(obj, do_unlink=True)
             bpy.data.orphans_purge(do_recursive=True)
-        if best and len(attempts) >= 2:
-            accepted, entry = best
-            for name, _, _ in VIEWS:
-                shutil.copyfile(args.output_dir.parent / f"projection-{entry['projection']}-{name}.png",
-                                scratch / f"test-{name}.png")
-            return accepted, entry, attempts
-    low = previous.copy()
-    low.data = previous.data.copy()
-    bpy.context.collection.objects.link(low)
-    entry = {"method": "reuse_previous" if level else "preserve_master", "projection": None,
-             "triangles": tri_count(low)}
-    entry.update(evaluate(low, high, tree, framing, original, scratch, args, level, None))
-    return low, entry, attempts
+    return best, result
 
 
 def main():
@@ -349,16 +426,15 @@ def main():
     args.master, args.output_dir = args.master.resolve(), args.output_dir.resolve()
     if args.output_dir.exists() or args.master.is_relative_to(args.output_dir):
         parser.error("Choose a new derivative directory outside the master")
-    if len(args.lod_heights) != len(args.triangle_targets):
-        parser.error("One screen height per target is required")
+    if len(args.lod_heights) != len(args.triangle_targets) or len(args.triangle_targets) > 4:
+        parser.error("Provide up to four screen heights and one target per level")
+    if args.impostor and len(args.triangle_targets) == 3:
+        args.triangle_targets.append(max(4, args.triangle_targets[-1] // 4))
+        args.lod_heights.append(0)
     started = time.monotonic()
     source_hash = digest(args.master)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     high = import_mesh(args.master)
-    framing = framing_from(high)
-    if framing[1] <= 0:
-        raise ValueError("Master has empty bounds")
-    tree = BVHTree.FromObject(high, bpy.context.evaluated_depsgraph_get())
     args.output_dir.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".optimize-", dir=args.output_dir.parent) as temp:
         scratch, root = Path(temp) / "scratch", Path(temp) / "package"
@@ -366,32 +442,79 @@ def main():
         root.mkdir()
         evidence = root / "quality"
         evidence.mkdir()
+        (root / "candidates").mkdir()
         high_count = inspect_glb(args.master)["triangles"]
+        source = args.master
+        if any(args.rotation_deg):
+            from mathutils import Euler
+            axes = Euler(tuple(map(math.radians, args.rotation_deg)), "XYZ").to_matrix().to_4x4()
+            transform_parts([high], axes)
+            source = scratch / "_oriented.glb"
+            select_only(high)
+            bpy.ops.export_scene.gltf(filepath=str(source), export_format="GLB", use_selection=True, export_tangents=True)
+        matrix, dimensions = normalization([high], (0, 0, 0), args.height_m)
+        framing = framing_from(high)
+        shots = city_shots(high, framing, VIEWS, args.pixels)
+        tree = BVHTree.FromObject(high, bpy.context.evaluated_depsgraph_get())
         scaffold = scratch / "_scaffold.glb"
-        simplify(args.master, scaffold, max(90000, args.triangle_targets[0] * 6))
+        simplify(source, scaffold, max(90000, args.triangle_targets[0] * 6))
         sample = scaffold_mesh(scaffold)
         shape = geometry(sample)
         bpy.data.objects.remove(sample, do_unlink=True)
-        render(high, framing, evidence, "master", args.pixels, args.threads, VIEWS)
+        render(high, framing, evidence, "master", args.pixels, args.threads, VIEWS, shots=shots, standard=True)
         original = {name: load_pixels(evidence / f"master-{name}.png") for name, _, _ in VIEWS}
-        quality = {"schema": 1, "pipeline_version": PIPELINE_VERSION,
+        quality = {"schema": 2, "pipeline_version": VERSION,
                    "master_sha256": source_hash, "master_triangles": high_count,
                    "master_bytes": args.master.stat().st_size, "category": args.category,
                    "requested_method": args.method, "geometry": shape, "semantic_review_required": True,
-                   "views": [name for name, _, _ in VIEWS], "levels": []}
-        levels = []
-        ceiling = high_count
+                   "views": [name for name, _, _ in VIEWS], "screen_sizes": SIZES,
+                   "camera_angles": [{"name": name, "azimuth": az, "elevation": el} for name, az, el in VIEWS],
+                   "frames": {name: {"width": shots[name][1], "height": shots[name][2],
+                                     "object_height": projected_height(original[name])} for name, _, _ in VIEWS},
+                   "levels": []}
+        levels, billboard = {}, None
+        context = high, tree, framing, shots, original, scratch, root, source, scaffold, matrix
         for i, target in enumerate(args.triangle_targets):
             selection = recommended(args.category, shape, i) if args.method == "auto" else args.method
-            low, accepted, attempts = choose_level(high, levels[-1] if levels else high, tree, framing, original,
-                                                   scratch, evidence, scaffold, args, i, target, selection, ceiling)
-            ceiling = tri_count(low)
-            levels.append(low)
-            for name, _, _ in VIEWS:
-                shutil.copyfile(scratch / f"test-{name}.png", evidence / f"lod{i}-{name}.png")
-            quality["levels"].append({"index": i, "target": target, "selected_method": selection,
-                                      "accepted": accepted, "attempts": attempts})
-        export_package(high, levels, root, args, source_hash, quality)
+            best, attempts = choose_level(context, args, i, target, selection)
+            if i == 3 and args.impostor:
+                started_atlas = time.monotonic()
+                metadata, photos = atlas(high, root, source_hash, args, args.lod_heights[i - 1], framing, matrix)
+                metadata["relativeHeight"] = args.lod_heights[i]
+                prefix = "lod3-impostor"
+                images = {name: billboard_image(photos[nearest_frame(metadata["frames"], azimuth, elevation)], shots[name], framing[1])
+                          for name, azimuth, elevation in VIEWS}
+                for name, image in images.items():
+                    view_png(image, evidence / f"{prefix}-{name}.png")
+                impostor = measure(original, images, args, i)
+                impostor.update(id=prefix, method="impostor", projection=None, triangles=2, primitives=1,
+                                bytes=(root / metadata["atlas"]).stat().st_size, target_met=True,
+                                atlas=metadata["atlas"], preview_prefix=prefix,
+                                seconds=round(time.monotonic() - started_atlas, 3))
+                attempts.append(impostor)
+                if not impostor["issues"]:
+                    if best:
+                        bpy.data.objects.remove(best[0], do_unlink=True)
+                    best = (None, impostor)
+                    billboard = metadata
+            if i == 0 and best is None:
+                preserved = high.copy()
+                bpy.context.collection.objects.link(preserved)
+                entry = measure(original, original, args, i, 0)
+                entry.update(id="master", method="preserve_master", projection=None, triangles=high_count,
+                             bytes=args.master.stat().st_size, target_met=high_count <= target, preview_prefix="master")
+                best = (preserved, entry)
+            level = {"index": i, "target": target, "selected_method": selection, "status": "missing",
+                     "accepted": None, "attempts": attempts, "triangles": None, "bytes": None, "target_met": False}
+            if best:
+                low, accepted = best
+                level.update(accepted=accepted, status="above_target" if not accepted["target_met"] else "published",
+                             triangles=accepted["triangles"], bytes=accepted["bytes"], target_met=accepted["target_met"])
+                if low is not None:
+                    levels[i] = low
+            quality["levels"].append(level)
+        bpy.data.objects.remove(high, do_unlink=True)
+        export_package(levels, root, args, source_hash, quality, args.lod_heights, matrix, dimensions, billboard)
         if digest(args.master) != source_hash:
             raise RuntimeError("Master changed during package construction")
         quality["seconds"] = round(time.monotonic() - started, 3)

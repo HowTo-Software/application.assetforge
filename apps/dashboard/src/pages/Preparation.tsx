@@ -19,8 +19,9 @@ const methods = {
 } as const;
 type Method = keyof typeof methods;
 const budgets: Record<string, readonly number[]> = {
-  building: [8000, 2400, 600], vehicle: [6000, 1800, 450], npc: [4000, 1200, 300], prop: [4000, 1200, 300],
+  building: [8000, 2400, 600, 150], vehicle: [6000, 1800, 450, 112], npc: [4000, 1200, 300, 75], prop: [4000, 1200, 300, 75],
 };
+const cityHeights = "0.50, 0.16, 0.04, 0";
 function targetsFor(category: string, profile: GeometryProfile) {
   const multiplier = profile === "high" ? 4 : profile === "mid" ? 2 : 1;
   return (budgets[category] ?? budgets.prop).map((target) => String(target * multiplier));
@@ -56,7 +57,7 @@ function PreparationForm({ source, version, initialProfile }: { source: Asset; v
   const [ratios, setRatios] = useState(String(geometryProfiles[initialProfile].ratio));
   const [method, setMethod] = useState<Method>(initialProfile === "master" ? "legacy" : "auto");
   const [targets, setTargets] = useState(() => targetsFor(source.category, initialProfile));
-  const [heights, setHeights] = useState(initialProfile === "master" ? "0" : "0.50, 0.16, 0.04");
+  const [heights, setHeights] = useState(initialProfile === "master" ? "0" : cityHeights);
   const [bakeSize, setBakeSize] = useState(512);
   const [impostor, setImpostor] = useState(true);
   const [projection, setProjection] = useState<"adaptive" | "fixed">("adaptive");
@@ -67,6 +68,7 @@ function PreparationForm({ source, version, initialProfile }: { source: Asset; v
     && worker.capabilities.features?.includes("asset.prepare")
     && (optimized
       ? worker.capabilities.features.includes("asset.prepare-optimization")
+        && worker.capabilities.features.includes("asset.prepare-screen-v1")
         && (method !== "instant" || worker.capabilities.features.includes("asset.prepare-instant"))
       : (!(numbers(ratios)[0] < 1) || worker.capabilities.features.includes("asset.prepare-density"))));
   const selectedWorkerId = compatible.some((worker) => worker.id === workerId) ? workerId : "";
@@ -102,7 +104,7 @@ function PreparationForm({ source, version, initialProfile }: { source: Asset; v
         } else {
           if (!optimized) {
             setMethod("auto");
-            setHeights("0.50, 0.16, 0.04");
+            setHeights(cityHeights);
           }
           setTargets(targetsFor(source.category, next));
         }
@@ -113,7 +115,7 @@ function PreparationForm({ source, version, initialProfile }: { source: Asset; v
       <label>{t("Método de otimização")}<select value={method} onChange={(event) => {
         const next = event.target.value as Method;
         setMethod(next);
-        if ((next === "legacy") === optimized) setHeights(next === "legacy" ? "0" : "0.50, 0.16, 0.04");
+        if ((next === "legacy") === optimized) setHeights(next === "legacy" ? "0" : cityHeights);
         if (next !== "legacy" && profile === "master") {
           setProfile("low");
           setTargets(targetsFor(source.category, "low"));
@@ -129,8 +131,8 @@ function PreparationForm({ source, version, initialProfile }: { source: Asset; v
           setTargets((old) => old.map((target, j) => j === i ? event.target.value : target))}
           required type="number" min="4" step="1" /></label>)}
       </div>
-      <p className="muted">{t("A qualidade tem prioridade. Se o alvo for excedido, a comparação mostra a malha preservada e as tentativas.")}</p>
-      <label className="row"><input type="checkbox" checked={impostor} onChange={(e) => setImpostor(e.target.checked)} />{t("Gerar impostor de 8 vistas")}</label>
+      <p className="muted">{t("Um nível distante fica em aberto quando nenhum candidato atende à qualidade e ao alvo.")}</p>
+      <label className="row"><input type="checkbox" checked={impostor} onChange={(e) => setImpostor(e.target.checked)} />{t("Avaliar impostor angular no LOD3")}</label>
     </fieldset>}
     <details className="af-settings">
       <summary>{t("Ajustes avançados")}</summary>

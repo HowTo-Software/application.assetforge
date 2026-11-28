@@ -28,7 +28,12 @@ def simplify(source, output, count, permissive=False):
     subprocess.run(command, check=True, timeout=120)
 
 
-def render(object_, framing, folder, label, pixels, threads, views=VIEWS):
+def view_direction(azimuth, elevation):
+    a, e = math.radians(azimuth), math.radians(elevation)
+    return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+
+
+def render(object_, framing, folder, label, pixels, threads, views=VIEWS, *, shots=None, standard=False):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.render.threads_mode, scene.render.threads = "FIXED", threads
@@ -39,6 +44,9 @@ def render(object_, framing, folder, label, pixels, threads, views=VIEWS):
     scene.render.resolution_percentage = 100
     scene.render.film_transparent = True
     scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGBA"
+    transform = scene.view_settings.view_transform
+    if standard:
+        scene.view_settings.view_transform = "Standard"
     world = scene.world
     scene.world = bpy.data.worlds.new("Neutral light")
     scene.world.use_nodes = True
@@ -61,8 +69,9 @@ def render(object_, framing, folder, label, pixels, threads, views=VIEWS):
             collection.objects.unlink(mesh)
     try:
         for name, azimuth, elevation in views:
-            a, e = math.radians(azimuth), math.radians(elevation)
-            direction = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+            direction = view_direction(azimuth, elevation)
+            if shots is not None:
+                camera.data.ortho_scale, scene.render.resolution_x, scene.render.resolution_y = shots[name]
             camera.location = center + direction * extent * 2
             camera.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
             scene.render.filepath = str(folder / f"{label}-{name}.png")
@@ -78,6 +87,7 @@ def render(object_, framing, folder, label, pixels, threads, views=VIEWS):
         scene.world = world
         bpy.data.worlds.remove(current)
         scene.render.use_persistent_data = False
+        scene.view_settings.view_transform = transform
 
 
 def framing_from(object_):

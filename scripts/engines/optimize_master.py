@@ -38,7 +38,8 @@ def inspect_glb(path: Path) -> dict:
                 raise ValueError(f"Only triangle primitives are supported: {path}")
             accessor = primitive.get("indices", primitive["attributes"]["POSITION"])
             counts.append(doc["accessors"][accessor]["count"] // 3)
-    return {"bytes": path.stat().st_size, "triangles": sum(counts), "image_sha256": sorted(image_hashes)}
+    return {"bytes": path.stat().st_size, "triangles": sum(counts), "primitives": len(counts),
+            "image_sha256": sorted(image_hashes)}
 
 
 def main() -> None:

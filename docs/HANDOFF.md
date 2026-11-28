@@ -3,6 +3,23 @@
 Escrito para: outro agente de código (Codex) que vai continuar o trabalho sem o histórico da conversa. A documentação usa PT-BR e o dashboard oferece português e inglês.
 Commits em Conventional Commits; PRs em português **e** inglês. Atribuição nos commits: `Co-Authored-By: <modelo> <noreply@anthropic.com>` se feitos por Claude.
 
+## LODs avaliados pelo tamanho na tela · 28/11/2026
+
+O pipeline `0.3.1` usa quatro câmeras ortográficas em azimutes de 35°, 125°, 215° e 305° com elevações de 35° e 55°. Cada câmera usa o enquadramento do master para medir as versões com 512, 256, 128, 64 e 32 px de altura projetada. `quality.json` registra as medidas por ângulo, candidato e tamanho. A cobertura, os erros de cor e a silhueta são medidos nas vistas alinhadas. As regiões de janelas, portas, rodas e membros são aproximações para triagem visual.
+
+| Nível | Tamanhos usados na aprovação | Critérios que orientam a decisão |
+| --- | --- | --- |
+| LOD0 | 512 e 256 px | Desvio da superfície, detalhes regionais, silhueta, cor e sinais de reprojeção |
+| LOD1 | 256 e 128 px | Contorno, área projetada, principais bordas e aparência |
+| LOD2 | 128 e 64 px | Área projetada, silhueta, cor e ausência de aberturas e manchas significativas |
+| LOD3 | 64 e 32 px | Aparência e cobertura do proxy simples ou impostor de dois triângulos |
+
+Veículos usam hipóteses de componentes baixos conectados na reconstrução por silhuetas. Construções recompõem volumes em fatias e unem faces coplanares. Os proxies testam uma textura direcional de seis vistas, com uma primitiva quando exportados sem subdivisão de material. Também há projeção da aparência sobre uma superfície híbrida simplificada. Esses candidatos carregam a iluminação da captura para uso à distância. Os candidatos próximos com baking continuam usando PBR.
+
+Em **Biblioteca → Comparar**, escolha o LOD, o tamanho em pixels, a câmera e o candidato. A tabela mostra triângulos, tamanho do arquivo, primitivas e os motivos de reprovação. O botão de download entrega o arquivo do candidato escolhido. A seleção automática gera o pacote padrão. LODs distantes que excedem o alvo ou reprovam na triagem ficam ausentes. O importador Unity pede uma decisão explícita antes de importar um pacote com lacunas. O impostor usa oito azimutes e duas elevações e o runtime escolhe pela direção da câmera. Primitivas são uma estimativa de custo. O benchmark de GPU na Unity continua pendente. [LOD Group da Unity](https://docs.unity.com/en-us/engine/6000.0/manual/analysis/graphics-performance-profiling/simplifying-distant-meshes-with-level-of-detail-lod/class-lodgroup)
+
+Em um host Docker, `bash scripts/engines/verify_preparation_docker.sh` constrói o worker e exercita o roteamento, a publicação de candidatos e a exportação. O script pode testar uma imagem já construída com `ASSETFORGE_PREP_SKIP_BUILD=1` e `ASSETFORGE_PREP_IMAGE` apontando para a tag local. O benchmark grava em `run.json` a impressão digital dos scripts, executáveis e parâmetros. A retomada recusa versões incompatíveis e verifica os hashes dos masters.
+
 ## Preparação integrada de assets · 28/11/2026
 
 A tela **Preparação de assets** aceita seleção automática ou manual de híbrido planar, voxel com baking, Instant Meshes, QuadriFlow e gltfpack conservador. Os alvos de Low, Mid e High Poly são editáveis e provisórios. O perfil Master integral continua disponível na exportação clássica. O worker anuncia o pipeline quando encontra Blender e gltfpack e anuncia Instant Meshes separadamente. Os leases continuam entregando o GLB da versão original. O SHA-256 é conferido ao final da preparação.

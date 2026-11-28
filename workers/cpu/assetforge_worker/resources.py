@@ -127,6 +127,8 @@ def capabilities(cfg: WorkerConfig, blender_bin: str | None, ai: dict | None = N
             features.extend(("asset.prepare", "asset.prepare-density"))
         if shutil.which("gltfpack") and (scripts / "prepare_optimized.py").is_file():
             features.append("asset.prepare-optimization")
+            if (scripts / "lod_profile.py").is_file():
+                features.append("asset.prepare-screen-v1")
             if shutil.which("instant-meshes"):
                 features.append("asset.prepare-instant")
     vm = psutil.virtual_memory()

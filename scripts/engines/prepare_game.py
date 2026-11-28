@@ -28,28 +28,40 @@ def select(objects):
     bpy.context.view_layer.objects.active = objects[0]
 
 
-def normalize(objects, rotation, height, reference=None):
+def normalization(objects, rotation, height):
     axes = Euler(tuple(math.radians(a) for a in rotation), "XYZ").to_matrix().to_4x4()
-    positions = [axes @ obj.matrix_world for obj in objects]
-    fit = objects if reference is None else reference
-    fit_positions = positions if reference is None else [axes @ obj.matrix_world for obj in fit]
-    bounds = [position @ v.co for obj, position in zip(fit, fit_positions) for v in obj.data.vertices]
-    lo = Vector(min(p[i] for p in bounds) for i in range(3))
-    hi = Vector(max(p[i] for p in bounds) for i in range(3))
-    del bounds
+    mins, maxs = [], []
+    for obj in objects:
+        position = np.asarray(axes @ obj.matrix_world, dtype=np.float32)
+        coords = np.empty(len(obj.data.vertices) * 3, dtype=np.float32)
+        obj.data.vertices.foreach_get("co", coords)
+        points = coords.reshape(-1, 3) @ position[:3, :3].T + position[:3, 3]
+        mins.append(points.min(axis=0))
+        maxs.append(points.max(axis=0))
+    lo, hi = Vector(np.min(mins, axis=0)), Vector(np.max(maxs, axis=0))
     size = hi - lo
     if min(size) <= 1e-8:
         raise ValueError("A game asset needs nonzero bounds in all three axes")
     scale = height / size.z
     offset = (hi + lo) / 2
     offset.z = lo.z
-    for obj, position in zip(objects, positions):
+    return Matrix.Scale(scale, 4) @ Matrix.Translation(-offset) @ axes, size * scale
+
+
+def transform_parts(objects, matrix):
+    for obj in objects:
+        position = matrix @ obj.matrix_world
         obj.data = obj.data.copy()
-        obj.data.transform(Matrix.Scale(scale, 4) @ Matrix.Translation(-offset) @ position)
+        obj.data.transform(position)
         obj.parent = None
         obj.matrix_world = Matrix.Identity(4)
         obj.data.update()
-    return size * scale
+
+
+def normalize(objects, rotation, height, reference=None):
+    matrix, size = normalization(objects if reference is None else reference, rotation, height)
+    transform_parts(objects, matrix)
+    return size
 
 
 def collider(category, size):
@@ -112,6 +124,13 @@ def maps(objects, root):
     result = []
     materials = {m for obj in objects for m in obj.data.materials if m and m.use_nodes}
     for index, material in enumerate(sorted(materials, key=lambda m: m.name)):
+        if material.get("assetforge_unlit"):
+            output = material.node_tree.nodes["Material Output"]
+            image, _ = input_image(output.inputs["Surface"])
+            filename = f"textures/{index:02d}-projected.png"
+            png(image, root / filename)
+            result.append({"name": material.name, "baseColor": [1, 1, 1, 1], "albedo": filename, "unlit": True})
+            continue
         shader = next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if shader is None:
             continue

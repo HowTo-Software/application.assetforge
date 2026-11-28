@@ -153,6 +153,7 @@ class PreparationParams(StrictModel):
     bake_size: Literal[256, 512, 1024, 2048] = 512
     impostor: bool = False
     projection: Literal["adaptive", "fixed"] = "adaptive"
+    evaluation_profile: Literal["city-screen-v1"] = "city-screen-v1"
 
     @model_validator(mode="after")
     def _validate_lods(self):
@@ -170,15 +171,16 @@ class PreparationParams(StrictModel):
             if self.triangle_targets is not None or self.impostor:
                 raise ValueError("Triangle targets and impostors require an optimization method")
         elif (not self.triangle_targets or len(self.lod_heights) != len(self.triangle_targets)
+                or len(self.triangle_targets) > 4
                 or min(self.triangle_targets) < 4
                 or any(a <= b for a, b in zip(self.triangle_targets, self.triangle_targets[1:]))):
             raise ValueError("Provide one positive decreasing triangle target per LOD")
-        if self.impostor and self.lod_heights[-1] <= 0:
+        if self.impostor and (len(self.lod_heights) not in (3, 4) or self.lod_heights[2] <= 0):
             raise ValueError("The last mesh LOD must transition above zero to show an impostor")
         return self
 
     def job_params(self):
-        fields = {"method", "triangle_targets", "bake_size", "impostor", "projection"}
+        fields = {"method", "triangle_targets", "bake_size", "impostor", "projection", "evaluation_profile"}
         return self.model_dump(mode="json", exclude=fields if self.method == "legacy" else None)
 
 

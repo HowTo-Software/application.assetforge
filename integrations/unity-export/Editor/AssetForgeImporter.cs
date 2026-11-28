@@ -15,6 +15,7 @@ namespace AssetForge
             public int schema;
             public MaterialInfo[] materials;
             public Level[] lods;
+            public int[] missingLods;
             public ColliderInfo collider;
             public Atlas impostor;
         }
@@ -31,6 +32,7 @@ namespace AssetForge
             public string name, albedo, normal, metallicSmoothness;
             public float[] baseColor;
             public float metallic, smoothness, normalScale;
+            public bool unlit;
         }
 
         [Serializable] private sealed class ColliderInfo
@@ -44,6 +46,7 @@ namespace AssetForge
         {
             public string atlas;
             public int rows, columns, tile_size;
+            public bool directional_frames;
             public float world_extent, relativeHeight;
             public float[] center_gltf;
             public AssetForgeImpostor.Frame[] frames;
@@ -60,6 +63,11 @@ namespace AssetForge
             Manifest info = JsonUtility.FromJson<Manifest>(File.ReadAllText(metadata));
             if (info.schema != 2 || info.lods == null || info.lods.Length == 0)
                 throw new InvalidDataException("Expected an AssetForge schema 2 export.");
+            if (info.missingLods != null && info.missingLods.Length > 0 &&
+                !EditorUtility.DisplayDialog("Incomplete AssetForge LOD chain",
+                    "Missing levels: " + string.Join(", ", info.missingLods) +
+                    ". Unity will retain the preceding available mesh until the next supplied threshold.", "Import partial prefab", "Cancel"))
+                return;
             Shader lit = Shader.Find("Universal Render Pipeline/Lit");
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
             if (!lit || !unlit) throw new InvalidOperationException("Install and enable URP in this project.");
@@ -78,7 +86,7 @@ namespace AssetForge
                     if (parts.Length == 0) throw new InvalidDataException("Missing mesh renderer for " + suffix);
                     lods.Add(new LOD(level.relativeHeight, parts));
                 }
-                ApplyMaterials(root, lit, info.materials, renderers, info.lods);
+                ApplyMaterials(root, lit, unlit, info.materials, renderers, info.lods);
                 var group = instance.GetComponent<LODGroup>() ?? instance.AddComponent<LODGroup>();
                 group.SetLODs(lods.ToArray());
                 group.RecalculateBounds();
@@ -94,16 +102,22 @@ namespace AssetForge
             finally { UnityEngine.Object.DestroyImmediate(instance); }
         }
 
-        private static void ApplyMaterials(string root, Shader shader, MaterialInfo[] entries, MeshRenderer[] renderers, Level[] levels)
+        private static void ApplyMaterials(string root, Shader lit, Shader unlit, MaterialInfo[] entries, MeshRenderer[] renderers, Level[] levels)
         {
             var materials = new Dictionary<string, Material>(StringComparer.Ordinal);
             for (int i = 0; i < entries.Length; i++)
             {
                 MaterialInfo entry = entries[i];
-                Material mat = GetMaterial(root + $"/AssetForge-PBR-{i:00}.mat", shader);
+                Material mat = GetMaterial(root + $"/AssetForge-PBR-{i:00}.mat", entry.unlit ? unlit : lit);
                 mat.SetColor("_BaseColor", entry.baseColor == null ? Color.white :
                     new Color(entry.baseColor[0], entry.baseColor[1], entry.baseColor[2], entry.baseColor[3]));
                 mat.SetTexture("_BaseMap", Texture(root, entry.albedo, TextureImporterType.Default, true));
+                if (entry.unlit)
+                {
+                    EditorUtility.SetDirty(mat);
+                    materials.Add(entry.name, mat);
+                    continue;
+                }
                 mat.SetTexture("_BumpMap", Texture(root, entry.normal, TextureImporterType.NormalMap, false));
                 mat.SetFloat("_BumpScale", entry.normalScale);
                 SetKeyword(mat, "_NORMALMAP", mat.GetTexture("_BumpMap"));
@@ -193,6 +207,7 @@ namespace AssetForge
             view.columns = info.columns;
             view.rows = info.rows;
             view.tileSize = info.tile_size;
+        view.directionalFrames = info.directional_frames;
             return renderer;
         }
 

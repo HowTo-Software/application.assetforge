@@ -30,7 +30,7 @@ test("asset preparation offers automatic and manual methods and compares the pub
   });
   await page.route("**/api/v1/workers", (route) => route.fulfill({ json: [{
     id: "wrk_cpu", name: "CPU de otimização", state: "enabled", online: true,
-    capabilities: { features: ["asset.prepare", "asset.prepare-optimization", "asset.prepare-instant"] },
+    capabilities: { features: ["asset.prepare", "asset.prepare-optimization", "asset.prepare-instant", "asset.prepare-screen-v1"] },
   }] }));
   await page.route("**/api/v1/jobs", (route) => route.fulfill({ status: 201, json: {
     id: "job_optimization_ui", status: "succeeded", asset_version: 2,
@@ -45,7 +45,7 @@ test("asset preparation offers automatic and manual methods and compares the pub
   const submitted = page.waitForRequest((req) => req.url().endsWith("/api/v1/jobs") && req.method() === "POST");
   await page.getByRole("button", { name: "Enfileirar preparação" }).click();
   expect((await submitted).postDataJSON().params).toMatchObject({ method: "instant", height_m: 3.6, impostor: true,
-    triangle_targets: [6500, 1800, 450], source_version: 1 });
+    triangle_targets: [6500, 1800, 450, 112], source_version: 1 });
   await page.getByRole("link", { name: "Abrir versão preparada" }).click();
   await page.getByRole("tab", { name: "Comparar" }).click();
   await expect(page.getByRole("heading", { name: "Master v1" })).toBeVisible();
@@ -58,6 +58,40 @@ test("asset preparation offers automatic and manual methods and compares the pub
   await page.getByRole("button", { name: "Impostor", exact: true }).click();
   await page.getByLabel("Ângulo do impostor").selectOption("1");
   await expect(page.getByRole("img", { name: "Impostor · 45°" })).toBeVisible();
+  await page.goto("about:blank");
+});
+
+test("screen LOD comparison exposes rejected candidates and the projected size", async ({ page }) => {
+  const id = "ast_screen_lods";
+  const asset = { id, name: "Caminhão de teste", category: "vehicle", tags: [], version_info: { version: 2 },
+    manifest: { generator_id: "asset.prepare", generation_params: {}, lods: [], provenance: { source_version: "1" } },
+    files: [{ name: "quality.json" }] };
+  const score = { iso_ne: { silhouette_iou: 0.91, color_mae: 0.06, coverage_error: 0.08, dark_patches: 0 } };
+  const variants = [
+    { id: "hull", method: "vehicle_components", triangles: 290, bytes: 150000, primitives: 1,
+      issues: ["coverage_error"], file: "candidates/hull.glb", preview_prefix: "hull", screen_scores: { 32: score } },
+    { id: "fine", method: "planar_proxy_simplified", triangles: 450, bytes: 190000, primitives: 1,
+      issues: ["silhouette_iou"], file: "candidates/fine.glb", preview_prefix: "fine", screen_scores: { 32: score } },
+  ];
+  await page.route(`**/api/v1/assets/${id}?version=2`, (route) => route.fulfill({ json: asset }));
+  await page.route(`**/api/v1/assets/${id}/files/quality.json?*`, (route) => route.fulfill({ json: {
+    schema: 2, screen_sizes: [512, 256, 128, 64, 32], camera_angles: [{ name: "iso_ne", azimuth: 35, elevation: 35 }],
+    frames: { iso_ne: { width: 640, object_height: 512 } },
+    levels: [{ index: 2, status: "missing", target: 450, accepted: null, attempts: variants }],
+  } }));
+  await page.route(`**/api/v1/assets/${id}/files/quality/*.png?*`, (route) => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="560"/>',
+  }));
+  await page.goto(`/library/${id}?version=2&tab=compare`);
+  await page.getByLabel("Senha").fill("e2e-admin-password");
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page.getByText("Sem candidato adequado para este LOD")).toBeVisible();
+  await page.getByRole("button", { name: "32 px" }).click();
+  await page.getByRole("button", { name: "Proxy planar simplificado" }).click();
+  await expect(page.getByRole("link", { name: "Baixar candidato" })).toHaveAttribute("href", /candidates\/fine\.glb/);
+  const rendered = page.getByRole("img", { name: "LOD2 · 32 px" });
+  await expect(rendered).toHaveAttribute("src", /fine-iso_ne/);
+  await expect(rendered).toHaveCSS("width", "40px");
   await page.goto("about:blank");
 });
 

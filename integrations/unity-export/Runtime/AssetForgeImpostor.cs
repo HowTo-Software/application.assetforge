@@ -10,12 +10,14 @@ namespace AssetForge
         public sealed class Frame
         {
             public float azimuth_degrees;
+            public float elevation_degrees;
             public int x;
             public int y;
         }
 
         public Frame[] frames;
         public int tileSize, columns, rows;
+        public bool directionalFrames;
         private MeshRenderer target;
         private MaterialPropertyBlock properties;
         private static readonly int BaseMapST = Shader.PropertyToID("_BaseMap_ST");
@@ -37,11 +39,21 @@ namespace AssetForge
             Vector3 local = basis.InverseTransformDirection(toward);
             if (toward.sqrMagnitude < 0.000001f) return;
             float azimuth = Mathf.Atan2(-local.x, local.z) * Mathf.Rad2Deg;
+            float pitch = Mathf.Asin(Mathf.Clamp(local.normalized.y, -1, 1));
+            float best = float.NegativeInfinity;
             Frame nearest = frames[0];
             foreach (Frame frame in frames)
             {
-                if (Mathf.Abs(Mathf.DeltaAngle(azimuth, frame.azimuth_degrees)) <
-                    Mathf.Abs(Mathf.DeltaAngle(azimuth, nearest.azimuth_degrees))) nearest = frame;
+                float delta = Mathf.DeltaAngle(azimuth, frame.azimuth_degrees);
+                float elevation = frame.elevation_degrees * Mathf.Deg2Rad;
+                float score = directionalFrames
+                    ? Mathf.Sin(pitch) * Mathf.Sin(elevation) + Mathf.Cos(pitch) * Mathf.Cos(elevation) * Mathf.Cos(delta * Mathf.Deg2Rad)
+                    : -Mathf.Abs(delta);
+                if (score > best)
+                {
+                    best = score;
+                    nearest = frame;
+                }
             }
             transform.rotation = Quaternion.LookRotation(-toward, camera.transform.up);
             float width = columns * tileSize;

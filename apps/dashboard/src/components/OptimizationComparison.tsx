@@ -4,13 +4,14 @@ import { fileUrl } from "../api";
 import { useLocale } from "../i18n";
 import type { Asset } from "../types";
 import { Viewer3D } from "./Viewer3D";
+import { ScreenLodComparison, type ScreenQuality } from "./ScreenLodComparison";
 import { ErrorNote } from "./ui";
 
 type Score = { silhouette_iou: number; interior_missing: number; color_mae: number; dark_patches: number; new_edges: number;
   regions: Record<string, { edge_recall: number | null; silhouette_missing: number }> };
 type Attempt = { method: string; projection: string | null; triangles?: number; issues: string[];
   surface_drift_p95?: number; projection_miss?: number | null; views?: Record<string, Score>; preview_prefix?: string };
-type Quality = { views: string[]; levels: {
+type Quality = { schema?: 1; views: string[]; levels: {
   index: number; target: number; triangles: number; bytes: number; target_met: boolean; selected_method: string;
   accepted: Attempt; attempts: Attempt[];
 }[] };
@@ -42,7 +43,7 @@ export function OptimizationComparison({ asset, version, token }: { asset: Asset
   const report = useQuery({
     queryKey: ["optimization", asset.id, version],
     enabled: !!token,
-    queryFn: async (): Promise<Quality> => {
+    queryFn: async (): Promise<Quality | ScreenQuality> => {
       const response = await fetch(getFile("quality.json"));
       if (!response.ok) throw new Error(t("Falha ao ler o controle de qualidade."));
       return response.json();
@@ -57,6 +58,7 @@ export function OptimizationComparison({ asset, version, token }: { asset: Asset
       return response.json();
     },
   });
+  if (report.data?.schema === 2) return <ScreenLodComparison asset={asset} version={version} token={token} report={report.data} />;
   const entry = report.data?.levels.find((item) => item.index === level);
   const attempt = attemptIndex === undefined ? undefined : entry?.attempts[attemptIndex];
   const checked = attempt ?? entry?.accepted;

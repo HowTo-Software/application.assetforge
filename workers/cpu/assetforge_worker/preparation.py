@@ -63,20 +63,28 @@ def run_preparation(job: dict, work: Path, emit, threads: int) -> dict:
     paths += [(item.file, "model") for item in lods[1:]]
     paths += [(item.relative_to(out).as_posix(), "texture") for item in sorted((out / "textures").glob("*.png"))]
     if optimized:
+        quality = json.loads((out / "quality.json").read_text(encoding="utf-8"))
+        initial = quality["levels"][0]
+        selected = initial["accepted"]
+        selected["file"] = "model.glb"
+        for attempt in initial["attempts"]:
+            if attempt["id"] == selected["id"]:
+                attempt["file"] = "model.glb"
+        (out / "quality.json").write_text(json.dumps(quality, indent=2), encoding="utf-8")
         for lod in lods[1:]:
             check = validate_glb(out / lod.file, expected_triangles=lod.triangles, require_bottom_center=False)
             if not check.passed:
                 detail = ", ".join(item.detail or item.name for item in check.errors)
                 raise PipelineError(f"O GLB {lod.file} não passou pela validação estrutural. {detail}")
         paths.append(("quality.json", "report"))
-        for folder, role in (("quality", "preview"), ("impostor", "texture")):
+        for folder, role in (("quality", "preview"), ("impostor", "texture"), ("candidates", "model")):
             paths.extend((item.relative_to(out).as_posix(), "metadata" if item.suffix == ".json" else role)
                          for item in sorted((out / folder).rglob("*")) if item.is_file())
     files = [_file_entry(out / name, out, role, Path(name).suffix[1:]) for name, role in paths]
     dimensions = tuple(report["dimensions"])
     manifest = AssetManifest(
         asset_id=job["asset_id"], version=job["version"], name=job["name"], category=params.category,
-        art_profile="game", seed=0, generator_id="asset.prepare", generator_version="0.2.0" if optimized else "0.1.0", engine="blender",
+        art_profile="game", seed=0, generator_id="asset.prepare", generator_version=quality["pipeline_version"] if optimized else "0.1.0", engine="blender",
         quality_profile="explicit", dimensions_m=dimensions, footprint_m=(dimensions[0], dimensions[2]),
         bounding_box=tuple(tuple(axis.tolist()) for axis in scene.bounds),
         triangle_count=lods[0].triangles, triangle_budget=None, lods=lods, files=files,
