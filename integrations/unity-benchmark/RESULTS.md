@@ -101,3 +101,48 @@ Auditoria de memória (Editor em batch, uma por perfil, **sem benchmark ativo**)
 2. Coletar `FrameTimingManager` (CPU × GPU por frame) e testar com SRP Batcher ligado; isolar NPCs (com e sem animação) para medir skinning e animação separadamente.
 3. Repetir em GPU dedicada e com mais RAM; refazer o ajuste.
 4. Avaliar Entities Graphics / animação por GPU como **ramo de arquitetura separado** do benchmark original.
+
+
+---
+
+# Perfis intermediários (p5k, p10k, p20k) — 2026-11-28
+
+Perfis derivados do LOD0 do `current` por decimação (Blender, `scripts/engines/derive_intermediate_profiles.py`): LOD0 de prédio e veículo e a malha inteira do NPC com ≈ 5.000, 10.000 e 20.000 triângulos (medidos: 5.000 / 10.000 (NPC 9.999) / 20.000); LOD1+ idênticos ao `current`; rig de 19 ossos, pesos, UVs, texturas e clipes Walk/Run mantidos. Veículo rígido (sem rodas animadas), como no `light`. **A qualidade visual desses meshes NÃO foi avaliada nem aprovada** (a decimação cega do p5k está visivelmente áspera): eles servem para medir custo, não são arte final. Os masters e os resultados de `current` e `light` não foram alterados.
+
+Mesmas cenas, câmera, modos, aquecimento (120) e janela (600 quadros), mesmo player e mesma máquina (Intel UHD, 15,7 GB). Dados: `results/intermediate/{light,p5k,p10k,p20k}/` e a comparação `results/intermediate/compare_all.{csv,md,png}` (só o que foi medido; execuções `util-*` são repetições e ficam de fora). O `compare_all.md` é a fonte dos números (1% low, tempo de quadro, draw calls, triângulos e RSS por cena).
+
+## Resultado (modo native; FPS médio)
+
+| Instâncias | current | light | p5k | p10k | p20k |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 50,6 | 397,2 | 182,2 | 195,1 | 147,9 |
+| 500 | 11,2 | 206,7 | 98,4 | 94,4 | 58,2 |
+| 1.000 | — | 133,3 | 64,2 | 52,8 | 34,1 |
+| 2.000 | — | 75,8 | 42,1 | 33,1 | 20,4 |
+| 4.096 | — | 43,8 | 33,4 | 31,8 | — (não coube na RAM) |
+
+Achados medidos:
+
+* **Limite de memória do p20k**: a cena de 4.096 instâncias foi **abortada pelo vigia de RAM** (0,36 GB livres, limite 0,7 GB) neste PC. Registrada como `aborted_memory` em `sequence.csv`; **não é uma medição de FPS** e o p20k fica parcial (100 a 2.000 instâncias). RSS em 2.000 instâncias: p20k 3.397 MB, p10k 2.116 MB, p5k 1.444 MB.
+* **Modelo de custo com todos os pontos** (21 medições native: current, light, p5k, p10k, p20k): `frame_ms ≈ 3,30 + 0,0029 × instâncias + 4,78 × Mtri`; erro médio 1,56 ms e **erro máximo 4,90 ms**. Só intermediários (14 pontos): `4,46 + 0,0032 × inst + 4,33 × Mtri`. Os coeficientes ficaram estáveis em relação ao ajuste de 7 pontos (0,0029 e 4,91), mas é uma aproximação, não um orçamento.
+* **Draw calls**: com a cadeia de LOD completa dos perfis p* (519 em 1.000 instâncias) caem em relação ao `light` (741), enquanto os triângulos sobem.
+* A 4.096 instâncias o p5k (33,4) e o p10k (31,8) ficam quase iguais: o custo passa a ser **por instância na CPU/driver**, não por triângulo, consistente com a análise anterior do `light`.
+
+## Verificação das animações dos NPCs (condição para validar os números)
+
+* Falha corrigida antes de qualquer medição válida: o primeiro export Blender dos NPCs derivados trazia o clipe **Run chapado** (199 curvas, 0 variando) e nomes de clipe com prefixo duplicado (`A|A|Walk`), o que quebrava `Animation["Walk"]` (NullReferenceException em `CityBenchScene.cs:45`). Corrigido com exportação por trilhas NLA com slot explícito; `Walk`/`Run` variam como no original (amplitudes 0,429 / 0,563). `CityBenchBuild.NameNpcClips` mapeia os takes para `Walk`/`Run` só quando os nomes não são exatos (nada muda para `current` e `light`).
+* Teste de fumaça com 1 NPC no **player compilado** (`smoke_npc.ps1`): estados existem, estão tocando, o tempo avança e os ossos se movem (rotação máx. 39,7° no Walk e 48,0° no Run) em `light` (controle), p5k, p10k e p20k.
+* Checagem nas cenas geradas (`CityBenchAnimationCheck`): `allMove=true` em p5k, p10k e p20k.
+* Limitação: nos perfis derivados os ossos têm translação máx. 0,025–0,053 contra 0,0003 no `light` (efeito do export NLA); as rotações são idênticas.
+
+## Diferenças metodológicas e limitações
+
+* Derivação do LOD0 do `current` (36.525 / 97.931 / 70.002 triângulos), não do master de ≈ 1 M triângulos; as texturas foram geradas para os UVs atuais.
+* NPCs dos perfis intermediários **não passaram pela triagem de movimento do importador** (`review.json` = `needs_review`, com nota explícita).
+* Uma repetição por ponto (variação entre execuções de 0 a 4,3 % medida antes). O p10k ficar acima do p5k em 100 instâncias (195,1 × 182,2) não foi repetido e deve ser lido como dentro do ruído.
+* Os players dos perfis intermediários incluem a classe `CityBenchSmoke` (inativa, nenhuma cena a referencia); `current` e `light` foram medidos antes dela existir.
+* **Nenhum orçamento geométrico definitivo é proposto**: falta a avaliação visual dos perfis e a repetição em hardware com GPU dedicada.
+
+## DOTS/ECS (ramo independente)
+
+O projeto `integrations/unity-dots-benchmark/` está escrito (Entities 6.6.0 e Entities Graphics 6.6.0; LOD dinâmico e movimento por jobs Burst; animação por textura de vértices na GPU), mas **não foi compilado nem medido**. A primeira tentativa de build apontou um único erro de tipo no código de Editor (corrigido) e a segunda falhou por caminho longo do cache de pacotes do Unity no Windows (corrigido movendo o projeto para um caminho curto). O dono decidiu parar por ora. **Nenhum número DOTS/ECS existe nem deve ser inferido.** Ver `integrations/unity-dots-benchmark/README.md`.

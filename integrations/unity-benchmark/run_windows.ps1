@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('build','run')][string]$Mode,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('current','light')][string]$Profile = 'current',
+    [ValidatePattern('^(current|light|p[0-9]{1,3}k)$')][string]$Profile = 'current',
     [string]$Editor,
     [string]$Project,
     [string]$Packages,

@@ -845,3 +845,31 @@ Largura de banda da memória compartilhada, tempo CPU × GPU por frame (`FrameTi
 4. Entities Graphics / animação por GPU como ramo **separado**.
 5. Confirmar a RAM física e a finalidade do `assetforge-4090-stage` quando a 4090 voltar (somente leitura primeiro).
 6. Não iniciar baterias de geração/otimização nem o Projeto Dragão.
+
+## Perfis intermediários (p5k/p10k/p20k) medidos; DOTS/ECS escrito e NÃO compilado (2026-11-29)
+
+Relatório completo: `integrations/unity-benchmark/RESULTS.md` (seção "Perfis intermediários"). Dados consolidados: `integrations/unity-benchmark/results/intermediate/` (`compare_all.csv`, `compare_all.md`, `compare_all.png`).
+
+**Concluído e validado**: p5k e p10k (5 cenas `ok` cada) e p20k (100 a 2.000 instâncias `ok`; **4.096 abortada por memória**, 0,36 GB livres, registrada como `aborted_memory`; limite do PC de 15,7 GB). Animação dos NPCs verificada (clipes Walk/Run movem a pele; teste de fumaça com 1 NPC no player compilado; `CityBenchAnimationCheck`).
+
+**Falhas encontradas e corrigidas (não repetir)**:
+1. Export Blender dos NPCs derivados com o clipe `Run` chapado e nomes de clipe com prefixo duplicado (causava a NullReferenceException em `CityBenchScene.cs:45`); corrigido com export por trilhas NLA e `CityBenchBuild.NameNpcClips`.
+2. `Unity.exe` chamado com `&` não espera: usar `Start-Process -Wait -PassThru` para ter o código de saída real.
+3. Validação do orquestrador montando a mensagem com `$errors[0]` nulo.
+4. `run_sequence.ps1` agora PARA na primeira cena que falha (`-ContinueOnFailure` é opt-in).
+5. Caminhos longos do cache de pacotes do Unity impedem apagar pastas: usar `robocopy <vazia> <pasta> /MIR`; o projeto DOTS usa `C:\afb\dots-<perfil>`.
+6. Crashes de memória do Unity (mimalloc) com dois orquestradores ao mesmo tempo: nunca rodar duas instâncias (o orquestrador espera Unity/pipeline antes de cada etapa).
+
+**NÃO feito**: DOTS/ECS não foi compilado nem medido (o dono decidiu parar por ora). `integrations/unity-dots-benchmark/` e `run_dots.ps1` estão prontos; as etapas `dots:*` do `orchestrate_intermediate.ps1` continuam pendentes. Nenhum número DOTS existe.
+
+**Armazenamento (limpeza feita a pedido do dono)**: apagados os projetos Unity (com `Library`), os players compilados, o `editor-probe` e os temporários (≈ 11 GB). Mantidas em `reports_out/` (ignorado pelo git) as pastas `runs/` com os dados medidos. O que sobe ao repositório é o consolidado em `results/`. Para medir de novo é preciso reconstruir os projetos (o orquestrador faz isso quando falta o player, mas seus checkpoints em `output/orchestrator/state.json` podem marcar etapas como `done`; apague o checkpoint da etapa para forçar o rebuild).
+
+**Retomar**:
+
+```powershell
+& 'C:\Users\Malaio\Desktop\geração 3D\integrations\unity-benchmark\orchestrate_intermediate.ps1' -InputRoot 'C:\Users\Malaio\Desktop\geração 3D\reports_out\engines\unity-local\input' -Output 'C:\Users\Malaio\Desktop\geração 3D\reports_out\engines\unity-local\output'
+```
+
+**Regras**: nenhuma carga ao mesmo tempo; nenhum orçamento geométrico definitivo antes da avaliação visual dos perfis (a decimação cega do p5k está áspera) e de hardware com GPU dedicada; perfis derivados do LOD0 do `current`, não do master; NPCs derivados não passaram pela triagem de movimento do importador.
+
+**Pendências**: avaliação visual p5k/p10k/p20k; compilar, validar e medir o DOTS/ECS; repetir pontos (uma repetição por ponto); FrameTimingManager (CPU × GPU); RAM da 4090 (16 GB reportados em 2026-11-29 após reinício; antes 22 GB e depois ~123 GiB; módulo defeituoso não identificado, sem root para `dmidecode`); finalidade do container `assetforge-4090-stage`.

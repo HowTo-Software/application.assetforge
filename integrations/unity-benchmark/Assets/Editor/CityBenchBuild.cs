@@ -14,7 +14,7 @@ using UnityEngine.Rendering.Universal;
 public static class CityBenchBuild
 {
     private const string Root = "Assets/BenchmarkGenerated";
-    [Serializable] private sealed class Review { public string status; }
+    [Serializable] internal sealed class Review { public string status; }
 
     [MenuItem("AssetForge/Build isolated benchmark")]
     public static void Build()
@@ -80,7 +80,9 @@ public static class CityBenchBuild
         var motion = Required("ASSETFORGE_BENCH_MOTION");
         var output = Required("ASSETFORGE_PLAYER");
         var profile = Required("ASSETFORGE_BENCH_PROFILE");
-        if (profile != "current" && profile != "light") throw new ArgumentException(profile);
+        // current / light: original profiles. p<N>k: intermediate profiles (LOD0 of building/vehicle and the NPC mesh decimated to ~N thousand triangles,
+        // LOD1+ unchanged, rigid vehicle like `light`); they take the full-LOD-chain path (no LOD promotion) exactly like `current`.
+        if (profile != "current" && profile != "light" && !Regex.IsMatch(profile, @"^p\d{1,3}k$")) throw new ArgumentException(profile);
         var scenarios = JsonUtility.FromJson<CityBench.ScenarioFile>(
             File.ReadAllText(Required("ASSETFORGE_BENCH_CASES"))).cases;
         if (scenarios == null || scenarios.Length == 0 || scenarios.Any(s => s == null ||
@@ -275,7 +277,7 @@ public static class CityBenchBuild
         }
     }
 
-    private static GameObject ImportPackage(string input, string category)
+    internal static GameObject ImportPackage(string input, string category)
     {
         var source = Path.Combine(input, category);
         var folder = $"{Root}/{category}";
@@ -302,7 +304,33 @@ public static class CityBenchBuild
         return prefab;
     }
 
-    private static GameObject ImportMotion(string source, string profile, string category)
+    /// <summary>
+    /// The scene drives the NPC through Animation states named exactly "Walk" and "Run" (the legacy Animation component names a state after its clip).
+    /// The `current` and `light` FBX files already carry clips with those exact names, so they take no action here (their behaviour is unchanged).
+    /// FBX files exported through Blender (the derived pNk profiles) carry "<armature>|Walk" style take names; those are mapped to "Walk"/"Run" through the
+    /// importer's clip definitions, keeping the original frame ranges. No clip is removed, disabled or replaced: only renamed on import.
+    /// </summary>
+    private static void NameNpcClips(ModelImporter importer)
+    {
+        var defaults = importer.defaultClipAnimations;
+        if (new[] {"Walk", "Run"}.All(name => defaults.Any(clip => clip.name == name))) return;
+        var renamed = new List<ModelImporterClipAnimation>();
+        foreach (var name in new[] {"Walk", "Run"})
+        {
+            var matches = defaults.Where(clip => clip.name.EndsWith("|" + name, StringComparison.OrdinalIgnoreCase) ||
+                clip.name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (matches.Length != 1)
+                throw new InvalidOperationException($"Expected exactly one '{name}' take in the NPC FBX, found {matches.Length}: " + string.Join(", ", defaults.Select(clip => clip.name)));
+            var clip = matches[0];
+            clip.name = name;
+            clip.loopTime = true;
+            renamed.Add(clip);
+        }
+        importer.clipAnimations = renamed.ToArray();
+        importer.SaveAndReimport();
+    }
+
+    internal static GameObject ImportMotion(string source, string profile, string category)
     {
         var folder = $"{Root}/{category}-motion";
         Directory.CreateDirectory(folder);
@@ -311,6 +339,8 @@ public static class CityBenchBuild
         var review = JsonUtility.FromJson<Review>(File.ReadAllText(Path.Combine(input, "review.json")));
         if (review == null || (review.status != "needs_review" && review.status != "failed_motion_screen"))
             throw new InvalidOperationException($"Missing motion test artifact for {category}.");
+        // A previous import of another profile in the same project would leave its .meta (clip definitions, frame ranges) behind: start from default import settings.
+        if (File.Exists(fbx)) AssetDatabase.DeleteAsset(fbx);
         File.Copy(Path.Combine(input, "motion.fbx"), fbx, true);
         AssetDatabase.ImportAsset(fbx, ImportAssetOptions.ForceSynchronousImport);
         var importer = (ModelImporter)AssetImporter.GetAtPath(fbx);
@@ -318,6 +348,7 @@ public static class CityBenchBuild
         importer.importAnimation = category == "npc";
         importer.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
         importer.SaveAndReimport();
+        if (category == "npc") NameNpcClips(importer);
         importer.ExtractTextures(folder);
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
@@ -375,7 +406,7 @@ public static class CityBenchBuild
         return asset;
     }
 
-    private static Material LoadOrCreateMaterial(string path, Color color)
+    internal static Material LoadOrCreateMaterial(string path, Color color)
     {
         var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (mat == null)
@@ -387,6 +418,6 @@ public static class CityBenchBuild
         return mat;
     }
 
-    private static string Required(string key) => Environment.GetEnvironmentVariable(key)
+    internal static string Required(string key) => Environment.GetEnvironmentVariable(key)
         ?? throw new InvalidOperationException($"Set {key}.");
 }
