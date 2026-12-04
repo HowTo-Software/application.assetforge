@@ -1,6 +1,6 @@
 # Caixa só-GPU (a 203, RTX 4090) + nó principal (a 206)
 
-**Regra do usuário:** a 203 fornece **só GPU**. API, banco, Blender, CPU e RAM pesada ficam na 206. A 203 roda apenas serviços de inferência, com poucos núcleos e pouca RAM.
+**Regra do usuário (atualizada em 2026-12-04):** a 203 é uma máquina **dedicada à produção** e pode ser usada em 100% para o que o AssetForge precisar (inferência na GPU e também estágios de CPU/RAM, como bake de textura, Blender e LODs). A única restrição é **não sobrecarregá-la**: a admissão por telemetria (RAM, VRAM, temperatura) deve preservar folga. A regra anterior ("só GPU, poucos núcleos e pouca RAM") foi revogada. Os 128 GB de RAM estão funcionando.
 A 252 (NVIDIA Spark) ainda NÃO é usada: sem acesso e sem mudanças até o usuário liberar.
 
 ## O que roda na 203 (Docker, sem compose: `scripts/vlm/gpu_box.sh`)
