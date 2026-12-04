@@ -97,12 +97,34 @@ def reserved_for(db: Session, worker_id: str) -> Reserved:
     return r
 
 
+MACHINES = ("4090", "spark")
+
+
+def machine_of(worker: Worker) -> str | None:
+    """Which GPU machine a worker runs on: ``spark`` (unified-memory GB10) or ``4090``; None when it cannot be told. Telemetry first, then the name."""
+    gpu = (worker.telemetry or {}).get("engine_gpu") or {}
+    gpu_name = str(gpu.get("name") or "").lower()
+    if gpu.get("unified") is True or "gb10" in gpu_name:
+        return "spark"
+    if "4090" in gpu_name:
+        return "4090"
+    label = f"{worker.name} {worker.hostname}".lower()
+    if "spark" in label:
+        return "spark"
+    if "4090" in label:
+        return "4090"
+    return None
+
+
 def incompatibility(job: Job, worker: Worker, res: Reserved) -> str | None:
     """Return why ``worker`` cannot take ``job`` right now, or None if it can."""
     req, caps, lim = job.requirements or {}, worker.capabilities or {}, worker.limits or {}
     missing = [f for f in req.get("features", []) if f not in set(caps.get("features", []))]
     if missing:
         return f"missing capabilities: {', '.join(missing)}"
+    machines = req.get("machines")
+    if machines and machine_of(worker) not in machines:
+        return f"machine {machine_of(worker) or 'unknown'} not selected for this job"
     if job.job_type in ADAPTIVE_JOBS:
         return None
     kinds = req.get("worker_kinds")

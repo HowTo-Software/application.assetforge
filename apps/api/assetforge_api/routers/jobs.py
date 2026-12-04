@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ..db import utcnow
 from ..models import Asset, AssetVersion, Batch, Job, JobLog, User, Worker
 from ..scheduler import cancel_job, requirements_for
-from ..scheduler.core import new_asset_id, rank_workers, running_by_nvidia_worker
+from ..scheduler.core import MACHINES, machine_of, new_asset_id, rank_workers, running_by_nvidia_worker
 from ..schemas import BatchCreate, JobPatch, iso, job_out
 from ..security import get_db, require_operator, require_viewer
 from ..services import audit, emit_event, get_setting, set_setting
@@ -106,6 +106,8 @@ def create_job(db: Session, spec: JobCreate, user: User, settings, batch_id: str
         worker = db.get(Worker, spec.worker_id)
         if worker is None:
             raise HTTPException(404, f"worker {spec.worker_id} not found")
+        if spec.machines and machine_of(worker) not in spec.machines:
+            raise HTTPException(422, "O worker escolhido não está em uma das máquinas selecionadas.")
         if spec.job_type == RECONSTRUCT and f"engine.{spec.params['engine']}" not in (worker.capabilities or {}).get("features", []):
             raise HTTPException(422, "worker does not support the selected engine")
         if spec.job_type == RECONSTRUCT and spec.params.get("prompt") and "engine.text-reference" not in (worker.capabilities or {}).get("features", []):
@@ -141,6 +143,8 @@ def create_job(db: Session, spec: JobCreate, user: User, settings, batch_id: str
         idempotency_key=spec.idempotency_key, max_attempts=settings.default_max_attempts, created_by=user.username,
         retry_of=retry_of,
     )
+    if spec.machines and spec.job_type == RECONSTRUCT:
+        job.requirements = {**job.requirements, "machines": sorted(set(spec.machines))}
     if needs_matte:
         job.requirements = {**job.requirements, "features": [*job.requirements["features"], "engine.reference-prep"]}
     if needs_replay_worker:
@@ -172,8 +176,12 @@ def recommend_engine(request: Request, mode: Literal["image", "multi", "text"] =
                      category: Literal["building", "vehicle", "npc", "prop"] = "building",
                      resolution: int = 1024, max_tokens: int = Query(49152, gt=0, le=2**31 - 1),
                      texture_size: int = Query(4096, ge=128, le=16384), engine: str | None = None,
-                     skip_decimation: bool = True, db: Session = Depends(get_db)) -> dict:
+                     skip_decimation: bool = True, machines: str | None = Query(None, description="comma separated: 4090,spark"),
+                     db: Session = Depends(get_db)) -> dict:
     settings, now = request.app.state.settings, utcnow()
+    wanted = sorted({m.strip() for m in (machines or "").split(",") if m.strip()})
+    if any(m not in MACHINES for m in wanted):
+        raise HTTPException(422, f"machines must be a subset of {', '.join(MACHINES)}")
     workers = list(db.scalars(select(Worker).where(Worker.kind == "nvidia", Worker.state == "enabled")))
     running = running_by_nvidia_worker(db, workers)
     options = []
@@ -183,6 +191,8 @@ def recommend_engine(request: Request, mode: Literal["image", "multi", "text"] =
         params = dict(engine=key, category=category, resolution=resolution, max_tokens=max_tokens,
                       texture_size=texture_size, skip_decimation=skip_decimation)
         requirements = requirements_for(RECONSTRUCT, ["glb"], params=params)
+        if wanted:
+            requirements["machines"] = wanted
         if key != "trellis2-gguf":
             requirements["features"].append("engine.reference-prep")
         probe = Job(job_type=RECONSTRUCT, category=category, params=params, requirements=requirements)

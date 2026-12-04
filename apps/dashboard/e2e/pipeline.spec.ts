@@ -135,7 +135,7 @@ test("login -> describe -> generate -> queue -> library -> 3D viewer -> download
   await page.getByRole("button", { name: "Ampliar visualizador" }).click();
   await expect(page.locator(".st-left")).toBeHidden();
   await page.getByRole("button", { name: "Mostrar painel de criação" }).click();
-  await expect(page.getByRole("navigation").getByRole("link")).toHaveCount(6);
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveCount(7);
 
   // wait for the worker to register and heartbeat
   await page.goto("/workers");
@@ -204,7 +204,7 @@ test("an archived recipe can change only the seed and use the original studio", 
   await page.getByRole("button", { name: "Gerar modelo" }).click();
   const body = (await request).postDataJSON();
   const { archive: _archive, ...generation } = recipe;
-  expect(body).toEqual({ name: "Torre", asset_id: "ast_replay", worker_id: "wrk_spark",
+  expect(body).toEqual({ name: "Torre", asset_id: "ast_replay", worker_id: "wrk_spark", machines: [],
     job_type: "experimental.reconstruct", params: { ...generation, seed: 23, mesh_scale: 1, three_quarter_angle: 45 } });
   await expect(page.getByRole("link", { name: "Acompanhar Torre" })).toBeVisible();
   await expect(page).toHaveURL(/job=job_replay/);

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, JSONType, UTCDateTime, utcnow
@@ -274,3 +274,58 @@ class AiCache(Base):
     response: Mapped[dict] = mapped_column(JSONType, default=dict)
     hits: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class UploadSession(Base):
+    """A chunked, resumable upload of one (possibly multi-GB) file. The bytes live in ``<storage>/uploads/<id>/data`` (written at offsets)."""
+
+    __tablename__ = "upload_sessions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("upl_"))
+    filename: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column(Integer().with_variant(BigInteger(), "postgresql"))
+    chunk_size: Mapped[int] = mapped_column(Integer)
+    total_chunks: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64), default="")  # declared whole-file digest (optional)
+    status: Mapped[str] = mapped_column(String(16), default="uploading")  # uploading | complete | aborted
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
+class Shipment(Base):
+    """A "remessa": an uploaded archive of reference images turned into asset items and then into a batch of reconstruction jobs."""
+
+    __tablename__ = "shipments"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("shp_"))
+    name: Mapped[str] = mapped_column(String(160))
+    upload_id: Mapped[str] = mapped_column(String(32), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="extracting")  # extracting | analyzing | ready | queued | failed | cancelled
+    engine: Mapped[str] = mapped_column(String(32), default="auto")  # auto | one of ENGINES
+    default_category: Mapped[str] = mapped_column(String(16), default="")
+    options: Mapped[dict] = mapped_column(JSONType, default=dict)  # analyze, resolution, priority
+    progress: Mapped[dict] = mapped_column(JSONType, default=dict)  # members, processed, images, ignored, rejected...
+    error: Mapped[str] = mapped_column(Text, default="")
+    batch_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    items: Mapped[list[ShipmentItem]] = relationship(back_populates="shipment", cascade="all, delete-orphan")
+
+
+class ShipmentItem(Base):
+    __tablename__ = "shipment_items"
+    __table_args__ = (UniqueConstraint("shipment_id", "name", name="uq_shipment_item_name"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("itm_"))
+    shipment_id: Mapped[str] = mapped_column(ForeignKey("shipments.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(16), default="ready")  # ready | duplicate | rejected | excluded | queued
+    category: Mapped[str] = mapped_column(String(16), default="")  # building | vehicle | npc | prop | "" (unknown)
+    engine: Mapped[str] = mapped_column(String(32), default="")  # per-item override; "" = the shipment's choice
+    machines: Mapped[list] = mapped_column(JSONType, default=list)  # per-item override of the GPU machines; [] = the shipment's choice
+    views: Mapped[dict] = mapped_column(JSONType, default=dict)  # view -> reference id
+    sources: Mapped[list] = mapped_column(JSONType, default=list)  # member names inside the archive
+    sha256: Mapped[str] = mapped_column(String(64), default="", index=True)  # of the front image after normalisation
+    analysis: Mapped[dict] = mapped_column(JSONType, default=dict)  # local-VLM reading (category, subject, ...)
+    error: Mapped[str] = mapped_column(Text, default="")
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    shipment: Mapped[Shipment] = relationship(back_populates="items")

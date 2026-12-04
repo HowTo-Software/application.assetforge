@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .config import Settings
 from .db import utcnow
 from .models import Asset, AssetVersion, Job, JobAttempt, Worker
-from .scheduler import dependencies_state, worker_online
+from .scheduler import dependencies_state, machine_of, worker_online
 
 
 # ----------------------------------------------------------------------------- auth
@@ -212,7 +212,7 @@ def worker_out(db: Session, w: Worker, settings: Settings, detail: bool = False)
                                                       else "disabled" if w.state == "disabled" else "busy" if active else "idle"),
         "last_heartbeat": iso(w.last_heartbeat), "registered_at": iso(w.registered_at), "capabilities": w.capabilities,
         "limits": w.limits, "telemetry": w.telemetry, "active_jobs": active, "jobs_succeeded": w.jobs_succeeded,
-        "jobs_failed": w.jobs_failed,
+        "jobs_failed": w.jobs_failed, "machine": machine_of(w),
     }
     if detail:
         recent = db.scalars(select(Job).where(Job.worker_id == w.id).order_by(Job.updated_at.desc()).limit(25)).all()

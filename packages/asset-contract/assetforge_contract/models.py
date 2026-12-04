@@ -195,6 +195,7 @@ class JobCreate(StrictModel):
     formats: list[ExportFormat] = Field(default_factory=lambda: ["glb"])
     priority: int = Field(default=0, ge=-100, le=100)
     worker_id: str | None = None
+    machines: list[Literal["4090", "spark"]] = Field(default_factory=list, max_length=2, description="Allowed GPU machines for a reconstruction job; empty = any")
     scheduled_at: datetime | None = None
     depends_on: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list, max_length=20)

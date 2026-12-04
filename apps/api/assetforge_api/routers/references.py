@@ -31,11 +31,11 @@ def reference_path(request: Request, ref_id: str):
     return p
 
 
-async def _decode_upload(request: Request, file: UploadFile) -> tuple[bytes, tuple[int, int]]:
-    limit = request.app.state.settings.max_reference_mb * 1024 * 1024
-    data = await file.read(limit + 1)
+def decode_reference(data: bytes, limit_mb: int) -> tuple[bytes, tuple[int, int]]:
+    """Validate an image (PNG/JPEG/WEBP, 64..4096 px), strip metadata/EXIF rotation and re-encode it as PNG. Raises HTTPException 413/422."""
+    limit = limit_mb * 1024 * 1024
     if len(data) > limit:
-        raise HTTPException(413, f"image larger than {request.app.state.settings.max_reference_mb} MB")
+        raise HTTPException(413, f"image larger than {limit_mb} MB")
     try:
         with Image.open(io.BytesIO(data)) as im:
             if im.format not in ("PNG", "JPEG", "WEBP"):
@@ -51,6 +51,12 @@ async def _decode_upload(request: Request, file: UploadFile) -> tuple[bytes, tup
     buf = io.BytesIO()
     clean.save(buf, "PNG")
     return buf.getvalue(), (w, h)
+
+
+async def _decode_upload(request: Request, file: UploadFile) -> tuple[bytes, tuple[int, int]]:
+    limit_mb = request.app.state.settings.max_reference_mb
+    data = await file.read(limit_mb * 1024 * 1024 + 1)
+    return decode_reference(data, limit_mb)
 
 
 @router.post("", status_code=201)

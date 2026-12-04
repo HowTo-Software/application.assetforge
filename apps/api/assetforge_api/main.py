@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -16,7 +17,7 @@ from sqlalchemy import delete, select
 from .config import Settings, get_settings
 from .db import Database, utcnow
 from .models import ArtProfile, EnrollmentToken, Event, User
-from .routers import ai, assets, auth, jobs, references, system, vision, workers
+from .routers import ai, assets, auth, jobs, references, shipments, system, uploads, vision, workers
 from .scheduler import reap
 from .security import LoginThrottle, hash_password, hash_token
 from .storage import Storage
@@ -72,6 +73,7 @@ async def reaper_loop(app: FastAPI) -> None:
                 with app.state.db.session() as s:
                     s.execute(delete(Event).where(Event.ts < now - timedelta(days=2)))
                     s.commit()
+                uploads.prune_uploads(app)
         except Exception:  # noqa: BLE001 - the loop must survive transient DB errors
             log.exception("reaper iteration failed")
         await asyncio.sleep(settings.reaper_interval_seconds)
@@ -86,9 +88,11 @@ def create_app(settings: Settings | None = None, *, start_reaper: bool = True) -
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(reaper_loop(app)) if start_reaper else None
+        shipments.resume_interrupted(app)
         yield
         if task:
             task.cancel()
+        app.state.import_pool.shutdown(wait=False, cancel_futures=True)
         db.dispose()
 
     app = FastAPI(title="AssetForge API", version="0.4.0", lifespan=lifespan,
@@ -100,12 +104,13 @@ def create_app(settings: Settings | None = None, *, start_reaper: bool = True) -
     app.state.secret = secret
     app.state.storage = Storage(settings.storage_root)
     app.state.throttle = LoginThrottle(settings.login_max_failures)
+    app.state.import_pool = ThreadPoolExecutor(max_workers=max(1, settings.import_workers), thread_name_prefix="import")
 
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                            allow_methods=["*"], allow_headers=["*"])
     for r in (auth.router, workers.admin_router, workers.worker_router, jobs.router, assets.router, references.router,
-              references.worker_router, system.router, vision.router, ai.router, ai.worker_router):
+              references.worker_router, uploads.router, shipments.router, system.router, vision.router, ai.router, ai.worker_router):
         app.include_router(r, prefix="/api/v1")
 
     if settings.dashboard_dir and settings.dashboard_dir.is_dir():

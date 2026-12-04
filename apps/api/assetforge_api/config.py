@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     cpu3d_ram_mb: int = 16384  # RAM reserved per CPU image-to-3D job (calibrate with the benchmark)
     ai_vram_mb: int = 7000  # VRAM reserved per generative job (A750 8 GB: calibrate after validation)
     max_reference_mb: int = 10
+    # Large shipments (archives of reference images): chunked, resumable upload + safe extraction + queue. Defaults protect a shared host (see docs/SHIPMENTS.md).
+    max_archive_gb: float = 5.0  # per archive file
+    upload_chunk_mb: int = 8  # default chunk size offered to clients (stays under typical 100 MB proxy body limits)
+    upload_max_chunk_mb: int = 64
+    upload_session_hours: int = 72  # incomplete uploads older than this are deleted
+    import_max_files: int = 100_000  # members per archive
+    import_max_uncompressed_gb: float = 20.0  # sum of declared member sizes (zip-bomb guard)
+    import_workers: int = 1  # extraction/validation threads in the API process
+    import_nice: int = 19  # OS niceness of those threads (Linux); keeps the API host responsive
+    import_min_free_gb: float = 10.0  # refuse an upload/extraction if the storage disk would drop below this
     # comma-separated one-time worker enrollment tokens created at startup (single-node installs: no manual dashboard step)
     bootstrap_enrollment_tokens: str = ""
     vlm_url: str = ""  # vision service URL(s), comma separated in order of preference (e.g. GPU box first, CPU container as fallback). Empty = disabled

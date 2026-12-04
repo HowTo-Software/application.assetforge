@@ -75,6 +75,7 @@ export interface Worker {
   version: string;
   state: "enabled" | "disabled" | "maintenance";
   online: boolean;
+  machine?: "4090" | "spark" | null;
   status: string;
   last_heartbeat: string | null;
   registered_at: string;
