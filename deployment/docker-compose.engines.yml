@@ -6,6 +6,8 @@ x-worker: &worker
   gpus: all
   ipc: host
   security_opt: ["no-new-privileges:true"]
+  ulimits:
+    stack: -1   # sem isso o trellis-cli da segfault (-11) na etapa de UV com malhas sem decimacao (8M faces); medido na 4090 em 2026-12-05
   cap_drop: [ALL]
 
 services:
