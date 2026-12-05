@@ -36,9 +36,9 @@ class TextReferenceParams(BaseModel):
 
 
 _TIER_WORDS = (
-    ("vehicle", r"(car|truck|van|bus|bike|bicycle|motorcycle|motorbike|scooter|moto|carro|caminhao|onibus|bicicleta|tractor|trator|taxi|jeep|tank|tanque|plane|airplane|aircraft|jet|helicopter|helicoptero|aviao|boat|ship|barco|navio|yacht|submarine|submarino)"),
-    ("npc", r"(dog|cat|horse|cow|pig|bird|fish|wolf|bear|deer|rabbit|animal|creature|monster|zombie|dragon|cachorro|gato|cavalo|lobo|urso|man|woman|person|boy|girl|child|character|soldier|npc|human|homem|mulher|pessoa|crianca|soldado)"),
-    ("building", r"(house|building|apartment|tower|church|school|hospital|shop|store|barn|garage|casa|predio|torre|igreja|escola)"),
+    ("vehicle", r"\b(car|truck|van|bus|bike|bicycle|motorcycle|motorbike|scooter|moto|carro|caminhao|onibus|bicicleta|tractor|trator|taxi|jeep|tank|tanque|plane|airplane|aircraft|jet|helicopter|helicoptero|aviao|boat|ship|barco|navio|yacht|submarine|submarino)\b"),
+    ("npc", r"\b(dog|cat|horse|cow|pig|bird|fish|wolf|bear|deer|rabbit|animal|creature|monster|zombie|dragon|cachorro|gato|cavalo|lobo|urso|man|woman|person|boy|girl|child|character|soldier|npc|human|homem|mulher|pessoa|crianca|soldado)\b"),
+    ("building", r"\b(house|building|apartment|tower|church|school|hospital|shop|store|barn|garage|casa|predio|torre|igreja|escola)\b"),
 )
 
 

@@ -332,3 +332,17 @@ def test_identify_parser_and_tier_rules():
     assert tier_of("other", "a black cat") == "npc" and tier_of("weapon", "revolver") == "prop" and tier_of("", "casa azul") == "building"
     assert kind_from_words("uma moto vermelha") == "vehicle" and kind_from_words("espada") == "prop"
     assert parse_identification({"subject": "x", "kind": "not-a-kind"}).kind == "prop"
+
+
+def test_contract_infers_the_tier_from_text_and_agrees_with_the_vision_package():
+    from assetforge_contract.engines import ReconstructionParams, infer_tier
+    from assetforge_vision.identify import kind_from_words, tier_of
+
+    cases = {"um cachorro marrom": "npc", "a red sports car": "vehicle", "moto vermelha": "vehicle", "WW2 fighter plane": "vehicle",
+             "casa azul de dois andares": "building", "revolver": "prop", "": "prop", "scatter": "prop"}  # "scatter" must not match "cat"
+    for text, tier in cases.items():
+        assert infer_tier(text) == tier, text
+        assert tier_of(kind_from_words(text), text) == tier, text
+    params = ReconstructionParams(engine="trellis2-gguf", references={}, prompt="um gato preto")
+    assert params.category == "npc"
+    assert ReconstructionParams(engine="trellis2-gguf", references={"front": "ref_000000000000"}).category == "prop"
