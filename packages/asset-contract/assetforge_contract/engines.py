@@ -35,11 +35,27 @@ class TextReferenceParams(BaseModel):
     seed: int = Field(default=1, ge=0, le=2**31 - 1)
 
 
+_TIER_WORDS = (
+    ("vehicle", r"(car|truck|van|bus|bike|bicycle|motorcycle|motorbike|scooter|moto|carro|caminhao|onibus|bicicleta|tractor|trator|taxi|jeep|tank|tanque|plane|airplane|aircraft|jet|helicopter|helicoptero|aviao|boat|ship|barco|navio|yacht|submarine|submarino)"),
+    ("npc", r"(dog|cat|horse|cow|pig|bird|fish|wolf|bear|deer|rabbit|animal|creature|monster|zombie|dragon|cachorro|gato|cavalo|lobo|urso|man|woman|person|boy|girl|child|character|soldier|npc|human|homem|mulher|pessoa|crianca|soldado)"),
+    ("building", r"(house|building|apartment|tower|church|school|hospital|shop|store|barn|garage|casa|predio|torre|igreja|escola)"),
+)
+
+
+def infer_tier(text: str) -> str:
+    """Coarse tier (used by the scheduler for time/memory estimates) from free text; 'prop' when nothing matches. Mirrors assetforge_vision.identify."""
+    import re
+    import unicodedata
+
+    plain = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    return next((tier for tier, pattern in _TIER_WORDS if re.search(pattern, plain)), "prop")
+
+
 class ReconstructionParams(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     engine: Literal["trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"]
-    category: Literal["building", "vehicle", "npc", "prop"]
+    category: Literal["auto", "building", "vehicle", "npc", "prop"] = "auto"  # "auto": derived from the prompt, else a generic prop; nobody has to choose
     references: dict[View, str]
     prompt: str | None = Field(default=None, min_length=1, max_length=1600)
     reference_job_id: str | None = Field(default=None, pattern=r"^job_[0-9a-f]{12}$")
@@ -66,6 +82,8 @@ class ReconstructionParams(BaseModel):
     def check_engine(self):
         import re
 
+        if self.category == "auto":
+            self.category = infer_tier(self.prompt or "")
         entry = ENGINES[self.engine]
         if self.resolution not in entry["resolutions"]:
             raise ValueError("resolution is unsupported by this engine")

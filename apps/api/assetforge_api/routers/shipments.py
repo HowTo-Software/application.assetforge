@@ -61,7 +61,7 @@ def effective_engine(shipment: Shipment, item: ShipmentItem) -> str:
 def job_spec_for(shipment: Shipment, item: ShipmentItem, priority: int) -> dict[str, Any]:
     category = item.category or shipment.default_category
     if category not in CATEGORIES:
-        raise ValueError("categoria não definida (defina a categoria do item ou a categoria padrão da remessa)")
+        category = "prop"  # nothing to choose: an unidentified object is a generic prop for the scheduler
     engine = effective_engine(shipment, item)
     entry = ENGINES[engine]
     missing = [v for v in entry["views"] if v not in item.views]
@@ -71,7 +71,7 @@ def job_spec_for(shipment: Shipment, item: ShipmentItem, priority: int) -> dict[
     if resolution not in entry["resolutions"]:
         resolution = 1024 if 1024 in entry["resolutions"] else entry["resolutions"][0]
     machines = item.machines or shipment.options.get("machines") or []
-    return {"name": item.name, "job_type": RECONSTRUCT, "formats": ["glb"], "priority": priority, "tags": ["remessa", shipment.id], "machines": machines,
+    return {"name": item.name, "job_type": RECONSTRUCT, "formats": ["glb"], "priority": priority, "tags": ["remessa", shipment.id, *([str(item.analysis["subject"])[:40]] if (item.analysis or {}).get("subject") else [])], "machines": machines,
             "idempotency_key": f"shipment-item:{item.id}",
             "params": {"engine": engine, "category": category, "resolution": resolution,
                        "references": {v: item.views[v] for v in entry["views"]}}}
@@ -109,43 +109,72 @@ def enqueue_items(app, db: Session, shipment: Shipment, user_name: str, priority
 
 
 # ----------------------------------------------------------------------------- local vision model
-def read_with_local_vlm(settings, png: bytes, size: tuple[int, int] | None, timeout_s: int = 900) -> dict[str, Any]:
-    """Ask the configured vision service (GPU first, CPU fallback) what the image is. Raises RuntimeError when no service answers."""
-    from .vision import _describe_result
+def vision_services(settings) -> list[str]:
+    return [u.strip().rstrip("/") for u in settings.vlm_url.split(",") if u.strip()]
 
-    urls = [u.strip().rstrip("/") for u in settings.vlm_url.split(",") if u.strip()]
+
+def _ask_service(settings, url: str, png: bytes, task: str, timeout_s: int) -> dict[str, Any]:
+    """One request to one vision service; returns the raw result {"answer": ...}. Raises RuntimeError with a readable reason."""
+    headers = {"Authorization": f"Bearer {settings.vlm_token}"} if settings.vlm_token else {}
+    try:
+        if not httpx.get(f"{url}/health", timeout=3).json().get("ready"):
+            raise RuntimeError("serviço de visão não está pronto")
+        r = httpx.post(f"{url}/describe?task={task}", content=png, headers={"Content-Type": "application/octet-stream", **headers}, timeout=30)
+        if r.status_code != 202:
+            raise RuntimeError(f"o serviço recusou a imagem ({r.status_code})")
+        job_id, deadline = r.json()["id"], time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            j = httpx.get(f"{url}/jobs/{job_id}", headers=headers, timeout=10).json()
+            if j["status"] == "succeeded":
+                return j["result"]
+            if j["status"] == "failed":
+                raise RuntimeError(j.get("error") or "a análise falhou")
+            time.sleep(1.5)
+        raise RuntimeError("tempo esgotado esperando a IA de visão")
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        raise RuntimeError(f"serviço indisponível ({type(exc).__name__})") from exc
+
+
+def read_with_local_vlm(settings, png: bytes, size: tuple[int, int] | None, timeout_s: int = 900, backend: int | None = None) -> dict[str, Any]:
+    """Identify the object with the vision service: open vocabulary first (``task=identify``); a service that predates it answers with the old
+    house schema, so the closed-list reading (``task=analysis``) is the fallback. ``backend`` picks one service by index (None = first that works)."""
+    from assetforge_vision.identify import parse_identification
+    from assetforge_vision.schema import DescriptionError
+
+    urls = vision_services(settings)
     if not urls:
         raise RuntimeError("serviço de visão local não habilitado (ASSETFORGE_VLM_URL vazio)")
-    headers = {"Authorization": f"Bearer {settings.vlm_token}"} if settings.vlm_token else {}
+    if backend is not None:
+        if not 0 <= backend < len(urls):
+            raise RuntimeError(f"IA de visão {backend} não existe")
+        urls = [urls[backend]]
     last = "nenhum serviço respondeu"
     for url in urls:
         try:
-            if not httpx.get(f"{url}/health", timeout=3).json().get("ready"):
-                last = "serviço de visão não está pronto"
-                continue
-            r = httpx.post(f"{url}/describe?task=analysis", content=png, headers={"Content-Type": "application/octet-stream", **headers}, timeout=30)
-            if r.status_code != 202:
-                last = f"o serviço recusou a imagem ({r.status_code})"
-                continue
-            job_id, deadline = r.json()["id"], time.monotonic() + timeout_s
-            while time.monotonic() < deadline:
-                j = httpx.get(f"{url}/jobs/{job_id}", headers=headers, timeout=10).json()
-                if j["status"] == "succeeded":
-                    return _describe_result(j["result"]["answer"], size)
-                if j["status"] == "failed":
-                    last = j.get("error") or "a análise falhou"
-                    break
-                time.sleep(1.5)
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
-            last = f"serviço indisponível ({type(exc).__name__})"
+            raw = _ask_service(settings, url, png, "identify", timeout_s)
+            try:
+                ident = parse_identification(raw["answer"])
+                return {"valid": True, "open": True, **ident.to_dict(), "model": raw.get("model")}
+            except DescriptionError:
+                pass  # an older service ignored the task: ask the closed-list reading instead
+            from .vision import _describe_result
+
+            res = _describe_result(_ask_service(settings, url, png, "analysis", timeout_s)["answer"], size)
+            if res.get("valid"):
+                from assetforge_vision.identify import tier_of
+
+                res.update(open=False, kind=res.get("category"), tier=CATEGORY_FROM_VLM.get(res.get("category", "")) or tier_of("", res.get("subject") or ""))
+            return res
+        except RuntimeError as exc:
+            last = str(exc)
     raise RuntimeError(last)
 
 
-def analyze_png(settings, png: bytes, size: tuple[int, int] | None, attempts: int = 2) -> dict[str, Any]:
+def analyze_png(settings, png: bytes, size: tuple[int, int] | None, attempts: int = 2, backend: int | None = None) -> dict[str, Any]:
     """One extra attempt when the model answers something that fails the strict schema (measured: valid JSON is not guaranteed)."""
     result: dict[str, Any] = {}
     for _ in range(attempts):
-        result = read_with_local_vlm(settings, png, size)
+        result = read_with_local_vlm(settings, png, size, backend=backend)
         if result.get("valid"):
             break
     return result
@@ -346,15 +375,14 @@ def _analyze(app, db: Session, shipment: Shipment) -> None:
 
             with Image.open(front) as im:
                 size = im.size
-            res = analyze_png(settings, front.read_bytes(), size)
+            res = analyze_png(settings, front.read_bytes(), size, backend=shipment.options.get("vision"))
         except RuntimeError as exc:  # the vision service is down: keep the items usable and say so
             note = f"análise local interrompida: {exc}"
             break
-        mapped = CATEGORY_FROM_VLM.get(res.get("category", ""), "")
-        item.analysis = {"valid": bool(res.get("valid")), "category": res.get("category"), "subject": res.get("subject"),
-                         "isolated_object": res.get("isolated_object"), "route": (res.get("route") or {}).get("mode"), "error": res.get("error")}
-        if res.get("valid") and mapped and not item.category:
-            item.category = mapped
+        item.analysis = {k: res.get(k) for k in ("valid", "open", "subject", "subject_pt", "kind", "tier", "description", "colors", "materials", "parts",
+                                                 "isolated_object", "confidence", "model", "error")}
+        if res.get("valid") and res.get("tier") and not item.category:
+            item.category = res["tier"]  # derived automatically: nobody picks it
         elif not res.get("valid"):
             failed += 1
         done += 1
@@ -374,6 +402,7 @@ class ShipmentCreate(BaseModel):
     engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] = "auto"
     default_category: Literal["building", "vehicle", "npc", "prop"] | None = None
     analyze: bool = True
+    vision: int | None = Field(default=None, ge=0, le=9)  # which vision AI reads the images (index in GET /shipments/vision); None = first that works
     auto_enqueue: bool = False
     machines: Machines = Field(default_factory=list, max_length=2)
     keep_archive: bool = False  # by default the uploaded archive is deleted once every image has been imported (saves up to 5 GB per shipment)
@@ -393,6 +422,13 @@ class ItemPatch(BaseModel):
     category: Literal["building", "vehicle", "npc", "prop"] | None = None
     engine: Literal["", "auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] | None = None
     excluded: bool | None = None
+    subject: str | None = Field(default=None, max_length=100)  # corrects what the AI called it
+    description: str | None = Field(default=None, max_length=900)
+
+
+class ReanalyzeIn(BaseModel):
+    vision: int | None = Field(default=None, ge=0, le=9)
+    only_unreadable: bool = False  # True: read again only the items the AI could not read before
 
 
 class BulkAssign(BaseModel):
@@ -450,6 +486,20 @@ def engines(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"items": options, "categories": list(CATEGORIES), "machines": machines}
 
 
+@router.get("/vision", dependencies=[Depends(require_viewer)])
+def vision_models(request: Request) -> dict[str, Any]:
+    """The vision AIs that can read the images (ASSETFORGE_VLM_URL lists them: GPU first, CPU as fallback)."""
+    settings = request.app.state.settings
+    out = []
+    for i, url in enumerate(vision_services(settings)):
+        try:
+            h = httpx.get(f"{url}/health", timeout=3).json()
+            out.append({"index": i, "ready": bool(h.get("ready")), "model": h.get("model"), "device": h.get("device", "cpu"), "pending": h.get("pending", 0)})
+        except (httpx.HTTPError, ValueError):
+            out.append({"index": i, "ready": False, "model": None, "device": None, "pending": 0})
+    return {"enabled": bool(out), "items": out}
+
+
 @router.post("", status_code=202)
 def create_shipment(body: ShipmentCreate, request: Request, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
     upload = db.get(UploadSession, body.upload_id)
@@ -461,7 +511,8 @@ def create_shipment(body: ShipmentCreate, request: Request, user: User = Depends
         raise HTTPException(409, "this archive is already being processed")
     s = Shipment(id=new_id("shp_"), name=body.name, upload_id=upload.id, engine=body.engine, default_category=body.default_category or "", created_by=user.username,
                  options={"analyze": body.analyze, "auto_enqueue": body.auto_enqueue, "keep_archive": body.keep_archive,
-                          "machines": sorted(set(body.machines)), "resolution": body.resolution, "priority": body.priority},
+                          "machines": sorted(set(body.machines)), "resolution": body.resolution, "priority": body.priority,
+                          "vision": body.vision},
                  progress={"phase": "queued"})
     db.add(s)
     audit(db, user.username, "shipment.create", "shipment", s.id, upload=upload.id, filename=upload.filename)
@@ -518,6 +569,21 @@ def patch_item(shipment_id: str, item_id: str, body: ItemPatch, user: User = Dep
         item.engine = "" if body.engine == "auto" else body.engine
     if body.machines is not None:
         item.machines = sorted(set(body.machines))
+    if body.subject is not None or body.description is not None:
+        edited = dict(item.analysis or {})
+        if body.subject is not None:
+            edited["subject"] = body.subject.strip()
+            edited["subject_pt"] = ""
+            if edited["subject"]:
+                from assetforge_vision.identify import kind_from_words, tier_of
+
+                edited["kind"] = kind_from_words(edited["subject"])  # the person's words replace the model's guess
+                edited["tier"] = tier_of(edited["kind"], edited["subject"])
+                item.category = edited["tier"]
+        if body.description is not None:
+            edited["description"] = body.description.strip()
+        edited.update(valid=True, edited=True)
+        item.analysis = edited
     if body.excluded is not None and item.status in ("ready", "excluded", "duplicate"):
         item.status = "excluded" if body.excluded else "ready"
     audit(db, user.username, "shipment.item.update", "shipment", s.id, item=item.id)
@@ -555,6 +621,28 @@ def enqueue(shipment_id: str, body: EnqueueIn, request: Request, user: User = De
     if s.status in ("extracting", "failed", "cancelled"):
         raise HTTPException(409, f"the shipment is {s.status}")
     return enqueue_items(request.app, db, s, user.username, body.priority)
+
+
+@router.post("/{shipment_id}/reanalyze", status_code=202)
+def reanalyze(shipment_id: str, body: ReanalyzeIn, request: Request, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
+    """Read the images again, optionally with another vision AI. Items edited by hand keep what the person wrote."""
+    s = get_shipment(db, shipment_id)
+    if s.status not in ("ready", "queued"):
+        raise HTTPException(409, "wait for the import to finish")
+    if not request.app.state.settings.vlm_url:
+        raise HTTPException(409, "serviço de visão local não habilitado")
+    s.options = {**s.options, "vision": body.vision}
+    for item in db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == s.id, ShipmentItem.status == "ready")):
+        if (item.analysis or {}).get("edited"):
+            continue
+        if body.only_unreadable and (item.analysis or {}).get("valid"):
+            continue
+        item.analysis = {}
+    s.status = "analyzing"
+    audit(db, user.username, "shipment.reanalyze", "shipment", s.id, vision=body.vision)
+    db.commit()
+    request.app.state.import_pool.submit(run_pipeline, request.app, s.id)
+    return shipment_out(db, s)
 
 
 @router.post("/{shipment_id}/resume", status_code=202)

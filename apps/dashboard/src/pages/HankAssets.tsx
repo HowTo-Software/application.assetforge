@@ -1,0 +1,323 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ban, Eye, ImagePlus, ListPlus, RefreshCw, Sparkles, Upload, X } from "lucide-react";
+import { useMemo, useRef, useState, type DragEvent } from "react";
+import { Link } from "react-router-dom";
+import { api, getToken } from "../api";
+import { uploadInChunks } from "../chunkUpload";
+import { MachinePicker, machinesLabel, type Machine } from "../components/MachinePicker";
+import { Empty, ErrorNote, Progress } from "../components/ui";
+import { useLocale } from "../i18n";
+import { formatBytes, timeAgo } from "../lib";
+import { zipStored } from "../zipStore";
+
+interface EnginesResponse { items: EngineOption[]; machines?: Partial<Record<Machine, number>> }
+interface EngineOption { id: string; label: string; views: string[]; workers?: number }
+interface VisionModel { index: number; ready: boolean; model: string | null; device: string | null; pending: number }
+interface Analysis {
+  valid?: boolean; open?: boolean; subject?: string; subject_pt?: string; kind?: string; description?: string; colors?: string[];
+  materials?: string[]; parts?: string[]; confidence?: number; edited?: boolean; model?: string | null; error?: string | null;
+}
+interface Item {
+  id: string; name: string; status: string; engine: string | null; effective_engine: string | null; machines?: Machine[]; views: string[];
+  analysis: Analysis | null; error: string | null; job_id: string | null; front_reference: string | null;
+}
+interface Shipment {
+  id: string; name: string; status: string; engine: string; options?: { machines?: Machine[]; vision?: number | null }; error: string | null; created_at: string | null;
+  progress: { phase?: string; assets_done?: number; assets_total?: number; images?: number; ignored?: number; rejected_members?: number; duplicates?: number; analysis?: string; notes?: string[]; archive_deleted?: boolean };
+  item_counts: Record<string, number>;
+  batch?: { total: number; finished: number; progress: number; counts: Record<string, number> };
+  items?: Item[];
+}
+
+const ARCHIVE = /\.(zip|tar|gz|tgz|bz2|xz)$/i;
+const STATUS_LABEL: Record<string, string> = {
+  extracting: "Importando", analyzing: "Lendo as imagens", ready: "Pronta", queued: "Na fila", failed: "Falhou", cancelled: "Cancelada",
+  duplicate: "Duplicada", rejected: "Recusada", excluded: "Excluída",
+};
+const TABS = [["ready", "Prontos"], ["queued", "Na fila"], ["duplicate", "Duplicados"], ["rejected", "Recusados"], ["excluded", "Excluídos"], ["", "Todos"]] as const;
+
+function visionLabel(v: VisionModel, t: (m: string) => string) {
+  const device = v.device === "cuda" ? "GPU" : "CPU";
+  return `${device} · ${v.model ?? "?"} · ${v.ready ? t("pronta") : t("indisponível")}`;
+}
+
+export function HankAssets() {
+  const { t } = useLocale();
+  const qc = useQueryClient();
+  const input = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [drag, setDrag] = useState(false);
+  const [name, setName] = useState("");
+  const [engine, setEngine] = useState("auto");
+  const [vision, setVision] = useState<string>("");
+  const [autoEnqueue, setAutoEnqueue] = useState(false);
+  const [machines, setMachines] = useState<Machine[]>([]);
+  const [sending, setSending] = useState<{ label: string; pct: number; rate: number } | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<string>("ready");
+  const [query, setQuery] = useState("");
+  const [rereadVision, setRereadVision] = useState<string>("");
+
+  const engines = useQuery({ queryKey: ["shipment-engines"], queryFn: () => api<EnginesResponse>("/shipments/engines"), refetchInterval: 15000 });
+  const visions = useQuery({ queryKey: ["shipment-vision"], queryFn: () => api<{ enabled: boolean; items: VisionModel[] }>("/shipments/vision"), refetchInterval: 20000 });
+  const list = useQuery({ queryKey: ["shipments"], queryFn: () => api<Shipment[]>("/shipments"), refetchInterval: 3000 });
+  const detail = useQuery({
+    queryKey: ["shipment", selected], enabled: !!selected, refetchInterval: 3000,
+    queryFn: () => api<Shipment>(`/shipments/${selected}?limit=500`),
+  });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["shipments"] });
+    qc.invalidateQueries({ queryKey: ["shipment"] });
+  };
+
+  const addFiles = (incoming: FileList | File[]) => {
+    const wanted = Array.from(incoming).filter((f) => ARCHIVE.test(f.name) || f.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(f.name));
+    setFiles((current) => [...current, ...wanted.filter((f) => !current.some((c) => c.name === f.name && c.size === f.size))]);
+  };
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setDrag(false);
+    addFiles(event.dataTransfer.files);
+  };
+
+  const send = useMutation({
+    mutationFn: async () => {
+      setError(null);
+      const archives = files.filter((f) => ARCHIVE.test(f.name));
+      const images = files.filter((f) => !ARCHIVE.test(f.name));
+      const jobs: { label: string; make: () => Promise<File | Blob>; filename: string }[] = [
+        ...(images.length ? [{ label: `${images.length} ${t("imagens")}`, filename: "imagens.zip", make: () => zipStored(images) }] : []),
+        ...archives.map((a) => ({ label: a.name, filename: a.name, make: async () => a as File | Blob })),
+      ];
+      let last = "";
+      for (const job of jobs) {
+        setSending({ label: job.label, pct: 0, rate: 0 });
+        const blob = await job.make();
+        const asFile = blob instanceof File ? blob : new File([blob], job.filename, { type: "application/zip" });
+        const uploadId = await uploadInChunks(asFile, { onProgress: (p) => setSending({ label: job.label, pct: p.sentBytes / p.totalBytes, rate: p.mibPerSecond }) });
+        const shipmentName = jobs.length === 1 && name ? name : job.filename.replace(/\.[^.]+$/, "");
+        const created = await api<Shipment>("/shipments", {
+          method: "POST",
+          json: { name: shipmentName, upload_id: uploadId, engine, analyze: true, auto_enqueue: autoEnqueue, machines, ...(vision !== "" ? { vision: Number(vision) } : {}) },
+        });
+        last = created.id;
+      }
+      setSelected(last);
+      setFiles([]);
+      setName("");
+      if (input.current) input.current.value = "";
+    },
+    onSettled: () => setSending(null),
+    onSuccess: refresh,
+    onError: setError,
+  });
+  const act = useMutation({
+    mutationFn: ({ path, body, method = "POST" }: { path: string; body?: unknown; method?: string }) => api(path, { method, json: body ?? {} }),
+    onSuccess: refresh,
+    onError: setError,
+  });
+
+  const s = detail.data;
+  const shown = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    return (s?.items ?? []).filter((i) => (!tab || i.status === tab) && (!text || `${i.name} ${i.analysis?.subject ?? ""} ${i.analysis?.subject_pt ?? ""}`.toLowerCase().includes(text)));
+  }, [s?.items, tab, query]);
+  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  const readyVisions = (visions.data?.items ?? []).filter((v) => v.ready);
+
+  return (
+    <div className="hank">
+      <header className="hank-head">
+        <div>
+          <h1>Hank Assets</h1>
+          <p className="muted">{t("Envie imagens ou arquivos compactados em massa. A IA de visão identifica e descreve cada coisa sozinha, e a fila gera os modelos 3D.")}</p>
+        </div>
+      </header>
+
+      <section className="hank-upload">
+        <div className={`hank-drop${drag ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop}
+          onClick={() => input.current?.click()} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && input.current?.click()}>
+          <ImagePlus size={30} />
+          <strong>{t("Solte aqui imagens e zips")}</strong>
+          <span className="muted">{t("PNG, JPEG, WebP, .zip, .tar.gz… até 5 GB por arquivo, enviados em partes e retomáveis")}</span>
+          <input ref={input} type="file" multiple hidden accept="image/*,.zip,.tar,.gz,.tgz,.bz2,.xz" onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+        </div>
+
+        <div className="hank-options">
+          {files.length > 0 && (
+            <div className="hank-files">
+              <span className="muted">{files.length} {t("arquivos")} · {formatBytes(totalBytes)}</span>
+              <div className="hank-chips">
+                {files.slice(0, 24).map((f, n) => (
+                  <span className="hank-chip" key={`${f.name}${n}`}>{f.name}<button className="ghost" aria-label={t("Remover")} onClick={() => setFiles(files.filter((_, k) => k !== n))}><X size={12} /></button></span>
+                ))}
+                {files.length > 24 && <span className="muted">+{files.length - 24}</span>}
+              </div>
+            </div>
+          )}
+          <div className="hank-fields">
+            <label className="field"><span>{t("Nome")}</span><input value={name} placeholder={t("Nome da remessa")} onChange={(e) => setName(e.target.value)} /></label>
+            <label className="field"><span><Eye size={13} /> {t("IA que lê as imagens")}</span>
+              <select value={vision} onChange={(e) => setVision(e.target.value)} aria-label={t("IA que lê as imagens")}>
+                <option value="">{t("Automática (a primeira disponível)")}</option>
+                {(visions.data?.items ?? []).map((v) => <option key={v.index} value={v.index} disabled={!v.ready}>{visionLabel(v, t)}</option>)}
+              </select>
+            </label>
+            <label className="field"><span><Sparkles size={13} /> {t("IA que gera o 3D")}</span>
+              <select value={engine} onChange={(e) => setEngine(e.target.value)} aria-label={t("IA que gera o 3D")}>
+                {(engines.data?.items ?? [{ id: "auto", label: "Automática", views: ["front"] }]).map((e) => (
+                  <option key={e.id} value={e.id}>{e.id === "auto" ? t("Automática (escolhe pelo que a imagem é)") : e.label}{e.workers !== undefined ? ` (${e.workers})` : ""}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <MachinePicker value={machines} onChange={setMachines} available={engines.data?.machines} />
+          <div className="row wrap" style={{ gap: 14, alignItems: "center" }}>
+            <label><input type="checkbox" checked={autoEnqueue} onChange={(e) => setAutoEnqueue(e.target.checked)} /> {t("Enfileirar tudo ao terminar a leitura")}</label>
+            <button className="primary" disabled={!files.length || send.isPending} onClick={() => send.mutate()}><Upload size={14} /> {t("Enviar")}</button>
+          </div>
+          {visions.data && !visions.data.enabled && <p className="muted">{t("Serviço de visão não habilitado neste servidor: os assets entram sem descrição.")}</p>}
+          {visions.data?.enabled && !readyVisions.length && <p className="muted">{t("Nenhuma IA de visão está pronta agora; a leitura espera ou é pulada.")}</p>}
+          {sending && <div><Progress value={sending.pct} /><span className="muted">{sending.label} · {sending.rate.toFixed(1)} MiB/s</span></div>}
+          <ErrorNote error={error} />
+        </div>
+      </section>
+
+      <section className="hank-shipments">
+        <h2>{t("Remessas")}</h2>
+        {list.data?.length ? (
+          <div className="hank-ship-list">
+            {list.data.map((r) => (
+              <button key={r.id} className={`hank-ship${selected === r.id ? " active" : ""}`} onClick={() => setSelected(r.id)}>
+                <strong>{r.name}</strong>
+                <span className={`hank-state ${r.status}`}>{t(STATUS_LABEL[r.status] ?? r.status)}</span>
+                <span className="muted">{r.progress.assets_done ?? 0}/{r.progress.assets_total ?? "?"} {t("assets")} · {timeAgo(r.created_at, Date.now(), t)}</span>
+                {r.batch && <Progress value={r.batch.progress} />}
+              </button>
+            ))}
+          </div>
+        ) : <Empty>{t("Nenhuma remessa ainda.")}</Empty>}
+      </section>
+
+      {s && (
+        <section className="hank-detail">
+          <div className="hank-detail-head">
+            <div>
+              <h2>{s.name} <span className={`hank-state ${s.status}`}>{t(STATUS_LABEL[s.status] ?? s.status)}</span></h2>
+              <p className="muted">
+                {s.progress.images ?? 0} {t("imagens")} · {s.progress.duplicates ?? 0} {t("duplicadas")} · {s.progress.rejected_members ?? 0} {t("recusadas")}
+                {s.progress.analysis ? ` · ${t("leitura")}: ${s.progress.analysis}` : ""}
+                {s.progress.archive_deleted ? ` · ${t("arquivo removido do servidor")}` : ""}
+              </p>
+            </div>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <select value={rereadVision} onChange={(e) => setRereadVision(e.target.value)} aria-label={t("Ler de novo com")}>
+                <option value="">{t("Ler de novo com: automática")}</option>
+                {(visions.data?.items ?? []).map((v) => <option key={v.index} value={v.index} disabled={!v.ready}>{visionLabel(v, t)}</option>)}
+              </select>
+              <button disabled={act.isPending || !["ready", "queued"].includes(s.status)}
+                onClick={() => act.mutate({ path: `/shipments/${s.id}/reanalyze`, body: rereadVision === "" ? {} : { vision: Number(rereadVision) } })}>
+                <RefreshCw size={14} /> {t("Ler de novo")}
+              </button>
+              <button className="primary" disabled={act.isPending || ["extracting", "failed", "cancelled"].includes(s.status)} onClick={() => act.mutate({ path: `/shipments/${s.id}/enqueue`, body: {} })}>
+                <ListPlus size={14} /> {t("Gerar modelos 3D")}
+              </button>
+              <button disabled={act.isPending || s.status === "cancelled"} onClick={() => act.mutate({ path: `/shipments/${s.id}/cancel` })}><Ban size={14} /> {t("Cancelar")}</button>
+            </div>
+          </div>
+          {s.error && <div className="error-note">{s.error}</div>}
+          {(s.status === "extracting" || s.status === "analyzing") && <Progress value={(s.progress.assets_done ?? 0) / Math.max(s.progress.assets_total ?? 1, 1)} />}
+          {s.batch && <div><Progress value={s.batch.progress} /> <Link to="/queue">{t("Ver a fila")}</Link> · {Object.entries(s.batch.counts).map(([k, v]) => `${k}: ${v}`).join(" · ")}</div>}
+          {!!s.progress.notes?.length && <details><summary>{t("Avisos da importação")}</summary><ul>{s.progress.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></details>}
+
+          <div className="hank-bulk">
+            <MachinePicker value={s.options?.machines ?? []} available={engines.data?.machines} onChange={(next) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { machines: next } })} />
+            <label className="field"><span>{t("IA do 3D para todos")}</span>
+              <select value={s.engine} aria-label={t("IA do 3D para todos")} onChange={(e) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { engine: e.target.value } })}>
+                {engines.data?.items.map((e) => <option key={e.id} value={e.id}>{e.id === "auto" ? t("Automática") : e.label}</option>)}
+              </select>
+            </label>
+          </div>
+
+          <div className="hank-tabs">
+            {TABS.map(([key, label]) => (
+              <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
+                {t(label)}{key ? ` ${s.item_counts[key] ?? 0}` : ""}
+              </button>
+            ))}
+            <input className="hank-search" value={query} placeholder={t("Buscar por nome ou assunto")} onChange={(e) => setQuery(e.target.value)} />
+          </div>
+
+          <div className="hank-grid">
+            {shown.map((i) => <ItemCard key={i.id} item={i} shipment={s} engines={engines.data?.items ?? []} machinesAvailable={engines.data?.machines}
+              onPatch={(body) => act.mutate({ path: `/shipments/${s.id}/items/${i.id}`, method: "PATCH", body })} />)}
+          </div>
+          {!shown.length && <Empty>{t("Nada nesta aba.")}</Empty>}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ItemCard({ item, shipment, engines, machinesAvailable, onPatch }: {
+  item: Item; shipment: Shipment; engines: EngineOption[]; machinesAvailable?: Partial<Record<Machine, number>>; onPatch: (body: Record<string, unknown>) => void;
+}) {
+  const { t } = useLocale();
+  const [editing, setEditing] = useState(false);
+  const a = item.analysis;
+  const title = a?.subject_pt || a?.subject || item.name;
+  const [subject, setSubject] = useState(a?.subject_pt || a?.subject || "");
+  const [description, setDescription] = useState(a?.description ?? "");
+  const editable = ["ready", "excluded", "duplicate"].includes(item.status);
+  const token = getToken();
+  const engineLabel = (id: string | null) => engines.find((e) => e.id === id)?.label ?? id ?? "—";
+  const confidence = a?.confidence ?? 0;
+  return (
+    <article className={`hank-card ${item.status}`}>
+      <div className="hank-thumb">
+        {item.front_reference && token ? <img loading="lazy" alt={title} src={`/api/v1/references/${item.front_reference}?token=${encodeURIComponent(token)}`} /> : <span className="muted">—</span>}
+        <span className={`hank-state ${item.status}`}>{t(STATUS_LABEL[item.status] ?? item.status)}</span>
+      </div>
+      <div className="hank-body">
+        {editing ? (
+          <div className="hank-edit">
+            <input value={subject} aria-label={t("O que é")} onChange={(e) => setSubject(e.target.value)} />
+            <textarea rows={4} value={description} aria-label={t("Descrição")} onChange={(e) => setDescription(e.target.value)} />
+            <div className="row" style={{ gap: 6 }}>
+              <button className="primary" onClick={() => { onPatch({ subject, description }); setEditing(false); }}>{t("Salvar")}</button>
+              <button className="ghost" onClick={() => setEditing(false)}>{t("Cancelar")}</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <h3 title={item.name}>{title}{a?.edited && <span className="muted"> ✎</span>}</h3>
+            {a?.subject && a.subject_pt && <span className="muted hank-en">{a.subject}</span>}
+            {a?.description ? <p className="hank-desc">{a.description}</p> : <p className="muted">{a?.valid === false ? t("A IA não conseguiu ler esta imagem.") : t("Sem descrição ainda.")}</p>}
+            <div className="hank-chips">
+              {[...(a?.colors ?? []), ...(a?.materials ?? [])].map((c, n) => <span className="hank-tag" key={`${c}${n}`}>{c}</span>)}
+              {(a?.parts ?? []).slice(0, 4).map((c, n) => <span className="hank-tag part" key={`p${c}${n}`}>{c}</span>)}
+            </div>
+            {a?.valid && a.open && <div className="hank-conf" title={`${t("Confiança")}: ${Math.round(confidence * 100)}%`}><i style={{ width: `${Math.round(confidence * 100)}%` }} /></div>}
+          </>
+        )}
+        {item.error && <div className="muted hank-warn">⚠ {item.error}</div>}
+        {editable && !editing && (
+          <div className="hank-actions">
+            <select value={item.engine ?? "auto"} aria-label={t("IA do 3D")} onChange={(e) => onPatch({ engine: e.target.value })}>
+              {engines.map((e) => <option key={e.id} value={e.id}>{e.id === "auto" ? `${t("Automática")}${item.effective_engine ? ` → ${engineLabel(item.effective_engine)}` : ""}` : e.label}</option>)}
+            </select>
+            <select value={(item.machines ?? []).join(",")} aria-label={t("Máquina")} onChange={(e) => onPatch({ machines: e.target.value ? e.target.value.split(",") : [] })}>
+              <option value="">{t("Máquina: como a remessa")}{(shipment.options?.machines ?? []).length ? ` (${machinesLabel(shipment.options?.machines, t)})` : ""}</option>
+              <option value="4090">RTX 4090 {machinesAvailable ? `(${machinesAvailable["4090"] ?? 0})` : ""}</option>
+              <option value="spark">DGX Spark {machinesAvailable ? `(${machinesAvailable.spark ?? 0})` : ""}</option>
+              <option value="4090,spark">{machinesLabel(["4090", "spark"], t)}</option>
+            </select>
+            <button className="ghost" onClick={() => setEditing(true)}>{t("Corrigir")}</button>
+            <button className="ghost" onClick={() => onPatch({ excluded: item.status !== "excluded" })}>{item.status === "excluded" ? t("Incluir") : t("Excluir")}</button>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}

@@ -140,11 +140,11 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const [batchMode, setBatchMode] = useState(false);
   const [batchFiles, setBatchFiles] = useState<File[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
-  const category = categoryOverride || source?.category || "building";
+  const category = categoryOverride || source?.category || "auto"; // "auto": the server recognises it from the description / image
   const textMode = mode === "text";
   const skipDecimation = recipe?.skip_decimation ?? true;
   const modeEngines = (engines.data?.items ?? []).filter((item) => (item.views.length > 1) === (mode === "multi"));
-  const recommendationParams = new URLSearchParams({ mode, category, resolution: String(resolution),
+  const recommendationParams = new URLSearchParams({ mode, category: category === "auto" ? "prop" : category, resolution: String(resolution),
     max_tokens: String(tokens), texture_size: String(texture), skip_decimation: String(skipDecimation) });
   if (engineOverride) recommendationParams.set("engine", engineOverride);
   if (machines.length) recommendationParams.set("machines", machines.join(","));
@@ -323,8 +323,8 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
         <label>{!textMode && batchMode ? t("Nome do lote") : t("Nome")}
           <input value={name} required={!textMode} maxLength={120} placeholder={textMode ? t("Opcional") : t("Nome do asset")} onChange={(event) => setName(event.target.value)} />
         </label>
-        <label>{t("Categoria")}<select value={category} onChange={(event) => setCategory(event.target.value)}>
-          <option value="building">{t("Construção")}</option><option value="vehicle">{t("Veículo")}</option>
+        <label>{t("Tipo")}<select value={category} onChange={(event) => setCategory(event.target.value)}>
+          <option value="auto">{t("Reconhecer sozinho")}</option><option value="building">{t("Construção")}</option><option value="vehicle">{t("Veículo")}</option>
           <option value="npc">{t("Personagem")}</option><option value="prop">{t("Objeto")}</option>
         </select></label>
       </div>

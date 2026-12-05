@@ -20,6 +20,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from .identify import SYSTEM_IDENTIFY, USER_IDENTIFY
 from .prompt import SYSTEM, USER, USER_ANALYSIS
 
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -81,7 +82,8 @@ class Engine:
                 self._load()
             load_s = time.monotonic() - t0
             img = Image.open(io.BytesIO(png)).convert("RGB")
-            messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": [{"type": "image", "image": img}, {"type": "text", "text": USER_ANALYSIS if task == "analysis" else USER}]}]
+            system, prompt = (SYSTEM_IDENTIFY, USER_IDENTIFY) if task == "identify" else (SYSTEM, USER_ANALYSIS if task == "analysis" else USER)
+            messages = [{"role": "system", "content": system}, {"role": "user", "content": [{"type": "image", "image": img}, {"type": "text", "text": prompt}]}]
             text = self._processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
             inputs = self._processor(text=[text], images=[img], return_tensors="pt")
             if self.device == "cuda":
@@ -187,7 +189,7 @@ def make_handler(svc: Service, token: str = ""):  # noqa: ANN201
             path, _, query = self.path.partition("?")
             if path != "/describe":
                 return self._send(404, {"error": "not found"})
-            task = "analysis" if "task=analysis" in query else "house"
+            task = "identify" if "task=identify" in query else "analysis" if "task=analysis" in query else "house"
             n = int(self.headers.get("Content-Length") or 0)
             if not 0 < n <= MAX_IMAGE_BYTES:
                 return self._send(413, {"error": "image must be 1 byte .. 12 MB"})

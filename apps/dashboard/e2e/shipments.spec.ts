@@ -27,33 +27,37 @@ function tar(files: Record<string, Buffer>): Buffer {
   return Buffer.concat(blocks);
 }
 
-test("shipment: chunked upload, import, machine choice per shipment and per item, and the queue", async ({ page }) => {
+async function login(page: import("@playwright/test").Page) {
   await page.goto("/");
   await page.getByLabel("Senha").fill("e2e-admin-password");
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page).toHaveURL(/\/engines$/);
+}
 
-  await page.getByRole("link", { name: "Remessas" }).click();
-  await expect(page.getByText("Nova remessa")).toBeVisible();
+test("Hank Assets: archive upload in chunks, import, machine choice per shipment and per item, and the queue", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Hank Assets" }).click();
+  await expect(page.getByRole("heading", { name: "Hank Assets", level: 1 })).toBeVisible();
+  // no fixed category anywhere in the upload form
+  await expect(page.getByText("Categoria")).toHaveCount(0);
+
   const archive = tar({ "lote/a.png": Buffer.from(PNG.red, "base64"), "lote/b.png": Buffer.from(PNG.blue, "base64"), "leia-me.txt": Buffer.from("x") });
   await page.locator('input[type="file"]').setInputFiles({ name: "lote.tar", mimeType: "application/x-tar", buffer: archive });
-  await page.getByLabel("Nome da remessa").fill("Remessa do navegador");
-  await page.getByLabel("IA de reconstrução").first().selectOption("trellis2-gguf");
-  await page.getByRole("combobox").filter({ hasText: "(a IA local decide)" }).selectOption("prop");
-  await page.getByLabel("Ler as imagens com a IA local (categoria e assunto)").uncheck();
+  await page.getByPlaceholder("Nome da remessa").fill("Remessa do navegador");
+  await page.getByLabel("IA que gera o 3D").selectOption("trellis2-gguf");
   await page.getByLabel("DGX Spark").first().check(); // render only on the Spark
-  await page.getByRole("button", { name: "Enviar remessa" }).click();
+  await page.getByRole("button", { name: "Enviar", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: /Remessa do navegador — Pronta para enfileirar/ })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "lote - a" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "lote - b" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Remessa do navegador/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "lote - a", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "lote - b", level: 3 })).toBeVisible();
 
   // item "lote - b" gets the 4090 instead; the first keeps the shipment's choice (Spark)
-  const row = page.getByRole("row", { name: /lote - b/ });
-  await row.getByLabel("Máquina").selectOption("4090");
-  await expect(row.getByLabel("Máquina")).toHaveValue("4090");
+  const card = page.locator("article", { hasText: "lote - b" });
+  await card.getByLabel("Máquina").selectOption("4090");
+  await expect(card.getByLabel("Máquina")).toHaveValue("4090");
 
-  await page.getByRole("button", { name: "Enfileirar modelos 3D" }).click();
+  await page.getByRole("button", { name: "Gerar modelos 3D" }).click();
   await expect(page.getByRole("link", { name: "Ver a fila" })).toBeVisible();
 
   const token = await page.evaluate(() => localStorage.getItem("assetforge.token"));
@@ -65,4 +69,21 @@ test("shipment: chunked upload, import, machine choice per shipment and per item
     machines[detail.name] = detail.requirements.machines;
   }
   expect(machines).toMatchObject({ "lote - a": ["spark"], "lote - b": ["4090"] });
+});
+
+test("Hank Assets: loose images are packed in the browser, uploaded and imported as one asset each", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Hank Assets" }).click();
+  await page.locator('input[type="file"]').setInputFiles([
+    { name: "cachorro.png", mimeType: "image/png", buffer: Buffer.from(PNG.red, "base64") },
+    { name: "moto.png", mimeType: "image/png", buffer: Buffer.from(PNG.blue, "base64") },
+  ]);
+  await page.getByPlaceholder("Nome da remessa").fill("Imagens soltas");
+  await page.getByRole("button", { name: "Enviar", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "cachorro", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "moto", level: 3 })).toBeVisible();
+  await page.getByRole("button", { name: /^Corrigir$/ }).first().click();
+  await page.getByLabel("O que é").fill("cachorro marrom");
+  await page.getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByRole("heading", { name: /cachorro marrom/, level: 3 })).toBeVisible();
 });

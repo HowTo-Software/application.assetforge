@@ -227,25 +227,113 @@ def execute(work: Path, params: ReconstructionParams, views: Path | None, model:
             "gpu_delta_mb": baseline["vram_free_mb"] - lowest["vram_free_mb"] if baseline.get("vram_free_mb") is not None else None}
 
 
-def preview(scene: trimesh.Scene, dest: Path) -> None:
-    """Small sampled geometry preview. The dashboard loads the full textured master."""
+def _texture_image(mesh: trimesh.Trimesh) -> np.ndarray | None:
+    material = getattr(mesh.visual, "material", None)
+    image = getattr(material, "baseColorTexture", None) or getattr(material, "image", None)
+    if image is None:
+        return None
+    return np.asarray(image.convert("RGB"))
+
+
+def _vertex_colors(mesh: trimesh.Trimesh) -> np.ndarray | None:
+    """Per-vertex RGB taken from the base-color texture (or vertex colours); None when the model has no colour at all."""
+    try:
+        visual = mesh.visual
+        if visual.kind == "texture":
+            colors = visual.to_color().vertex_colors
+        elif visual.kind == "vertex":
+            colors = visual.vertex_colors
+        else:
+            return None
+        return np.asarray(colors)[:, :3].astype(np.float32)
+    except Exception:  # an unreadable texture must not fail the job: fall back to grey
+        return None
+
+
+def _vertex_normals(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """Area-weighted vertex normals with plain numpy (trimesh's version needs scipy and is very slow without it)."""
+    tri = vertices[faces]
+    face_normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    out = np.zeros_like(vertices)
+    for axis in range(3):
+        for corner in range(3):
+            out[:, axis] += np.bincount(faces[:, corner], weights=face_normals[:, axis], minlength=len(vertices))
+    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
+
+
+def _surface_points(mesh: trimesh.Trimesh, count: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Random points on the surface (area weighted) with face normals and colour: from the texture at the point's UV when there is one,
+    else interpolated vertex colours, else grey. Light meshes have too few vertices to splat directly."""
+    rng = np.random.default_rng(1)
+    vertices, faces = np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.faces)
+    tri = vertices[faces]
+    cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    area = np.linalg.norm(cross, axis=1)
+    pick = rng.choice(len(faces), size=count, p=area / area.sum()) if area.sum() > 0 else rng.integers(0, len(faces), count)
+    r = rng.random((count, 2))
+    flip = r.sum(axis=1) > 1
+    r[flip] = 1 - r[flip]
+    bary = np.stack([1 - r.sum(axis=1), r[:, 0], r[:, 1]], axis=1)
+    points = np.einsum("nk,nkd->nd", bary, tri[pick])
+    normals = cross[pick] / np.maximum(area[pick, None], 1e-12)
+    colors = None
+    try:
+        if mesh.visual.kind == "texture" and getattr(mesh.visual, "uv", None) is not None:
+            image = _texture_image(mesh)
+            if image is not None:
+                uv = np.einsum("nk,nkd->nd", bary, np.asarray(mesh.visual.uv)[faces[pick]])
+                x = np.clip((uv[:, 0] % 1.0) * (image.shape[1] - 1), 0, image.shape[1] - 1).astype(int)
+                y = np.clip((1.0 - (uv[:, 1] % 1.0)) * (image.shape[0] - 1), 0, image.shape[0] - 1).astype(int)
+                colors = image[y, x].astype(np.float32)
+        if colors is None:
+            per_vertex = _vertex_colors(mesh)
+            if per_vertex is not None:
+                colors = np.einsum("nk,nkd->nd", bary, per_vertex[faces[pick]]).astype(np.float32)
+    except Exception:  # noqa: BLE001 - a broken texture must not fail the job
+        colors = None
+    if colors is None:
+        colors = np.full((count, 3), 170.0, dtype=np.float32)
+    return points, normals, colors
+
+
+def preview(scene: trimesh.Scene, dest: Path, size: int = 512) -> None:
+    """Coloured preview: points (every vertex of a dense master, or random surface samples of a light one) are splatted with their texture
+    colour and a simple light, nearest wins (z-buffer). The dashboard loads the full textured master."""
     mesh = scene.to_geometry()
-    count = min(32000, len(mesh.faces))
-    faces = mesh.faces[np.linspace(0, len(mesh.faces) - 1, count, dtype=int)]
-    vertices = mesh.vertices[faces]
+    faces = np.asarray(mesh.faces)
+    if len(mesh.vertices) >= 1_500_000:  # dense: the vertices alone cover every pixel
+        vertices = np.asarray(mesh.vertices, dtype=np.float64)
+        colors = _vertex_colors(mesh)
+        if colors is None:
+            colors = np.full((len(vertices), 3), 170.0, dtype=np.float32)
+        normals = _vertex_normals(vertices, faces)
+    else:
+        vertices, normals, colors = _surface_points(mesh, 700_000)
     basis = np.array([[0.87, 0, -0.5], [-0.17, 0.94, -0.30], [0.47, 0.34, 0.81]])
     v = vertices @ basis.T
-    lo, hi = v.reshape(-1, 3).min(0), v.reshape(-1, 3).max(0)
-    xy = (v[..., :2] - (lo[:2] + hi[:2]) / 2) / max((hi - lo)[:2].max(), 1e-8) * [420, -420] + 256
-    depths = v[..., 2].mean(1)
-    normals = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
-    shade = (normals @ [0.2, 0.4, 0.8]) / np.maximum(np.linalg.norm(normals, axis=1), 1e-12)
-    im = Image.new("RGB", (512, 512), (232, 236, 239))
-    draw = ImageDraw.Draw(im)
-    for i in np.argsort(depths):
-        value = int(102 + abs(shade[i]) * 115)
-        draw.polygon([tuple(p) for p in xy[i]], fill=(value - 14, value, min(255, value + 18)))
-    im.save(dest)
+    n = normals @ basis.T
+    lo, hi = v.min(0), v.max(0)
+    scale = max((hi - lo)[:2].max(), 1e-8)
+    margin = 0.82 * size
+    px = ((v[:, 0] - (lo[0] + hi[0]) / 2) / scale * margin + size / 2).astype(np.int32)
+    py = ((-(v[:, 1] - (lo[1] + hi[1]) / 2)) / scale * margin + size / 2).astype(np.int32)
+    keep = (px >= 0) & (px < size) & (py >= 0) & (py < size) & (n[:, 2] > -0.15)  # drop back-facing points
+    light = np.clip(n @ np.array([0.25, 0.45, 0.85]), 0.0, 1.0)
+    shaded = np.clip(colors * (0.55 + 0.6 * light)[:, None], 0, 255)
+    order = np.argsort(v[keep, 2], kind="stable")  # far to near: the nearest point is written last and wins
+    idx = np.flatnonzero(keep)[order]
+    background = np.array((232, 236, 239), dtype=np.uint8)
+    canvas = np.empty((size, size, 3), dtype=np.uint8)
+    canvas[:] = background
+    canvas[py[idx], px[idx]] = shaded[idx].astype(np.uint8)
+    # close the few pinholes left in thin regions: a background pixel takes the median of its neighbourhood when it is mostly surrounded by the object
+    from PIL import ImageFilter
+
+    around = np.asarray(Image.fromarray(canvas).filter(ImageFilter.MedianFilter(3)))
+    empty = np.all(canvas == background, axis=2)
+    holes = empty & ~np.all(around == background, axis=2)
+    canvas[holes] = around[holes]
+    Image.fromarray(canvas).save(dest)
 
 
 def generate_reference(work: Path, params: TextReferenceParams) -> None:

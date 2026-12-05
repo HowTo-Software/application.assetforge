@@ -1815,3 +1815,57 @@ tr.selected td {
 @media (max-width: 950px) {
   .engine-compare { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- Hank Assets ---- */
+.hank { display: grid; gap: 22px; max-width: 1500px; }
+.hank h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
+.hank h2 { margin: 0 0 10px; font-size: 16px; }
+.hank-head p { margin: 4px 0 0; max-width: 70ch; }
+.hank-upload { display: grid; grid-template-columns: minmax(260px, 380px) 1fr; gap: 18px; align-items: stretch; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+.hank-drop { display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; padding: 26px 18px; min-height: 220px; border: 2px dashed var(--border); border-radius: 12px; background: var(--bg-2); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.hank-drop:hover, .hank-drop.over { border-color: var(--accent); background: var(--panel-2); }
+.hank-drop.over { transform: scale(1.01); }
+.hank-drop svg { color: var(--accent); }
+.hank-options { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.hank-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.hank-fields .field span { display: inline-flex; gap: 5px; align-items: center; }
+.hank-files { display: grid; gap: 6px; }
+.hank-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.hank-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 4px 3px 9px; border-radius: 999px; background: var(--panel-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hank-chip button { padding: 2px; display: inline-flex; }
+.hank-ship-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.hank-ship { display: grid; gap: 6px; text-align: left; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); color: var(--text); cursor: pointer; }
+.hank-ship:hover { border-color: var(--muted); }
+.hank-ship.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.hank-state { display: inline-block; width: fit-content; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--panel-3); color: var(--muted); }
+.hank-state.ready, .hank-state.queued { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.hank-state.extracting, .hank-state.analyzing { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
+.hank-state.failed, .hank-state.rejected, .hank-state.cancelled { background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--err); }
+.hank-state.duplicate, .hank-state.excluded { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.hank-detail { display: grid; gap: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+.hank-detail-head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: start; }
+.hank-detail-head h2 { display: flex; gap: 10px; align-items: center; margin: 0; }
+.hank-bulk { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; padding: 10px 12px; border-radius: 10px; background: var(--bg-2); }
+.hank-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.hank-tabs button { padding: 5px 12px; border-radius: 999px; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; }
+.hank-tabs button.active { background: var(--panel-3); color: var(--text); border-color: var(--border); }
+.hank-search { margin-left: auto; min-width: 220px; }
+.hank-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.hank-card { display: grid; grid-template-rows: auto 1fr; overflow: hidden; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--border); }
+.hank-card.duplicate, .hank-card.excluded, .hank-card.rejected { opacity: .72; }
+.hank-thumb { position: relative; aspect-ratio: 4 / 3; background: var(--viewer-bg); display: grid; place-items: center; }
+.hank-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.hank-thumb .hank-state { position: absolute; top: 8px; left: 8px; backdrop-filter: blur(6px); }
+.hank-body { display: grid; gap: 7px; padding: 12px 14px 14px; align-content: start; }
+.hank-body h3 { margin: 0; font-size: 15px; text-transform: capitalize; }
+.hank-en { font-size: 12px; margin-top: -4px; }
+.hank-desc { margin: 0; font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.hank-tag { padding: 2px 8px; border-radius: 6px; font-size: 11px; background: var(--panel-3); color: var(--text); }
+.hank-tag.part { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+.hank-conf { height: 3px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.hank-conf i { display: block; height: 100%; background: var(--accent); }
+.hank-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+.hank-actions select { grid-column: span 2; }
+.hank-edit { display: grid; gap: 6px; }
+.hank-warn { font-size: 12px; }
+@media (max-width: 900px) { .hank-upload { grid-template-columns: 1fr; } }

@@ -1,4 +1,12 @@
-# Remessas: envio de arquivos compactados e fila de modelos 3D em lote
+# Hank Assets (antes "Remessas"): envio em massa, leitura aberta pela IA e fila de modelos 3D
+
+**Tela:** menu **Hank Assets** (`/hank`; `/shipments` redireciona). Solte imagens soltas (empacotadas no navegador em um zip sem compressão) e/ou arquivos compactados; escolha a **IA que lê as imagens** (lista de `GET /shipments/vision`), a **IA que gera o 3D** e a **máquina**. Cada asset aparece como um cartão com a imagem, **o que é**, a descrição, cores, materiais e partes; dá para **corrigir** o assunto e a descrição, **ler de novo com outra IA** (`POST /shipments/{id}/reanalyze`, os itens corrigidos à mão ficam como estão) e **gerar os modelos 3D**.
+
+## Sem categorias fixas
+Ninguém escolhe mais "prédio, veículo, personagem, objeto". O serviço de visão faz uma leitura **aberta** (`task=identify`, `assetforge_vision/identify.py`): nome livre do assunto em inglês e português (cachorro, gato, revólver, moto, avião…), `kind` aberto, descrição para artista 3D, cores, materiais, partes e confiança. O agendador e a tabela da IA automática ainda precisam de um grupo grosseiro (`building/vehicle/npc/prop`); ele é **derivado** das palavras do assunto (`tier_of`) e fica escondido. Sem leitura, o item vira `prop` genérico e **não trava** a fila. Na criação 3D normal, o tipo é "Reconhecer sozinho" (`category: "auto"` no contrato, inferido do texto do prompt). Um serviço de visão antigo, que não conhece `identify`, cai na leitura de lista fechada (`task=analysis`).
+**Limite honesto:** a descrição e o assunto catalogam e ajudam a escolher a IA; os motores de imagem para 3D (TRELLIS.2, Pixal3D) **não recebem texto**, então a descrição não muda a geometria. A precisão da leitura vem do modelo de visão e ainda não foi medida para objetos que não sejam casas.
+
+## Envio, importação e fila (detalhes técnicos)
 
 Para enviar muitas imagens de referência de uma vez (por exemplo, os assets do Hank), gerar os modelos 3D em fila e escolher a IA de reconstrução de cada asset.
 

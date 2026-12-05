@@ -221,7 +221,7 @@ def test_missing_views_or_category_are_reported_not_silently_queued(client, admi
     out = client.post(f"/api/v1/shipments/{sid}/enqueue", headers=admin, json={}).json()
     assert out["jobs_created"] == 0 and out["not_queued_count"] == 2
     reasons = " ".join(x["error"] for x in out["not_queued"])
-    assert "categoria" in reasons
+    assert "vistas" in reasons  # a missing category never blocks the queue any more: it is derived (or generic); missing views still do
 
 
 def test_tar_gz_archive_and_symlink_are_handled(client, admin):
@@ -278,11 +278,13 @@ def test_local_vision_reading_sets_category_and_survives_an_outage(client, admin
 
     calls = []
 
-    def fake(settings, png_bytes, size):
+    def fake(settings, png_bytes, size, attempts=2, backend=None):
         calls.append(size)
         if len(calls) == 3:
             raise RuntimeError("serviço de visão não está pronto")  # the GPU box went away mid-shipment
-        return {"valid": True, "category": "vehicle" if len(calls) == 1 else "house", "subject": "red car", "isolated_object": True, "route": {"mode": "fallback"}}
+        tier = "vehicle" if len(calls) == 1 else "building"
+        return {"valid": True, "open": True, "kind": tier, "tier": tier, "subject": "red car", "subject_pt": "carro vermelho", "description": "A red car.",
+                "colors": ["red"], "isolated_object": True, "confidence": 0.9}
 
     monkeypatch.setattr(mod, "analyze_png", fake)
     app.state.settings.vlm_url = "http://fake"
@@ -293,3 +295,40 @@ def test_local_vision_reading_sets_category_and_survives_an_outage(client, admin
     cats = {i["name"]: i["category"] for i in shipment["items"]}
     assert cats == {"a": "vehicle", "b": "building", "c": None}
     assert "interrompida" in shipment["progress"]["analysis"]
+
+
+def test_open_identification_derives_tier_and_can_be_edited_and_reread(client, admin, app, monkeypatch):
+    from assetforge_api.routers import shipments as mod
+
+    seen = []
+
+    def fake(settings, png_bytes, size, attempts=2, backend=None):
+        seen.append(backend)
+        return {"valid": True, "open": True, "kind": "creature", "tier": "npc", "subject": "brown dog", "subject_pt": "cachorro marrom",
+                "description": "A short-legged brown dog.", "colors": ["brown"], "materials": ["fur"], "parts": ["ears"], "isolated_object": True, "confidence": 0.8}
+
+    monkeypatch.setattr(mod, "analyze_png", fake)
+    app.state.settings.vlm_url = "http://fake"
+    sid = create(client, admin, upload(client, admin, make_zip({"x.png": png("red")})), analyze=True, default_category=None, vision=0)
+    shipment = wait_status(client, admin, sid, ("ready", "failed"))
+    item = shipment["items"][0]
+    assert item["category"] == "npc" and item["analysis"]["subject_pt"] == "cachorro marrom" and seen == [0]
+    # the person corrects the subject: the tier follows, the description is kept, and a re-read does not overwrite the correction
+    edited = client.patch(f"/api/v1/shipments/{sid}/items/{item['id']}", headers=admin, json={"subject": "red motorcycle"}).json()
+    assert edited["category"] == "vehicle" and edited["analysis"]["edited"] is True
+    assert client.post(f"/api/v1/shipments/{sid}/reanalyze", headers=admin, json={"vision": 0}).status_code == 202
+    after = wait_status(client, admin, sid, ("ready", "failed"))["items"][0]
+    assert after["analysis"]["subject"] == "red motorcycle"
+    # nothing to choose: an item with no category still queues (generic prop) when the engine only needs the front view
+    out = client.post(f"/api/v1/shipments/{sid}/enqueue", headers=admin, json={}).json()
+    assert out["jobs_created"] == 1
+
+
+def test_identify_parser_and_tier_rules():
+    from assetforge_vision.identify import kind_from_words, parse_identification, tier_of
+
+    ident = parse_identification('{"subject":"WW2 fighter plane","kind":"aircraft","description":"d","colors":["gray"],"isolated_object":true,"confidence":2}')
+    assert ident.tier == "vehicle" and ident.confidence == 1.0
+    assert tier_of("other", "a black cat") == "npc" and tier_of("weapon", "revolver") == "prop" and tier_of("", "casa azul") == "building"
+    assert kind_from_words("uma moto vermelha") == "vehicle" and kind_from_words("espada") == "prop"
+    assert parse_identification({"subject": "x", "kind": "not-a-kind"}).kind == "prop"

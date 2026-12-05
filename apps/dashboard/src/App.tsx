@@ -16,7 +16,7 @@ import { AiSettings } from "./pages/AiSettings";
 import { Login } from "./pages/Login";
 import { CloudAgent } from "./pages/CloudAgent";
 import { Preparation } from "./pages/Preparation";
-import { Shipments } from "./pages/Shipments";
+import { HankAssets } from "./pages/HankAssets";
 import { Panel } from "./components/ui";
 
 function useTheme() {
@@ -77,7 +77,7 @@ function useLiveEvents(enabled: boolean) {
 const NAV = [
   { to: "/dashboard", label: "Visão geral", icon: Gauge },
   { to: "/engines", label: "Reconstrução 3D", icon: Triangle },
-  { to: "/shipments", label: "Remessas", icon: Archive },
+  { to: "/hank", label: "Hank Assets", icon: Archive },
   { to: "/construction", label: "Agente de construções", icon: Bot },
   { to: "/prepare", label: "Preparação de assets", icon: Layers },
   { to: "/library", label: "Biblioteca", icon: Boxes },
@@ -194,7 +194,8 @@ export function App() {
             <Route path="/engines" element={<EngineLab />} />
             <Route path="/legacy" element={<Studio />} />
             <Route path="/image3d" element={<Navigate to="/legacy" replace />} />
-            <Route path="/shipments" element={<Shipments />} />
+            <Route path="/hank" element={<HankAssets />} />
+            <Route path="/shipments" element={<Navigate to="/hank" replace />} />
             <Route path="/construction" element={<Construction />} />
             <Route path="/prepare" element={<Preparation />} />
             <Route path="/infra" element={<Infrastructure />} />
