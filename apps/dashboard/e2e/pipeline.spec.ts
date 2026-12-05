@@ -135,7 +135,7 @@ test("login -> describe -> generate -> queue -> library -> 3D viewer -> download
   await page.getByRole("button", { name: "Ampliar visualizador" }).click();
   await expect(page.locator(".st-left")).toBeHidden();
   await page.getByRole("button", { name: "Mostrar painel de criação" }).click();
-  await expect(page.getByRole("navigation").getByRole("link")).toHaveCount(7);
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveCount(6);
 
   // wait for the worker to register and heartbeat
   await page.goto("/workers");

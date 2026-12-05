@@ -1,8 +1,8 @@
 import { LanguageSelect, useLocale } from "./i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Bot, Boxes, Cpu, Gauge, Layers, LogOut, Moon, Pause, Play, Sun, Triangle } from "lucide-react";
+import { Archive, Boxes, Cpu, Gauge, Layers, LogOut, Moon, Pause, Play, Sun, Triangle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, getToken, setToken, useDownloadToken } from "./api";
 import { Dashboard } from "./pages/Dashboard";
 import { Generator } from "./pages/Generator";
@@ -14,7 +14,6 @@ import { Library } from "./pages/Library";
 import { WorkersManager } from "./pages/WorkersManager";
 import { AiSettings } from "./pages/AiSettings";
 import { Login } from "./pages/Login";
-import { CloudAgent } from "./pages/CloudAgent";
 import { Preparation } from "./pages/Preparation";
 import { HankAssets } from "./pages/HankAssets";
 import { Panel } from "./components/ui";
@@ -78,23 +77,10 @@ const NAV = [
   { to: "/dashboard", label: "Visão geral", icon: Gauge },
   { to: "/engines", label: "Reconstrução 3D", icon: Triangle },
   { to: "/hank", label: "Hank Assets", icon: Archive },
-  { to: "/construction", label: "Agente de construções", icon: Bot },
   { to: "/prepare", label: "Preparação de assets", icon: Layers },
   { to: "/library", label: "Biblioteca", icon: Boxes },
   { to: "/infra", label: "Infraestrutura", icon: Cpu },
 ];
-
-function Construction() {
-  const { t } = useLocale();
-  const navigate = useNavigate();
-  return <section className="stack">
-    <Panel title={t("Agente de construções")}>
-      <p className="muted">{t("Gemini ou Grok interpretam as referências e preenchem a especificação de um kit de construção.")}</p>
-      <Link to="/generator">{t("Abrir kits manuais")}</Link>
-    </Panel>
-    <CloudAgent onCreated={() => navigate("/queue")} />
-  </section>;
-}
 
 function Infrastructure() {
   const { t } = useLocale();
@@ -196,7 +182,7 @@ export function App() {
             <Route path="/image3d" element={<Navigate to="/legacy" replace />} />
             <Route path="/hank" element={<HankAssets />} />
             <Route path="/shipments" element={<Navigate to="/hank" replace />} />
-            <Route path="/construction" element={<Construction />} />
+            <Route path="/construction" element={<Navigate to="/engines" replace />} />
             <Route path="/prepare" element={<Preparation />} />
             <Route path="/infra" element={<Infrastructure />} />
             <Route path="/dashboard" element={<Dashboard />} />
