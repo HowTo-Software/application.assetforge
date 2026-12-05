@@ -107,7 +107,7 @@ def test_studio_dispatches_reference_and_reconstruction_to_different_workers(cli
     assert reconstruction["job"]["params"]["references"] == {"front": reference_id}
     assert "prompt" not in reconstruction["job"]["params"]
     assert "reference_job_id" not in reconstruction["job"]["params"]  # older GPU worker contract
-    assert reconstruction["job"]["params"]["skip_decimation"]
+    assert not reconstruction["job"]["params"]["skip_decimation"] and reconstruction["job"]["params"]["polygon_budget"] == 10_000
     replay = client.post("/api/v1/studio/text", headers=admin, json=payload).json()
     assert replay["id"] != child["id"]
     assert replay["depends_on"] == [source_id]

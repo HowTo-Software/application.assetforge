@@ -182,6 +182,10 @@ def test_zip_remessa_groups_assets_and_creates_the_queue(client, admin, app):
     barrel = items_by_name(shipment)["props - barrel"]
     assert client.patch(f"/api/v1/shipments/{sid}/items/{barrel['id']}", headers=admin, json={"excluded": True}).json()["status"] == "excluded"
 
+    assert shipment["options"]["polygon_budget"] == 10_000  # the default: a game-ready model, not the engine's millions of faces
+    assert client.patch(f"/api/v1/shipments/{sid}", headers=admin, json={"polygon_budget": 100}).status_code == 422
+    assert client.patch(f"/api/v1/shipments/{sid}", headers=admin, json={"polygon_budget": 3000}).json()["options"]["polygon_budget"] == 3000
+
     queued = client.post(f"/api/v1/shipments/{sid}/enqueue", headers=admin, json={"priority": 5})
     assert queued.status_code == 201, queued.text
     out = queued.json()
@@ -194,6 +198,8 @@ def test_zip_remessa_groups_assets_and_creates_the_queue(client, admin, app):
     assert detail["van"]["params"]["engine"] == "pixal3d-sv" and set(detail["van"]["params"]["references"]) == {"front"}
     assert detail["props - crate"]["params"]["engine"] == "trellis2-gguf" and detail["props - crate"]["params"]["category"] == "prop"
     assert all(d["priority"] == 5 for d in detail.values())
+    assert all(d["params"]["polygon_budget"] == 3000 for d in detail.values())
+    assert all("engine.polygon-budget" in d["requirements"]["features"] for d in detail.values())  # only workers with the light-model stage may take them
 
     again = client.post(f"/api/v1/shipments/{sid}/enqueue", headers=admin, json={}).json()
     assert again["jobs_created"] == 0  # idempotent: nothing is queued twice

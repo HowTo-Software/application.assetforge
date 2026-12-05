@@ -36,7 +36,7 @@ ADAPTIVE_JOBS = {RECONSTRUCT, TEXT_REFERENCE}
 def requirements_for(job_type: str, formats: list[str], vram_mb: int = 7000, provider: str | None = None, cpu3d_cores: int = 12,
                      cpu3d_ram_mb: int = 16384, params: dict | None = None) -> dict:
     if job_type == RECONSTRUCT:
-        features = [f"engine.{params['engine']}"]
+        features = [f"engine.{params['engine']}", "engine.polygon-budget"]  # the worker understands polygon_budget and the light-model stage
         if params.get("prompt"):
             features.append("engine.text-reference")
         return {"features": features, **estimate(params, unified=False)}

@@ -14,9 +14,39 @@ Todos os motores exigem GPU NVIDIA. As medições (tempo, memória, qualidade) d
 amostra — é conselho, não ranking medido.
 
 ### Saída
-Um job produz `model.glb`, `thumbnail.png`, `manifest.json` e `validation.json`, mais LODs e BLEND/FBX opcionais quando há Blender.
-As opções incluem resolução, seed, tamanho de textura e `skip_decimation` (padrão `true`: mantém a malha bruta, que pode ter 8 M+ de
-faces; desligue para reduzir a uma contagem de jogo). O manifesto registra motor, versão dos pesos, parâmetros e licença.
+Um job produz `model.glb`, `thumbnail.png`, `manifest.json` e `validation.json`, mais (opcionalmente) `master.glb`. O `model.glb` é o
+**modelo leve, pronto para jogo**, descrito abaixo; a contagem de triângulos, o desvio em relação ao master e os tempos ficam em
+`manifest.json` → `generation_params.low_poly`. Outras opções: resolução, seed, tamanho do atlas do motor e `skip_decimation`
+(só para depuração: mantém a malha em resolução total do motor, que pode ter 8 M+ de faces).
+
+### Orçamento de polígonos: o estágio low-poly
+Os motores produzem malhas muito densas (centenas de milhares a milhões de triângulos). Um jogo precisa de umas cem vezes menos e o
+objeto ainda tem de ser reconhecível; por isso, depois do motor, o worker roda um **estágio low-poly** (`pipeline/optimization/assetforge_optimization/lowpoly.py`; sem Blender, sem GPU):
+
+1. **Amostra a superfície do master** (milhões de pontos com posição, normal suave e cor lida da textura do master).
+2. **Simplificação por colapso de arestas (quádricas)** até o orçamento. Silhueta e grandes volumes sobrevivem; o detalhe pequeno é descartado.
+3. **Novo atlas de UV** (xatlas) para a malha leve, de modo que as UVs do master não precisem sobreviver à simplificação.
+4. **Bake**: cada texel do novo atlas recebe a cor e a normal da superfície do master mais próxima (virada para o mesmo lado, para
+   paredes finas não vazarem). Saída: textura de cor base e um mapa de normais em espaço tangente (OpenGL, verde para cima) que recria o detalhe pequeno.
+5. **Conferência**: a contagem de triângulos não pode passar do orçamento (senão o job falha) e o desvio da superfície (média / percentil 95 / máximo,
+   em % da diagonal da caixa envolvente) é registrado.
+
+| Parâmetro | Padrão | Significado |
+|---|---|---|
+| `polygon_budget` | `10000` | Triângulos do `model.glb`. `0` = pula o estágio e entrega a malha do motor. Mínimo, quando ligado: 200. |
+| `lowpoly_texture_size` | `2048` | Textura de cor base e de normal do modelo leve (512–4096). |
+| `bake_normals` | `true` | Assa o detalhe do master em um mapa de normais. |
+| `keep_master` | `false` | Guarda também a malha densa como `master.glb` (grande). |
+
+Predefinições no painel: **Low poly** 3.000 · **Mid poly** 10.000 (padrão) · **Detalhado** 30.000 · **Sem redução**.
+Medido em um modelo sintético texturizado de 287 mil triângulos: 10.000 triângulos, GLB de 1 MB, desvio médio de 0,04 % da diagonal, 10 s em CPU de notebook.
+O estágio precisa de `fast-simplification`, `xatlas` e `scipy` (`requirements-lowpoly.txt`, instalados na imagem do worker de motor). O worker só anuncia
+a capacidade `engine.polygon-budget` quando eles importam, e o scheduler só entrega jobs desta versão em diante — então um worker
+antigo nunca recebe um job que não entende (ele apenas fica parado até ser atualizado).
+
+**Limites (honestos):** a simplificação por quádricas não entende semântica — partes muito finas (antenas, fios, bordas de tecido) podem afinar ou
+sumir em orçamentos pequenos, e o orçamento é um teto, não uma meta: o modelo usa quantos triângulos precisar até esse teto. Se um assunto
+ficar irreconhecível com 3.000 triângulos, use 10.000 ou mais.
 
 ### Comportamentos conhecidos
 * O trellis-cli dá falha de segmentação em malhas muito grandes quando o processo tem a pilha padrão de 8 MB; por isso o contêiner do

@@ -7,8 +7,11 @@ ENV PATH=/opt/assetforge-env/bin:$PATH \
     PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 ASSETFORGE_WORKER_KIND=nvidia ASSETFORGE_WORKER_STATE_DIR=/state \
     PYTHONPATH=/app/workers/cpu:/app/generators/procedural:/app/generators/vision:/app/generators/intel_ai:/app/generators/mesh:/app/pipeline/validation:/app/pipeline/optimization:/app/pipeline/export:/app/packages/asset-contract
 WORKDIR /app
-COPY requirements.txt ./
-RUN pip install -r requirements.txt
+COPY requirements.txt requirements-lowpoly.txt ./
+# xatlas has no wheel for every Python: it is built from source, which needs a C++ toolchain and cmake
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake \
+    && pip install -r requirements.txt -r requirements-lowpoly.txt \
+    && rm -rf /var/lib/apt/lists/*
 COPY workers/cpu workers/cpu
 COPY generators/procedural generators/procedural
 COPY generators/vision generators/vision

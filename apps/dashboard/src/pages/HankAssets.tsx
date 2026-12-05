@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, getToken } from "../api";
 import { uploadInChunks } from "../chunkUpload";
+import { PolygonBudget } from "../components/PolygonBudget";
 import { MachinePicker, machinesLabel, type Machine } from "../components/MachinePicker";
 import { Empty, ErrorNote, Progress } from "../components/ui";
 import { useLocale } from "../i18n";
@@ -22,7 +23,7 @@ interface Item {
   analysis: Analysis | null; error: string | null; job_id: string | null; front_reference: string | null;
 }
 interface Shipment {
-  id: string; name: string; status: string; engine: string; options?: { machines?: Machine[]; vision?: number | null }; error: string | null; created_at: string | null;
+  id: string; name: string; status: string; engine: string; options?: { machines?: Machine[]; vision?: number | null; polygon_budget?: number }; error: string | null; created_at: string | null;
   progress: { phase?: string; assets_done?: number; assets_total?: number; images?: number; ignored?: number; rejected_members?: number; duplicates?: number; analysis?: string; notes?: string[]; archive_deleted?: boolean };
   item_counts: Record<string, number>;
   batch?: { total: number; finished: number; progress: number; counts: Record<string, number> };
@@ -51,6 +52,7 @@ export function HankAssets() {
   const [engine, setEngine] = useState("auto");
   const [vision, setVision] = useState<string>("");
   const [autoEnqueue, setAutoEnqueue] = useState(false);
+  const [budget, setBudget] = useState(10000);
   const [machines, setMachines] = useState<Machine[]>([]);
   const [sending, setSending] = useState<{ label: string; pct: number; rate: number } | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -99,7 +101,7 @@ export function HankAssets() {
         const shipmentName = jobs.length === 1 && name ? name : job.filename.replace(/\.[^.]+$/, "");
         const created = await api<Shipment>("/shipments", {
           method: "POST",
-          json: { name: shipmentName, upload_id: uploadId, engine, analyze: true, auto_enqueue: autoEnqueue, machines, ...(vision !== "" ? { vision: Number(vision) } : {}) },
+          json: { name: shipmentName, upload_id: uploadId, engine, analyze: true, auto_enqueue: autoEnqueue, machines, polygon_budget: budget, ...(vision !== "" ? { vision: Number(vision) } : {}) },
         });
         last = created.id;
       }
@@ -172,6 +174,7 @@ export function HankAssets() {
               </select>
             </label>
           </div>
+          <PolygonBudget value={budget} onChange={setBudget} />
           <MachinePicker value={machines} onChange={setMachines} available={engines.data?.machines} />
           <div className="row wrap" style={{ gap: 14, alignItems: "center" }}>
             <label><input type="checkbox" checked={autoEnqueue} onChange={(e) => setAutoEnqueue(e.target.checked)} /> {t("Enfileirar tudo ao terminar a leitura")}</label>
@@ -233,6 +236,8 @@ export function HankAssets() {
 
           <div className="hank-bulk">
             <MachinePicker value={s.options?.machines ?? []} available={engines.data?.machines} onChange={(next) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { machines: next } })} />
+            <PolygonBudget value={s.options?.polygon_budget ?? 10000} label={t("Polígonos para todos")}
+              onChange={(next) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { polygon_budget: next } })} />
             <label className="field"><span>{t("IA do 3D para todos")}</span>
               <select value={s.engine} aria-label={t("IA do 3D para todos")} onChange={(e) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { engine: e.target.value } })}>
                 {engines.data?.items.map((e) => <option key={e.id} value={e.id}>{e.id === "auto" ? t("Automática") : e.label}</option>)}

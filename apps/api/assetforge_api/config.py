@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     download_token_seconds: int = 600
     cors_origins: str = ""  # comma separated; empty = same-origin only
 
-    max_upload_mb: int = 256
+    max_upload_mb: int = 0  # 0 = no cap on a worker's artifact upload (it is streamed to disk); set a number only to protect a small disk
     max_batch_jobs: int = 1000
     lease_seconds: int = 60
     heartbeat_seconds: int = 10

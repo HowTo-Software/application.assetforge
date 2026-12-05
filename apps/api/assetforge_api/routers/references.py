@@ -90,7 +90,7 @@ async def upload_reference_batch(request: Request, files: list[UploadFile], user
     settings = request.app.state.settings
     if not files or len(files) > settings.max_batch_jobs * 4:
         raise HTTPException(422, "invalid reference batch size")
-    if sum(file.size or 0 for file in files) > settings.max_upload_mb * 1024 * 1024:
+    if sum(file.size or 0 for file in files) > (settings.max_upload_mb or 256) * 1024 * 1024:
         raise HTTPException(413, "reference batch exceeds the upload limit")
     return {"items": await _store(request, files, user)}
 

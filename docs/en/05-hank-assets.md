@@ -25,7 +25,7 @@ drop images and/or archives ──▶ chunked upload ──▶ safe import ─�
 6. **Reading.** The vision service describes each asset: a free **subject** ("dog", "revolver", "motorbike"), a detailed
    **description** (colours, materials, parts) and a coarse tier. You can edit subject and description, or re-run the reading
    (`POST /shipments/{id}/reanalyze`).
-7. **Review and enqueue.** Pick the reconstruction engine and the machine(s) (RTX 4090 and/or DGX Spark; none selected = automatic)
+7. **Review and enqueue.** Pick the polygon budget, the reconstruction engine and the machine(s) (RTX 4090 and/or DGX Spark; none selected = automatic)
    for the whole shipment or per item, then enqueue. Each asset becomes one `experimental.reconstruct` job.
 
 ## No fixed categories
@@ -38,9 +38,9 @@ single-view).
 * The 3D engines take **images only**; they receive no text. The description catalogues the asset and helps you pick an engine,
   but it does not change the geometry. Reading accuracy depends on the vision model (Qwen2.5-VL 7B on GPU measured about 81 % of
   structured fields on buildings).
-* **Large output.** By default (`skip_decimation: true`) the engine output is not decimated: GLBs can have 8 M+ faces (hundreds of MB).
-  Above the upload cap (`ASSETFORGE_MAX_UPLOAD_MB`, default 256) the worker's upload is rejected with HTTP 413 and the job fails.
-  For large subjects either raise the cap or turn decimation on for that asset.
+* **Polygon budget.** Every model is delivered **light**: at most **10,000 triangles** by default (Low poly 3,000 · Mid poly 10,000 ·
+  Detailed 30,000 · or "no reduction"), chosen per shipment in the *Polygons* selector. See [Engines and AI](06-engines-and-ai.md#polygon-budget-the-low-poly-stage).
+  The engine's dense mesh is used only as the source the light model is baked from, and is not stored unless you ask for it.
 * Choosing a machine does not bypass its limits (free RAM/VRAM, temperature).
 
 ## From the command line

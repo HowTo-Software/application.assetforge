@@ -2,6 +2,7 @@ import { useLocale, type Translate } from "../i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronDown, ImagePlus, Images, PenLine, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PolygonBudget } from "../components/PolygonBudget";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote } from "../components/ui";
@@ -33,6 +34,7 @@ interface Recipe {
   three_quarter_angle?: number;
   mesh_scale?: number;
   skip_decimation?: boolean;
+  polygon_budget?: number;
   use_native_threads?: boolean;
   prepared_inputs?: boolean;
   archived_projection?: { camera_angle_x: number; transforms: Record<string, number[][]> };
@@ -133,6 +135,7 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const [tokens, setTokens] = useState(recipe?.max_tokens ?? 49152);
   const [texture, setTexture] = useState(recipe?.texture_size ?? 4096);
   const [seed, setSeed] = useState(recipe?.seed ?? 1);
+  const [budget, setBudget] = useState(recipe?.polygon_budget ?? 10000);
   const [structure, setStructure] = useState(recipe?.structure_guidance === undefined ? 7.5 : recipe.structure_guidance);
   const [shape, setShape] = useState(recipe?.shape_guidance === undefined ? 7.5 : recipe.shape_guidance);
   const [angle, setAngle] = useState(recipe?.three_quarter_angle ?? 45);
@@ -142,7 +145,7 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const [machines, setMachines] = useState<Machine[]>([]);
   const category = categoryOverride || source?.category || "auto"; // "auto": the server recognises it from the description / image
   const textMode = mode === "text";
-  const skipDecimation = recipe?.skip_decimation ?? true;
+  const skipDecimation = recipe?.skip_decimation ?? false;
   const modeEngines = (engines.data?.items ?? []).filter((item) => (item.views.length > 1) === (mode === "multi"));
   const recommendationParams = new URLSearchParams({ mode, category: category === "auto" ? "prop" : category, resolution: String(resolution),
     max_tokens: String(tokens), texture_size: String(texture), skip_decimation: String(skipDecimation) });
@@ -177,7 +180,7 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const hasImages = batchMode ? batchFiles.length > 0 : !!generatedSource || !!engine?.views.every((view) => files[view] || existing?.[view]);
   const options = { engine: engineId, category, resolution, max_tokens: tokens, seed, texture_size: texture,
     structure_guidance: structure, shape_guidance: shape, mesh_scale: scale, three_quarter_angle: angle,
-    skip_decimation: skipDecimation };
+    skip_decimation: skipDecimation, polygon_budget: budget };
   const create = useMutation({
     mutationFn: async () => {
       if (!engine || unavailable) throw new Error(t("Selecione um motor e um worker disponível."));
@@ -340,6 +343,7 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
             {[...new Set([resolution, ...modeEngines.flatMap((item) => item.resolutions)])].sort((a, b) => a - b)
               .map((value) => <option key={value} value={value}>{value}</option>)}
           </select></label>
+          <PolygonBudget value={budget} onChange={setBudget} />
           <label>{t("Textura (px)")}<select value={texture} onChange={(event) => setTexture(Number(event.target.value))}>
             {[512, 1024, 2048, 4096, 8192, 16384].map((value) => <option key={value} value={value}>{value}</option>)}
           </select></label>

@@ -25,7 +25,7 @@ soltar imagens e/ou arquivos ──▶ envio em partes ──▶ importação se
 6. **Leitura.** O serviço de visão descreve cada asset: um **assunto** livre ("cachorro", "revólver", "moto"), uma **descrição**
    detalhada (cores, materiais, partes) e uma faixa grosseira. Você pode editar assunto e descrição ou refazer a leitura
    (`POST /shipments/{id}/reanalyze`).
-7. **Revisão e fila.** Escolha o motor de reconstrução e a(s) máquina(s) (RTX 4090 e/ou DGX Spark; nenhuma marcada = automático) para
+7. **Revisão e fila.** Escolha o orçamento de polígonos, o motor de reconstrução e a(s) máquina(s) (RTX 4090 e/ou DGX Spark; nenhuma marcada = automático) para
    a remessa inteira ou por item, e envie para a fila. Cada asset vira um job `experimental.reconstruct`.
 
 ## Sem categorias fixas
@@ -36,9 +36,9 @@ e memória e a sugestão provisória do modo *auto* (prédios e objetos → TREL
 ## Limites honestos
 * Os motores 3D recebem **só imagens**; não recebem texto. A descrição cataloga o asset e ajuda a escolher o motor, mas não muda a
   geometria. A precisão da leitura depende do modelo de visão (o Qwen2.5-VL 7B na GPU mediu cerca de 81 % dos campos estruturados em prédios).
-* **Saída grande.** Por padrão (`skip_decimation: true`) a saída do motor não é decimada: os GLBs podem ter 8 M+ de faces (centenas de MB).
-  Acima do limite de upload (`ASSETFORGE_MAX_UPLOAD_MB`, padrão 256) o envio do worker é recusado com HTTP 413 e o job falha.
-  Para assuntos grandes, aumente o limite ou ligue a decimação naquele asset.
+* **Orçamento de polígonos.** Todo modelo é entregue **leve**: no máximo **10.000 triângulos** por padrão (Low poly 3.000 · Mid poly 10.000 ·
+  Detalhado 30.000 · ou "sem redução"), escolhido por remessa no seletor *Polígonos*. Veja [Motores e IA](06-motores-e-ia.md#orçamento-de-polígonos-o-estágio-low-poly).
+  A malha densa do motor serve apenas de fonte para assar o modelo leve e não é guardada, a menos que você peça.
 * Escolher uma máquina não contorna os limites dela (RAM/VRAM livres, temperatura).
 
 ## Pela linha de comando

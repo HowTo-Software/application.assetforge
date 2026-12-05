@@ -205,7 +205,7 @@ test("an archived recipe can change only the seed and use the original studio", 
   const body = (await request).postDataJSON();
   const { archive: _archive, ...generation } = recipe;
   expect(body).toEqual({ name: "Torre", asset_id: "ast_replay", worker_id: "wrk_spark", machines: [],
-    job_type: "experimental.reconstruct", params: { ...generation, seed: 23, mesh_scale: 1, three_quarter_angle: 45 } });
+    job_type: "experimental.reconstruct", params: { ...generation, polygon_budget: 10000, seed: 23, mesh_scale: 1, three_quarter_angle: 45 } });
   await expect(page.getByRole("link", { name: "Acompanhar Torre" })).toBeVisible();
   await expect(page).toHaveURL(/job=job_replay/);
   await expect(page.locator(".st-gen .gen-anim canvas")).toBeVisible();
@@ -242,7 +242,7 @@ test("the studio shows the reference job and reconstruction on the same stage", 
   await page.getByLabel("Descreva o que quer criar").fill("Máquina retrô azul com botões laranja");
   const request = page.waitForRequest((candidate) => new URL(candidate.url()).pathname === "/api/v1/studio/text" && candidate.method() === "POST");
   await page.getByRole("button", { name: "Gerar modelo" }).click();
-  expect((await request).postDataJSON().params).toMatchObject({ prompt: "Máquina retrô azul com botões laranja", references: {}, skip_decimation: true });
+  expect((await request).postDataJSON().params).toMatchObject({ prompt: "Máquina retrô azul com botões laranja", references: {}, skip_decimation: false, polygon_budget: 10000 });
   await expect(page).toHaveURL(/job=job_text$/);
   await expect(page.getByText("Criando a imagem de referência")).toBeVisible();
   await expect(page.locator(".st-gen canvas")).toBeVisible();
@@ -268,7 +268,7 @@ test("regeneration uses the saved reference job ID without uploading again", asy
   const request = page.waitForRequest((candidate) => candidate.url().endsWith("/api/v1/jobs") && candidate.method() === "POST");
   await page.getByRole("button", { name: "Gerar modelo", exact: true }).click();
   expect((await request).postDataJSON().params).toMatchObject({
-    reference_job_id: referenceJobId, references: {}, resolution: 512, seed: 7, skip_decimation: true,
+    reference_job_id: referenceJobId, references: {}, resolution: 512, seed: 7, skip_decimation: false, polygon_budget: 10000,
   });
 });
 
@@ -326,7 +326,7 @@ test("multi-view submission keeps the selected resolution and every view", async
   const request = page.waitForRequest((candidate) => candidate.url().endsWith("/api/v1/jobs") && candidate.method() === "POST");
   await submit.click();
   expect((await request).postDataJSON().params).toMatchObject({
-    engine: "pixal3d-mv", resolution: 1536, skip_decimation: true,
+    engine: "pixal3d-mv", resolution: 1536, skip_decimation: false, polygon_budget: 10000,
     references: { front: "ref_000000000001", right: "ref_000000000002", back: "ref_000000000003", three_quarter: "ref_000000000004" },
   });
 });

@@ -155,6 +155,7 @@ export function stageLabel(stage: string | null, t: Translate = portuguese): str
     conditioning: "Condicionar pelas imagens",
     inference: "Reconstruir geometria",
     surface: "Malha e texturas",
+    lowpoly: "Modelo leve (low-poly)",
     generate_geometry: "Geometria",
     optimize: "Otimização",
     validate_geometry: "Validação de malha",

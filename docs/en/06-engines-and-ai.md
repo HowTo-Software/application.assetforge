@@ -14,9 +14,39 @@ All engines need an NVIDIA GPU. Measurements (time, memory, quality) from the ex
 reviews of sample results — it is advice, not a measured ranking.
 
 ### Output
-A job produces `model.glb`, `thumbnail.png`, `manifest.json` and `validation.json`, plus optional LODs and BLEND/FBX when Blender
-is present. Options include resolution, seed, texture size and `skip_decimation` (default `true`: keep the raw mesh, which can have
-8 M+ faces; turn it off to reduce to a game-ready count). The manifest records engine, weights version, parameters and licence.
+A job produces `model.glb`, `thumbnail.png`, `manifest.json` and `validation.json`, plus (optionally) `master.glb`. `model.glb` is the
+**light, game-ready model** described below; its triangle count, deviation from the master and timings are recorded in
+`manifest.json` → `generation_params.low_poly`. Other options: resolution, seed, texture size of the engine atlas and `skip_decimation`
+(debug only: keeps the engine's full-resolution mesh, which can have 8 M+ faces).
+
+### Polygon budget: the low-poly stage
+The engines produce very dense meshes (hundreds of thousands to millions of triangles). A game needs roughly a hundred times less
+and it still has to be recognisable, so after the engine finishes the worker runs a **low-poly stage** (`pipeline/optimization/assetforge_optimization/lowpoly.py`; no Blender, no GPU):
+
+1. **Sample the master surface** (millions of points with position, smooth normal and colour read from the master texture).
+2. **Quadric edge-collapse simplification** down to the budget. Silhouette and large volumes survive; small detail is dropped.
+3. **New UV atlas** (xatlas) for the light mesh, so the master's UVs need not survive the simplification.
+4. **Bake**: each texel of the new atlas takes the colour and the normal of the nearest master surface (facing the same way, so
+   thin walls do not leak). Output: a base-colour texture and a tangent-space (OpenGL, green up) normal map that re-creates the small detail.
+5. **Check**: the triangle count must not exceed the budget (otherwise the job fails) and the surface deviation (mean / 95th percentile / max,
+   as a percentage of the bounding-box diagonal) is recorded.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `polygon_budget` | `10000` | Triangles of `model.glb`. `0` = skip the stage and deliver the engine mesh. Minimum otherwise: 200. |
+| `lowpoly_texture_size` | `2048` | Base-colour and normal texture of the light model (512–4096). |
+| `bake_normals` | `true` | Bake the master's detail into a normal map. |
+| `keep_master` | `false` | Also store the dense mesh as `master.glb` (large). |
+
+Presets in the dashboard: **Low poly** 3,000 · **Mid poly** 10,000 (default) · **Detailed** 30,000 · **No reduction**.
+Measured on a synthetic 287 k-triangle textured model: 10,000 triangles, 1 MB GLB, mean deviation 0.04 % of the diagonal, 10 s on a laptop CPU.
+The stage needs `fast-simplification`, `xatlas` and `scipy` (`requirements-lowpoly.txt`, installed in the engine worker image). A worker advertises
+the feature `engine.polygon-budget` only when they are importable, and the scheduler only gives it jobs from this version on — so an
+older worker never receives a job it cannot understand (it simply stays idle until it is updated).
+
+**Limits (honest):** quadric simplification does not understand semantics — very thin parts (antennas, wires, cloth edges) can thin out or
+vanish at small budgets, and the budget is a ceiling, not a target: the model keeps as many triangles as it needs up to it. If a subject is
+unrecognisable at 3,000 triangles, use 10,000 or more.
 
 ### Known behaviour
 * trellis-cli crashes with a segmentation fault on very large meshes when the process has the default 8 MB stack; the worker

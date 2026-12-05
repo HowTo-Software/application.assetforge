@@ -3,7 +3,8 @@
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | Worker shows **offline** / "Maintenance" | The container is stopped or the machine was reinstalled; token or API URL wrong | Check `docker ps` on the worker machine and `docker logs`; redeploy the worker; re-register and update its env file ([Machines](07-machines-and-deployment.md)). |
-| Job **failed** with HTTP **413** at upload | Output GLB larger than `ASSETFORGE_MAX_UPLOAD_MB` (default 256); typical with `skip_decimation: true` (8 M+ faces) | Raise the cap, or re-run that asset with decimation on. |
+| Job **failed** with HTTP **413** at upload | Only when an operator set `ASSETFORGE_MAX_UPLOAD_MB` to a number (the default `0` = no cap) and the GLB is larger | Raise or unset the cap. Models are light by default now (10,000 triangles), so this should not happen. |
+| Job stays queued and only an **older worker** is online | Jobs now require the `engine.polygon-budget` capability | Update the worker image (it must contain `fast-simplification`, `xatlas`, `scipy`) — see [Machines](07-machines-and-deployment.md). |
 | Engine crashes with **exit -11** (segfault) in the UV step | Default 8 MB stack on a huge mesh | Run the worker with `--ulimit stack=-1` (already in `docker-compose.engines.yml`). |
 | Engine aborts at resolution 1536 | Not enough GPU memory | Use 1024, free VRAM (stop other GPU services), or another machine. |
 | Job stays **queued** | No worker with that engine on the chosen machine, or the worker is paused/out of its time window/over its CPU limit | Look at Infrastructure → Workers; clear the machine restriction; check reservations. |

@@ -13,7 +13,7 @@ Every setting is an environment variable with the prefix `ASSETFORGE_` (or a lin
 | `ASSETFORGE_ACCESS_TOKEN_MINUTES` | `int` | `12 * 60` | Lifetime of a login token, in minutes. |
 | `ASSETFORGE_DOWNLOAD_TOKEN_SECONDS` | `int` | `600` | Lifetime of the short-lived token used by `<img>`, downloads and the 3D viewer. |
 | `ASSETFORGE_CORS_ORIGINS` | `str` | (empty) | Comma-separated origins allowed to call the API from another site. Empty = same origin only. |
-| `ASSETFORGE_MAX_UPLOAD_MB` | `int` | `256` | Largest single file a worker may upload (for example `model.glb`). Larger files are refused with HTTP 413. |
+| `ASSETFORGE_MAX_UPLOAD_MB` | `int` | `0` | Largest single file a worker may upload (for example `model.glb`). `0` (default) = no cap: the file is streamed to disk. Set a number only to protect a small disk; larger files are then refused with HTTP 413. Also bounds the total of one reference-image batch (256 MB when 0). |
 | `ASSETFORGE_MAX_BATCH_JOBS` | `int` | `1000` | Largest number of jobs in one batch. |
 | `ASSETFORGE_LEASE_SECONDS` | `int` | `60` | How long a worker owns a job without renewing it. |
 | `ASSETFORGE_HEARTBEAT_SECONDS` | `int` | `10` | How often workers report in. |

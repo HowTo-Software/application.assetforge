@@ -67,7 +67,11 @@ class ReconstructionParams(BaseModel):
     shape_guidance: float | None = Field(default=7.5, ge=0, le=32)
     mesh_scale: float = Field(default=1.0, gt=0, le=10)
     three_quarter_angle: float = Field(default=45, gt=0, lt=360)
-    skip_decimation: bool = True
+    skip_decimation: bool = False  # True keeps the engine's own full-resolution mesh (8M+ faces): only for debugging, never for a game asset
+    polygon_budget: int = Field(default=10_000, ge=0, le=500_000)  # triangles of the delivered model.glb; 0 = deliver the engine mesh as it is
+    keep_master: bool = False  # also keep the dense engine mesh as master.glb (large; off by default)
+    lowpoly_texture_size: Literal[512, 1024, 2048, 4096] = 2048  # base-colour (and normal) texture of the light model
+    bake_normals: bool = True  # bake the master's surface detail into a tangent-space normal map
     prepared_inputs: bool = False
     archived_projection: ArchivedProjection | None = None
     archive_azimuth_override: float | None = Field(default=None, gt=0, lt=360)
@@ -99,6 +103,8 @@ class ReconstructionParams(BaseModel):
             raise ValueError("invalid reference id")
         if len(set(self.references.values())) != len(self.references):
             raise ValueError("use a distinct reference for each view")
+        if 0 < self.polygon_budget < 200:
+            raise ValueError("polygon_budget must be 0 (off) or at least 200 triangles")
         if self.texture_size & (self.texture_size - 1):
             raise ValueError("texture_size must be a power of two")
         if self.prepared_inputs and self.engine == "trellis2-gguf":

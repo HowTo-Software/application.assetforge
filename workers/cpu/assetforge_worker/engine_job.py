@@ -391,10 +391,31 @@ def run_reconstruction(job: dict, work: Path, emit, threads: int) -> dict:
     runtime = execute(work, params, views, model, threads, emit)
     for finished in ("conditioning", "inference", "surface"):
         stage(finished, "done")
+    low_poly = None
+    stage("lowpoly", "start")
+    if params.polygon_budget:
+        from assetforge_optimization.lowpoly import build_low_poly
+
+        dense = work / "master.glb"
+        model.replace(dense)
+        master = trimesh.load_scene(dense, process=False).to_geometry()
+        emit({"type": "log", "message": f"Master do motor: {len(master.faces)} triângulos. Reduzindo para no máximo {params.polygon_budget}."})
+        built = build_low_poly(master, params.polygon_budget, params.lowpoly_texture_size, params.bake_normals,
+                               log=lambda message: emit({"type": "log", "message": message}))
+        low_poly = built.report
+        trimesh.Scene(built.mesh).export(model, file_type="glb")
+        if params.keep_master:
+            shutil.move(dense, out / "master.glb")
+        else:
+            dense.unlink()
+        del master, built
+    stage("lowpoly", "done")
     stage("validate_outputs", "start")
     validation = validate_glb(model, require_bottom_center=False)
     if not validation.passed:
         raise PipelineError("GLB do motor não passou pela validação estrutural")
+    if low_poly and validation.metrics["glb_triangles"] > params.polygon_budget:
+        raise PipelineError(f"O modelo leve tem {validation.metrics['glb_triangles']} triângulos, acima do orçamento {params.polygon_budget}")
     scene = trimesh.load_scene(model, process=False)
     lo, hi = scene.bounds
     dims = tuple(float(x) for x in hi - lo)
@@ -405,6 +426,8 @@ def run_reconstruction(job: dict, work: Path, emit, threads: int) -> dict:
     stage("package", "start")
     files = [_file_entry(out / filename, out, role, fmt) for filename, role, fmt in (
         ("model.glb", "model", "glb"), ("thumbnail.png", "preview", "png"), ("validation.json", "report", "json"))]
+    if (out / "master.glb").is_file():
+        files.append(_file_entry(out / "master.glb", out, "model", "glb"))
     source_info = {}
     if params.prompt or params.reference_job_id:
         shutil.copyfile(work / "front.png", out / "reference.png")
@@ -414,10 +437,10 @@ def run_reconstruction(job: dict, work: Path, emit, threads: int) -> dict:
                              art_profile="experimental", seed=params.seed, generator_id=RECONSTRUCT, generator_version="0.1.0",
                              ai_model=params.engine, quality_profile="experimental", dimensions_m=dims, footprint_m=(dims[0], dims[2]),
                              bounding_box=(tuple(lo.tolist()), tuple(hi.tolist())), pivot="engine_original", triangle_count=triangles,
-                             triangle_budget=None, lods=[LodInfo(level=0, triangles=triangles, file="model.glb")],
+                             triangle_budget=(max(1, params.polygon_budget // 20), params.polygon_budget) if params.polygon_budget else None, lods=[LodInfo(level=0, triangles=triangles, file="model.glb")],
                              license="Experimental. Revisão de licenças para uso comercial pendente.",
                              engine=params.engine, generation_params={**params.model_dump(), **source_info, "runtime": runtime,
-                                                                      "reference_preparation": preparation},
+                                                                      "reference_preparation": preparation, "low_poly": low_poly},
                              files=files, created_at=datetime.now(UTC))
     manifest_path = out / "manifest.json"
     manifest_path.write_text(manifest.model_dump_json(), encoding="utf-8")

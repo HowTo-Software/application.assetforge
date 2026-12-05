@@ -107,6 +107,8 @@ class FakeWorker:
 def make_worker(client, admin):
     def factory(name=None, kind="cpu", features=("procedural.building", "trimesh"), limits=None) -> FakeWorker:
         name = name or f"w-{uuid.uuid4().hex[:6]}"
+        if kind == "nvidia" and any(f.startswith("engine.") for f in features):
+            features = (*features, "engine.polygon-budget")  # current engine workers understand the polygon budget; legacy ones are tested explicitly
         enr = client.post("/api/v1/workers/enrollment-tokens", headers=admin, json={"label": name}).json()["token"]
         r = client.post("/api/v1/worker/register", json={
             "enrollment_token": enr, "name": name, "kind": kind, "capabilities": {"features": list(features)},

@@ -44,7 +44,7 @@ def plan_for(job_type: str) -> list[tuple[str, float]]:
         return [("text_to_image", 1)]
     if job_type == "experimental.reconstruct":
         return [("prepare", 1), ("conditioning", 2), ("inference", 8), ("surface", 4),
-                ("validate_outputs", 1), ("package", 1)]
+                ("lowpoly", 2), ("validate_outputs", 1), ("package", 1)]
     if job_type == "agent.building":
         from .agent_pipeline import AGENT_PLAN
 

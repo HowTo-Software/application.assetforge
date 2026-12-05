@@ -176,7 +176,7 @@ def recommend_engine(request: Request, mode: Literal["image", "multi", "text"] =
                      category: Literal["building", "vehicle", "npc", "prop"] = "building",
                      resolution: int = 1024, max_tokens: int = Query(49152, gt=0, le=2**31 - 1),
                      texture_size: int = Query(4096, ge=128, le=16384), engine: str | None = None,
-                     skip_decimation: bool = True, machines: str | None = Query(None, description="comma separated: 4090,spark"),
+                     skip_decimation: bool = False, machines: str | None = Query(None, description="comma separated: 4090,spark"),
                      db: Session = Depends(get_db)) -> dict:
     settings, now = request.app.state.settings, utcnow()
     wanted = sorted({m.strip() for m in (machines or "").split(",") if m.strip()})

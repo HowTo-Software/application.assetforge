@@ -22,6 +22,7 @@ export const STAGE_LABEL: Record<string, string> = {
   conditioning: "Processando as imagens",
   inference: "Reconstruindo o modelo",
   surface: "Gerando a superfície e as texturas",
+  lowpoly: "Reduzindo para low-poly e assando as texturas",
   image_to_3d: "Gerando a malha 3D a partir da imagem",
   postprocess: "Otimizando: reduzindo polígonos e gerando LODs",
   validate_outputs: "Validando o resultado",

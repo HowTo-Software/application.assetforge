@@ -18,13 +18,13 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from assetforge_contract import JobCreate
 from assetforge_contract.engines import CATEGORIES, ENGINES, RECONSTRUCT
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -74,7 +74,8 @@ def job_spec_for(shipment: Shipment, item: ShipmentItem, priority: int) -> dict[
     return {"name": item.name, "job_type": RECONSTRUCT, "formats": ["glb"], "priority": priority, "tags": ["remessa", shipment.id, *([str(item.analysis["subject"])[:40]] if (item.analysis or {}).get("subject") else [])], "machines": machines,
             "idempotency_key": f"shipment-item:{item.id}",
             "params": {"engine": engine, "category": category, "resolution": resolution,
-                       "references": {v: item.views[v] for v in entry["views"]}}}
+                       "references": {v: item.views[v] for v in entry["views"]},
+                       "polygon_budget": int(shipment.options.get("polygon_budget", 10_000))}}
 
 
 def enqueue_items(app, db: Session, shipment: Shipment, user_name: str, priority: int) -> dict[str, Any]:
@@ -396,6 +397,15 @@ def _analyze(app, db: Session, shipment: Shipment) -> None:
 
 
 # ----------------------------------------------------------------------------- API
+def _check_budget(value: int) -> int:
+    if value and value < 200:
+        raise ValueError("polygon_budget must be 0 (keep the engine mesh) or at least 200 triangles")
+    return value
+
+
+PolygonBudget = Annotated[int, Field(ge=0, le=500_000), AfterValidator(_check_budget)]
+
+
 class ShipmentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     upload_id: str = Field(pattern=r"^upl_[0-9a-f]{12}$")
@@ -407,10 +417,12 @@ class ShipmentCreate(BaseModel):
     machines: Machines = Field(default_factory=list, max_length=2)
     keep_archive: bool = False  # by default the uploaded archive is deleted once every image has been imported (saves up to 5 GB per shipment)
     resolution: Literal[512, 1024, 1536] = 1024
+    polygon_budget: PolygonBudget = 10_000  # triangles of each delivered model; 0 = keep the engine's dense mesh
     priority: int = Field(default=0, ge=-100, le=100)
 
 
 class ShipmentPatch(BaseModel):
+    polygon_budget: PolygonBudget | None = None
     machines: Machines | None = Field(default=None, max_length=2)
     engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] | None = None
     default_category: Literal["building", "vehicle", "npc", "prop"] | None = None
@@ -512,6 +524,7 @@ def create_shipment(body: ShipmentCreate, request: Request, user: User = Depends
     s = Shipment(id=new_id("shp_"), name=body.name, upload_id=upload.id, engine=body.engine, default_category=body.default_category or "", created_by=user.username,
                  options={"analyze": body.analyze, "auto_enqueue": body.auto_enqueue, "keep_archive": body.keep_archive,
                           "machines": sorted(set(body.machines)), "resolution": body.resolution, "priority": body.priority,
+                          "polygon_budget": body.polygon_budget,
                           "vision": body.vision},
                  progress={"phase": "queued"})
     db.add(s)
@@ -548,6 +561,8 @@ def patch_shipment(shipment_id: str, body: ShipmentPatch, user: User = Depends(r
         s.default_category = body.default_category
     if body.machines is not None:
         s.options = {**s.options, "machines": sorted(set(body.machines))}
+    if body.polygon_budget is not None:
+        s.options = {**s.options, "polygon_budget": body.polygon_budget}
     audit(db, user.username, "shipment.update", "shipment", s.id, engine=s.engine, default_category=s.default_category)
     db.commit()
     return shipment_out(db, s)

@@ -274,8 +274,8 @@ async def upload_artifact(job_id: str, path: str, request: Request, worker: Work
     except UnsafePath as exc:
         raise HTTPException(400, str(exc)) from exc
     declared = request.headers.get("content-length")
-    limit = s.max_upload_mb * 1024 * 1024
-    if declared and int(declared) > limit:
+    limit = s.max_upload_mb * 1024 * 1024 if s.max_upload_mb > 0 else None
+    if limit and declared and int(declared) > limit:
         raise HTTPException(413, f"file larger than {s.max_upload_mb} MB")
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
@@ -283,7 +283,7 @@ async def upload_artifact(job_id: str, path: str, request: Request, worker: Work
     with part.open("wb") as fh:
         async for chunk in request.stream():
             size += len(chunk)
-            if size > limit:
+            if limit and size > limit:
                 fh.close()
                 part.unlink(missing_ok=True)
                 raise HTTPException(413, f"file larger than {s.max_upload_mb} MB")

@@ -52,6 +52,14 @@ def features(work_dir: Path) -> list[str]:
     features = [f"engine.{name}" for name in names]
     if names:
         features.append("engine.archive-inputs")
+        try:
+            import fast_simplification  # noqa: F401
+            import scipy.spatial  # noqa: F401
+            import xatlas  # noqa: F401
+
+            features.append("engine.polygon-budget")
+        except ImportError:  # the image predates the light-model stage: jobs that need it go to another worker
+            pass
     try:
         if time.time() - (work_dir / ".zimage-heartbeat").stat().st_mtime < 20:
             features.extend(("engine.text-reference", "engine.split-reference"))

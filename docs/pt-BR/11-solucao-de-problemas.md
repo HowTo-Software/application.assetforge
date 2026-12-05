@@ -3,7 +3,8 @@
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
 | Worker **offline** / "Manutenção" | O contêiner parou ou a máquina foi reinstalada; token ou URL da API errados | Veja `docker ps` e `docker logs` na máquina do worker; reimplante o worker; cadastre de novo e atualize o arquivo de ambiente ([Máquinas](07-maquinas-e-implantacao.md)). |
-| Job **falhou** com HTTP **413** no envio | GLB de saída maior que `ASSETFORGE_MAX_UPLOAD_MB` (padrão 256); comum com `skip_decimation: true` (8 M+ de faces) | Aumente o limite ou refaça aquele asset com a decimação ligada. |
+| Job **falhou** com HTTP **413** no envio | Só quando um operador definiu `ASSETFORGE_MAX_UPLOAD_MB` com um número (o padrão `0` = sem limite) e o GLB é maior | Aumente ou remova o limite. Os modelos agora são leves por padrão (10.000 triângulos), então isso não deve acontecer. |
+| Job fica na fila e só há um **worker antigo** online | Os jobs agora exigem a capacidade `engine.polygon-budget` | Atualize a imagem do worker (precisa conter `fast-simplification`, `xatlas`, `scipy`) — veja [Máquinas](07-maquinas-e-implantacao.md). |
 | Motor cai com **saída -11** (segfault) na etapa de UV | Pilha padrão de 8 MB em uma malha enorme | Rode o worker com `--ulimit stack=-1` (já está no `docker-compose.engines.yml`). |
 | Motor aborta na resolução 1536 | Falta de memória da GPU | Use 1024, libere VRAM (pare outros serviços de GPU) ou use outra máquina. |
 | Job fica em **fila** | Não há worker com o motor na máquina escolhida, ou o worker está pausado/fora da janela/acima do limite de CPU | Veja Infraestrutura → Workers; retire a restrição de máquina; confira as reservas. |

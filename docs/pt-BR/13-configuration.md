@@ -13,7 +13,7 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | `ASSETFORGE_ACCESS_TOKEN_MINUTES` | `int` | `12 * 60` | Validade do token de login, em minutos. |
 | `ASSETFORGE_DOWNLOAD_TOKEN_SECONDS` | `int` | `600` | Validade do token de vida curta usado por `<img>`, downloads e visualizador 3D. |
 | `ASSETFORGE_CORS_ORIGINS` | `str` | (vazio) | Origens (separadas por vírgula) autorizadas a chamar a API de outro site. Vazio = só a mesma origem. |
-| `ASSETFORGE_MAX_UPLOAD_MB` | `int` | `256` | Maior arquivo que um worker pode enviar (por exemplo `model.glb`). Arquivos maiores são recusados com HTTP 413. |
+| `ASSETFORGE_MAX_UPLOAD_MB` | `int` | `0` | Maior arquivo que um worker pode enviar (por exemplo `model.glb`). `0` (padrão) = sem limite: o arquivo é gravado em fluxo no disco. Defina um número só para proteger um disco pequeno; arquivos maiores são então recusados com HTTP 413. Também limita o total de um lote de imagens de referência (256 MB quando 0). |
 | `ASSETFORGE_MAX_BATCH_JOBS` | `int` | `1000` | Maior número de jobs em um lote. |
 | `ASSETFORGE_LEASE_SECONDS` | `int` | `60` | Por quanto tempo um worker é dono de um job sem renová-lo. |
 | `ASSETFORGE_HEARTBEAT_SECONDS` | `int` | `10` | De quanto em quanto tempo os workers dão sinal de vida. |
