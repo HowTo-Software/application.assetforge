@@ -71,3 +71,12 @@ def test_normal_map_uses_the_opengl_tangent_convention():
         pixels = np.asarray(normal_image)[8:56, 8:56].reshape(-1, 3).mean(axis=0)
         assert pixels[channel] > 128 + 40, pixels  # red grows with +u, green with +v
         assert abs(pixels[1 - channel] - 128) < 12 and pixels[2] > 200
+
+
+def test_uv_seams_do_not_stop_the_simplifier():
+    """Engines duplicate vertices along UV seams. As a triangle soup (every corner its own vertex) the budget must still be reached."""
+    sphere = trimesh.creation.icosphere(subdivisions=5)
+    soup_vertices = sphere.vertices[sphere.faces].reshape(-1, 3)
+    soup_faces = np.arange(len(soup_vertices)).reshape(-1, 3)
+    vertices, faces = lowpoly.simplify(soup_vertices, soup_faces, 1500)
+    assert 200 < len(faces) <= 1500

@@ -114,9 +114,22 @@ def sample_master(mesh: trimesh.Trimesh, count: int, seed: int = 1) -> tuple[np.
     return points, normals, np.asarray(colors, dtype=np.float32)
 
 
+def weld(vertices: np.ndarray, faces: np.ndarray, tolerance: float = 1e-6) -> tuple[np.ndarray, np.ndarray]:
+    """Merge vertices that sit at the same position. The engines duplicate vertices along every UV seam; the simplifier then sees each seam
+    as an open border it must keep, and stalls far above the budget (measured: a 1 M triangle master stopped at 41 k). Welded, it reaches it."""
+    scale = float(np.ptp(vertices, axis=0).max()) or 1.0
+    key = np.round(vertices / (scale * tolerance)).astype(np.int64)
+    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    out = inverse[faces]
+    keep = (out[:, 0] != out[:, 1]) & (out[:, 1] != out[:, 2]) & (out[:, 0] != out[:, 2])
+    return vertices[first], out[keep]
+
+
 def simplify(vertices: np.ndarray, faces: np.ndarray, budget: int) -> tuple[np.ndarray, np.ndarray]:
     """Quadric edge collapse to at most ``budget`` triangles (a couple of retries when the collapse stops a little above it)."""
     fast_simplification = _libraries()[0]
+    vertices, faces = weld(np.asarray(vertices, dtype=np.float64), np.asarray(faces, dtype=np.int64))
     points = np.ascontiguousarray(vertices, dtype=np.float32)
     tris = np.ascontiguousarray(faces, dtype=np.int32)
     target = budget

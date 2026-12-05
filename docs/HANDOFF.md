@@ -901,3 +901,10 @@ Pedido do dono: enviar arquivos compactados de até 5 GB com imagens (assets do 
 * Leitura aberta testada no Qwen real da 4090: "brown pit bull dog / cão pit bull marrom", confiança 0,95, 3,7 s.
 * Não refeito: `triposr-gpu` (:8082) e o Z-Image (referência por texto continua só na Spark).
 * Aberto: `skip_decimation` é `true` por padrão no contrato, então toda reconstrução sai com milhões de faces (modelo de 235 MB); decidir um padrão com decimação/LODs.
+
+## Modelo final leve (low-poly) e fim do limite de 256 MB (2026-12-05)
+* Causa do HTTP 413: `ASSETFORGE_MAX_UPLOAD_MB` tinha padrão 256 nos composes e a saída do motor com `skip_decimation` tinha 245 MB+. Agora o padrão é `0` (sem limite, o arquivo é gravado em fluxo) nos composes, no `.env.example` e na 206 (`~/assetforge-phase3/lowpoly.override.yml`).
+* Novo estágio `lowpoly` no job de reconstrução (`pipeline/optimization/assetforge_optimization/lowpoly.py`): amostra o master, simplifica por quádricas (`fast-simplification`), gera UV novo (`xatlas`) e assa cor + normal por vizinho mais próximo (`scipy`). Padrão **10.000 triângulos** (`polygon_budget`), `skip_decimation` agora `false`. Documentado em `docs/pt-BR/06-motores-e-ia.md`.
+* Capacidade `engine.polygon-budget`: só workers com as três bibliotecas a anunciam e todo job de reconstrução a exige. **O worker da Spark ainda é antigo e não recebe jobs** até ser atualizado (precisa de autorização do dono). Imagem do worker: `deployment/Dockerfile.engine-worker` + `requirements-lowpoly.txt` (compila o xatlas: precisa de build-essential/cmake no build).
+* 206: API em `assetforge-central:lowpoly-fbd05e3` (camada fina em `~/assetforge-phase3/overlay-lp`); rollback = recompor sem `lowpoly.override.yml`. Backup: `backups/pre-lowpoly-202612052240.sql.gz`.
+* 203: imagem `assetforge-engine-worker:lowpoly` (a anterior segue como `:local` para rollback).
