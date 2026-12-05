@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # Caixa só-GPU (a 203, RTX 4090) + nó principal (a 206)
 
 **Regra do usuário (atualizada em 2026-12-04):** a 203 é uma máquina **dedicada à produção** e pode ser usada em 100% para o que o AssetForge precisar (inferência na GPU e também estágios de CPU/RAM, como bake de textura, Blender e LODs). A única restrição é **não sobrecarregá-la**: a admissão por telemetria (RAM, VRAM, temperatura) deve preservar folga. A regra anterior ("só GPU, poucos núcleos e pouca RAM") foi revogada. Os 128 GB de RAM estão funcionando.

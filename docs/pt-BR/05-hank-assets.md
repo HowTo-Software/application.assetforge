@@ -1,0 +1,48 @@
+# 5. Hank Assets
+
+**Hank Assets** (`/hank`, antes "Remessas"; `/shipments` redireciona) é o caminho em massa das imagens de referência até os modelos 3D.
+Detalhes técnicos e limites do código de envio/importação também estão no `docs/SHIPMENTS.md` histórico.
+
+## Fluxo
+
+```
+soltar imagens e/ou arquivos ──▶ envio em partes ──▶ importação segura ──▶ agrupamento em assets ──▶ IA de visão lê cada asset
+        ──▶ revisão (assunto, descrição, motor, máquina) ──▶ fila ──▶ um job de reconstrução por asset ──▶ Biblioteca
+```
+
+1. **Solte os arquivos.** Imagens soltas são empacotadas no navegador em um zip sem compressão; arquivos compactados vão como estão.
+   Aceitos pelo conteúdo, não pela extensão: `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`. `.7z` e `.rar` são recusados com mensagem clara.
+2. **Escolha a IA de visão** que lê as imagens (lista de `GET /shipments/vision`: serviço na GPU primeiro, na CPU como reserva).
+3. **Envio.** O arquivo é fatiado em partes de 8 MiB, quatro em paralelo, cada uma com SHA-256; um envio interrompido continua de
+   onde parou. Limite: 5 GB por arquivo (`ASSETFORGE_MAX_ARCHIVE_GB`), sem limite de quantidade de arquivos.
+4. **Importação.** Nada é extraído para o disco. Cada imagem é lida em memória e validada (PNG/JPEG/WEBP, 64–4096 px, até 10 MB) e
+   reencodada como PNG sem metadados. Defesas: path traversal, caminhos absolutos, links simbólicos, membros criptografados, zip
+   bombs (limites de itens e de bytes descompactados), cabeçalhos mentirosos, arquivos de lixo (`__MACOSX`, `.DS_Store`, `Thumbs.db`).
+5. **Agrupamento.** Um nome terminando em vista (`van__front.jpg`, `front.png` dentro de `van/`) vira um asset multivista. Uma pasta sem
+   nomes de vista gera um asset por imagem. Frontais idênticas viram duplicadas e são ignoradas. Vistas: `front`, `right`, `back`,
+   `three_quarter` (com apelidos em inglês e português). Um `manifest.csv` opcional (`asset,category,engine,name`) define nome e motor
+   por asset.
+6. **Leitura.** O serviço de visão descreve cada asset: um **assunto** livre ("cachorro", "revólver", "moto"), uma **descrição**
+   detalhada (cores, materiais, partes) e uma faixa grosseira. Você pode editar assunto e descrição ou refazer a leitura
+   (`POST /shipments/{id}/reanalyze`).
+7. **Revisão e fila.** Escolha o motor de reconstrução e a(s) máquina(s) (RTX 4090 e/ou DGX Spark; nenhuma marcada = automático) para
+   a remessa inteira ou por item, e envie para a fila. Cada asset vira um job `experimental.reconstruct`.
+
+## Sem categorias fixas
+Ninguém escolhe "casa / apartamento / veículo". O serviço de visão responde de forma aberta (`task=identify`) e o sistema deriva a
+faixa interna sozinho. O valor de contrato `category: "auto"` é o padrão em todo lugar. A faixa só influencia as estimativas de tempo
+e memória e a sugestão provisória do modo *auto* (prédios e objetos → TRELLIS.2; veículos e NPCs → Pixal3D single-view).
+
+## Limites honestos
+* Os motores 3D recebem **só imagens**; não recebem texto. A descrição cataloga o asset e ajuda a escolher o motor, mas não muda a
+  geometria. A precisão da leitura depende do modelo de visão (o Qwen2.5-VL 7B na GPU mediu cerca de 81 % dos campos estruturados em prédios).
+* **Saída grande.** Por padrão (`skip_decimation: true`) a saída do motor não é decimada: os GLBs podem ter 8 M+ de faces (centenas de MB).
+  Acima do limite de upload (`ASSETFORGE_MAX_UPLOAD_MB`, padrão 256) o envio do worker é recusado com HTTP 413 e o job falha.
+  Para assuntos grandes, aumente o limite ou ligue a decimação naquele asset.
+* Escolher uma máquina não contorna os limites dela (RAM/VRAM livres, temperatura).
+
+## Pela linha de comando
+```bash
+ASSETFORGE_PASSWORD=... python scripts/upload_archive.py lote.zip --url http://servidor:8000 --name "Lote do Hank" --engine auto --enqueue
+python scripts/upload_archive.py lote.zip --url ... --resume upl_xxxxxxxxxxxx     # continua um envio interrompido
+```

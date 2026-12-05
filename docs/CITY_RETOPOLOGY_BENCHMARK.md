@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # Retopologia e LODs do CITY+++
 
 O corpus reúne os 40 masters arquivados, com 16 construções, 12 veículos e 12 NPCs. A 206 executou a bateria em Docker com o volume de masters em modo somente leitura. Cada ensaio escreveu GLBs e relatórios em outra pasta e verificou o SHA-256 da origem antes e depois. A bateria reutilizou as malhas e texturas geradas nos experimentos.

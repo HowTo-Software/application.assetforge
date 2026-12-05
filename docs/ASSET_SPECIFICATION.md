@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # Especificação de assets (contrato 1.0.0)
 
 Fonte da verdade: `packages/asset-contract/assetforge_contract/models.py` (Pydantic). Todo asset tem id persistente

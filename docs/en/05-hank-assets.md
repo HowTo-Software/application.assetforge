@@ -1,0 +1,50 @@
+# 5. Hank Assets
+
+**Hank Assets** (`/hank`, formerly "Shipments"; `/shipments` redirects) is the bulk path from reference images to 3D models.
+Technical details and limits of the upload/import code are also in the historical `docs/SHIPMENTS.md`.
+
+## Workflow
+
+```
+drop images and/or archives ──▶ chunked upload ──▶ safe import ──▶ grouping into assets ──▶ vision AI reads each asset
+        ──▶ review (subject, description, engine, machine) ──▶ enqueue ──▶ one reconstruction job per asset ──▶ Library
+```
+
+1. **Drop files.** Loose images are packed in the browser into an uncompressed zip; archives go as they are.
+   Accepted by content, not extension: `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`. `.7z` and `.rar` are refused with a clear message.
+2. **Choose the vision AI** that reads the images (list from `GET /shipments/vision`: GPU service first, CPU service as fallback).
+3. **Upload.** The file is sliced into 8 MiB parts, four sent in parallel, each with a SHA-256; an interrupted upload resumes where it
+   stopped. Limit: 5 GB per file (`ASSETFORGE_MAX_ARCHIVE_GB`), no limit on the number of files.
+4. **Import.** Nothing is extracted to disk. Each image is read in memory and validated (PNG/JPEG/WEBP, 64–4096 px, up to 10 MB), then
+   re-encoded as PNG without metadata. Defences: path traversal, absolute paths, symlinks, encrypted members, zip bombs (item and
+   uncompressed-byte limits), lying headers, junk files (`__MACOSX`, `.DS_Store`, `Thumbs.db`).
+5. **Grouping.** A name ending in a view (`van__front.jpg`, `front.png` inside `van/`) becomes one multi-view asset. A folder with
+   no view names yields one asset per image. Identical front images are flagged as duplicates and skipped. Views: `front`, `right`,
+   `back`, `three_quarter` (English and Portuguese aliases). An optional `manifest.csv` (`asset,category,engine,name`) can set
+   name and engine per asset.
+6. **Reading.** The vision service describes each asset: a free **subject** ("dog", "revolver", "motorbike"), a detailed
+   **description** (colours, materials, parts) and a coarse tier. You can edit subject and description, or re-run the reading
+   (`POST /shipments/{id}/reanalyze`).
+7. **Review and enqueue.** Pick the reconstruction engine and the machine(s) (RTX 4090 and/or DGX Spark; none selected = automatic)
+   for the whole shipment or per item, then enqueue. Each asset becomes one `experimental.reconstruct` job.
+
+## No fixed categories
+You never choose "house / apartment / vehicle". The vision service answers open-ended (`task=identify`) and the system derives the
+internal tier by itself. The contract value `category: "auto"` is the default everywhere. The tier only affects time and memory
+estimates and the provisional engine suggestion of *auto* mode (buildings and props → TRELLIS.2; vehicles and NPCs → Pixal3D
+single-view).
+
+## Honest limits
+* The 3D engines take **images only**; they receive no text. The description catalogues the asset and helps you pick an engine,
+  but it does not change the geometry. Reading accuracy depends on the vision model (Qwen2.5-VL 7B on GPU measured about 81 % of
+  structured fields on buildings).
+* **Large output.** By default (`skip_decimation: true`) the engine output is not decimated: GLBs can have 8 M+ faces (hundreds of MB).
+  Above the upload cap (`ASSETFORGE_MAX_UPLOAD_MB`, default 256) the worker's upload is rejected with HTTP 413 and the job fails.
+  For large subjects either raise the cap or turn decimation on for that asset.
+* Choosing a machine does not bypass its limits (free RAM/VRAM, temperature).
+
+## From the command line
+```bash
+ASSETFORGE_PASSWORD=... python scripts/upload_archive.py batch.zip --url http://server:8000 --name "Hank batch" --engine auto --enqueue
+python scripts/upload_archive.py batch.zip --url ... --resume upl_xxxxxxxxxxxx     # resume an interrupted upload
+```

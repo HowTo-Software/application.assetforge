@@ -1,0 +1,44 @@
+# Referência de configuração
+
+Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou uma linha no `.env`). Gerada de `apps/api/assetforge_api/config.py` por `scripts/docs/generate_reference.py`; não edite à mão.
+
+| Variável | Tipo | Padrão | Significado |
+|---|---|---|---|
+| `ASSETFORGE_ENV` | `str` | `"development"` | `development`, `production` ou `test`. Em `production` o servidor se recusa a iniciar sem `SECRET_KEY` e, na primeira inicialização, sem `ADMIN_PASSWORD`. |
+| `ASSETFORGE_DATABASE_URL` | `str` | `"sqlite:///./data/assetforge.sqlite3"` | URL do SQLAlchemy. SQLite em desenvolvimento e testes; PostgreSQL em uso real. |
+| `ASSETFORGE_STORAGE_ROOT` | `Path` | `Path("./data/storage")` | Pasta (ou volume) onde ficam assets, referências e envios. |
+| `ASSETFORGE_SECRET_KEY` | `str` | (vazio) | Assina os tokens de login (JWT). Mantenha privada; trocá-la desloga todo mundo. 🔒 *segredo* |
+| `ASSETFORGE_ADMIN_USERNAME` | `str` | `"admin"` | Nome do primeiro administrador, criado na inicialização. |
+| `ASSETFORGE_ADMIN_PASSWORD` | `str` | (vazio) | Senha do primeiro administrador (só vale se o usuário ainda não existir). 🔒 *segredo* |
+| `ASSETFORGE_ACCESS_TOKEN_MINUTES` | `int` | `12 * 60` | Validade do token de login, em minutos. |
+| `ASSETFORGE_DOWNLOAD_TOKEN_SECONDS` | `int` | `600` | Validade do token de vida curta usado por `<img>`, downloads e visualizador 3D. |
+| `ASSETFORGE_CORS_ORIGINS` | `str` | (vazio) | Origens (separadas por vírgula) autorizadas a chamar a API de outro site. Vazio = só a mesma origem. |
+| `ASSETFORGE_MAX_UPLOAD_MB` | `int` | `256` | Maior arquivo que um worker pode enviar (por exemplo `model.glb`). Arquivos maiores são recusados com HTTP 413. |
+| `ASSETFORGE_MAX_BATCH_JOBS` | `int` | `1000` | Maior número de jobs em um lote. |
+| `ASSETFORGE_LEASE_SECONDS` | `int` | `60` | Por quanto tempo um worker é dono de um job sem renová-lo. |
+| `ASSETFORGE_HEARTBEAT_SECONDS` | `int` | `10` | De quanto em quanto tempo os workers dão sinal de vida. |
+| `ASSETFORGE_WORKER_OFFLINE_SECONDS` | `int` | `45` | Um worker sem sinal por esse tempo aparece como offline. |
+| `ASSETFORGE_REAPER_INTERVAL_SECONDS` | `float` | `5.0` | De quanto em quanto tempo leases vencidos são recolhidos e seus jobs voltam à fila. |
+| `ASSETFORGE_RETRY_BACKOFF_SECONDS` | `int` | `10` | Espera-base antes de tentar de novo um job que falhou (cresce a cada tentativa). |
+| `ASSETFORGE_DEFAULT_MAX_ATTEMPTS` | `int` | `3` | Quantas vezes um job é tentado antes de ser marcado como falho. |
+| `ASSETFORGE_ENROLLMENT_TOKEN_HOURS` | `int` | `24` | Validade padrão de um token de registro de worker (uso único). |
+| `ASSETFORGE_LOGIN_MAX_FAILURES` | `int` | `8` | Logins errados permitidos em 5 minutos para o mesmo endereço e usuário; depois disso o servidor responde HTTP 429 até a janela passar. |
+| `ASSETFORGE_CPU3D_CORES` | `int` | `12` | Núcleos de CPU reservados pelo agendador para cada job de imagem-para-3D em CPU. |
+| `ASSETFORGE_CPU3D_RAM_MB` | `int` | `16384` | RAM (MB) reservada para cada job de imagem-para-3D em CPU. |
+| `ASSETFORGE_AI_VRAM_MB` | `int` | `7000` | VRAM (MB) reservada para cada job generativo (Intel/ComfyUI). |
+| `ASSETFORGE_MAX_REFERENCE_MB` | `int` | `10` | Maior imagem de referência aceita, em MB. |
+| `ASSETFORGE_MAX_ARCHIVE_GB` | `float` | `5.0` | Maior arquivo compactado aceito pelo Hank Assets, por arquivo. |
+| `ASSETFORGE_UPLOAD_CHUNK_MB` | `int` | `8` | Tamanho padrão da parte oferecido aos clientes de envio. |
+| `ASSETFORGE_UPLOAD_MAX_CHUNK_MB` | `int` | `64` | Maior parte que o servidor aceita. |
+| `ASSETFORGE_UPLOAD_SESSION_HOURS` | `int` | `72` | Envios incompletos mais antigos que isso são apagados. |
+| `ASSETFORGE_IMPORT_MAX_FILES` | `int` | `100_000` | Maior número de itens em um arquivo compactado. |
+| `ASSETFORGE_IMPORT_MAX_UNCOMPRESSED_GB` | `float` | `20.0` | Soma dos tamanhos declarados dos itens de um arquivo; protege contra zip bombs. |
+| `ASSETFORGE_IMPORT_WORKERS` | `int` | `1` | Threads que extraem e validam arquivos dentro do processo da API. |
+| `ASSETFORGE_IMPORT_NICE` | `int` | `19` | Prioridade do sistema operacional dessas threads (Linux). 19 = a mais baixa. |
+| `ASSETFORGE_IMPORT_MIN_FREE_GB` | `float` | `10.0` | A importação é recusada se o disco de armazenamento ficaria com menos espaço livre que isso. |
+| `ASSETFORGE_BOOTSTRAP_ENROLLMENT_TOKENS` | `str` | (vazio) | Tokens de registro de uso único (separados por vírgula) criados na inicialização, para que instalações em uma máquina não precisem de passo manual. 🔒 *segredo* |
+| `ASSETFORGE_VLM_URL` | `str` | (vazio) | URL(s) do serviço de visão, em ordem de preferência (por exemplo a caixa de GPU primeiro e o contêiner de CPU como reserva). Vazio = leitura de imagens desligada. |
+| `ASSETFORGE_VLM_TOKEN` | `str` | (vazio) | Segredo compartilhado enviado ao(s) serviço(s) de visão. 🔒 *segredo* |
+| `ASSETFORGE_LLM_URL` | `str` | (vazio) | Servidor local opcional, compatível com Ollama, para o planejador de texto. Nunca uma API na nuvem. |
+| `ASSETFORGE_LLM_MODEL` | `str` | (vazio) | Nome do modelo usado com `LLM_URL`. |
+| `ASSETFORGE_DASHBOARD_DIR` | `Path / None` | `Field(default=None, description="Serve a built dashboard from this folder")` | Pasta com o painel compilado que a API serve. Vazio = só a API. |

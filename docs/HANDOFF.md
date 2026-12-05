@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # HANDOFF — AssetForge (estado em 2026-11-28)
 
 Escrito para: outro agente de código (Codex) que vai continuar o trabalho sem o histórico da conversa. A documentação usa PT-BR e o dashboard oferece português e inglês.
@@ -394,7 +396,7 @@ Na suíte local, 245 testes passaram. O teste de autenticação do provider CPU3
 
 | Repo | Visibilidade | Local |
 | --- | --- | --- |
-| `gamerplay20p5-dotcom/assetforge` (principal) | público | `C:\Users\Malaio\Desktop\geração 3D` (branch `master`; PR #1 na branch `docs/trellis2-analysis`) |
+| `HowTo-Software/assetforge` (principal; transferido em 2026-12-05, antes `gamerplay20p5-dotcom/assetforge`) | público | `C:\Users\Malaio\Desktop\geração 3D` (branch `master`; PR #1 na branch `docs/trellis2-analysis`) |
 | `gamerplay20p5-dotcom/AssetPipeline` (do Hank, cópia privada nossa) | **privado** | `C:\Users\Malaio\Downloads\AssetPipeline` |
 | `gamerplay20p5-dotcom/HTS-Bot-Multi-servers` (bot do dono; usa `gemini-3.5-flash-lite`) | público | só leitura |
 

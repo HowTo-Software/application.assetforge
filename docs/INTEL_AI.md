@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # Integração com o Intel AI Playground (ComfyUI headless) — **DESABILITADA por padrão**
 
 > **2026-11-26:** na 206 o PyTorch XPU não enxerga a A750 sem Resizable BAR (e não vamos mexer em BIOS/driver/reinício). Este caminho ficou como **opção futura**
@@ -86,7 +88,7 @@ Direitos sobre a **saída** de IA e eventuais restrições de uso (ex.: OpenRAIL
 ### 5b. Sem Docker (você/Hank executa; eu não instalei nada)
 Em cada node candidato (comece pelo 206), **como usuário comum**:
 ```bash
-git clone https://github.com/gamerplay20p5-dotcom/assetforge.git && cd assetforge
+git clone https://github.com/HowTo-Software/assetforge.git && cd assetforge
 python3 scripts/diagnose_hardware.py                       # confere GPU/render node/RAM
 ./scripts/intel_ai/install_node.sh                         # imprime comandos de ROOT se faltar Level Zero/driver; senão instala em ~/assetforge-ai
 python3 scripts/intel_ai/download_models.py --models-dir ~/assetforge-ai/ComfyUI/models --list     # veja tamanho/licenças

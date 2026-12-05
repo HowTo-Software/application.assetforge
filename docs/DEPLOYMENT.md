@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # Implantação em uma única máquina (Docker)
 
 **Alvo imediato:** tudo no **nó 206** (Intel Arc A750 8 GB), validando a geração 3D em UMA placa antes de expandir.
@@ -50,7 +52,7 @@ em outros). Depois, no `.env` da máquina do AssetForge: `ASSETFORGE_DATABASE_UR
 
 ## 2. Subir
 ```bash
-git clone https://github.com/gamerplay20p5-dotcom/assetforge.git && cd assetforge
+git clone https://github.com/HowTo-Software/assetforge.git && cd assetforge
 ./scripts/install_single_node.sh standalone          # ou external-db ; adicione --no-start para só preparar/validar o .env
 ```
 O instalador: gera `.env` (600) com segredos, **tokens de registro dos workers** (criados na subida da API — sem passo manual no painel), detecta os gids

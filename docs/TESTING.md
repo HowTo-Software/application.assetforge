@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # Testes — resultados reais
 
 Ambiente de desenvolvimento: Windows 11, CPU Intel (12 threads), 16 GB RAM, Python 3.14, Node 24, Blender 4.5.17 portátil

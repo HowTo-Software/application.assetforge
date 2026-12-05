@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # Geração image-to-3D só com CPU e RAM (Stable Fast 3D e TripoSR)
 
 **Decisão (2026-11-26):** não vamos alterar BIOS/firmware/drivers/kernel nem reiniciar os servidores. A Arc A750 da 206 não inicializa o

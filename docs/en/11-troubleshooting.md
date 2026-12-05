@@ -1,0 +1,22 @@
+# 11. Troubleshooting
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| Worker shows **offline** / "Maintenance" | The container is stopped or the machine was reinstalled; token or API URL wrong | Check `docker ps` on the worker machine and `docker logs`; redeploy the worker; re-register and update its env file ([Machines](07-machines-and-deployment.md)). |
+| Job **failed** with HTTP **413** at upload | Output GLB larger than `ASSETFORGE_MAX_UPLOAD_MB` (default 256); typical with `skip_decimation: true` (8 M+ faces) | Raise the cap, or re-run that asset with decimation on. |
+| Engine crashes with **exit -11** (segfault) in the UV step | Default 8 MB stack on a huge mesh | Run the worker with `--ulimit stack=-1` (already in `docker-compose.engines.yml`). |
+| Engine aborts at resolution 1536 | Not enough GPU memory | Use 1024, free VRAM (stop other GPU services), or another machine. |
+| Job stays **queued** | No worker with that engine on the chosen machine, or the worker is paused/out of its time window/over its CPU limit | Look at Infrastructure → Workers; clear the machine restriction; check reservations. |
+| Thumbnail looks **grey dots** | Old worker without the colour preview | Update the worker image (preview code in `engine_job.py`). |
+| Sign-in returns **429** | Too many wrong passwords for that user and address | Wait five minutes. |
+| API will not start in production | Missing `SECRET_KEY`, or `ADMIN_PASSWORD` on first start | Set them in the environment ([Configuration](13-configuration.md)). |
+| Upload fails or stalls | Proxy body limit, no disk space, hash mismatch | Parts are 8 MiB (below common limits); free disk (`ASSETFORGE_IMPORT_MIN_FREE_GB`); resume with `--resume`. |
+| Hank Assets shows no reading / "subject" empty | Vision service down or token mismatch | Check `GET /shipments/vision`, the vision container logs and `ASSETFORGE_VLM_TOKEN`; try the fallback service. |
+| `.blend` / `.fbx` refused | Blender not available on that worker | Install Blender or use a worker that has it; GLB still works. |
+| Image refused at import | Not PNG/JPEG/WEBP, outside 64–4096 px, over 10 MB, or from a refused archive member | Read the shipment warnings; fix and re-send. |
+| Deploy on a CPU-limited central node is slow or risky | Rebuilding large images there | Use the thin-overlay method ([Machines](07-machines-and-deployment.md)). |
+
+## Getting help
+Collect: the job id and its error/log, the worker's telemetry, `docker logs` of the affected container, the version shown at the
+bottom of the sidebar, and what changed recently. Then open an issue (never paste tokens, passwords or private addresses).
+The historical `docs/HANDOFF.md` lists many pitfalls with measured causes.

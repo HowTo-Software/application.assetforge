@@ -1,3 +1,5 @@
+> **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
+
 # Hank Assets (antes "Remessas"): envio em massa, leitura aberta pela IA e fila de modelos 3D
 
 **Tela:** menu **Hank Assets** (`/hank`; `/shipments` redireciona). Solte imagens soltas (empacotadas no navegador em um zip sem compressão) e/ou arquivos compactados; escolha a **IA que lê as imagens** (lista de `GET /shipments/vision`), a **IA que gera o 3D** e a **máquina**. Cada asset aparece como um cartão com a imagem, **o que é**, a descrição, cores, materiais e partes; dá para **corrigir** o assunto e a descrição, **ler de novo com outra IA** (`POST /shipments/{id}/reanalyze`, os itens corrigidos à mão ficam como estão) e **gerar os modelos 3D**.
