@@ -1,0 +1,15 @@
+# Funding platforms shown on the repository's "Sponsor" button.
+# Uncomment and fill in the platforms you use, then delete the rest.
+# Docs: https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository
+
+# github: [ your-username ]          # Up to 4 GitHub Sponsors usernames
+# patreon: your-username
+# open_collective: your-project
+# ko_fi: your-username
+# tidelift: npm/your-package         # e.g. "npm/package-name" or "pypi/package-name"
+# community_bridge: your-project
+# liberapay: your-username
+# buy_me_a_coffee: your-username
+# polar: your-username
+# thanks_dev: your-username
+# custom: [ "https://example.com/donate" ]

@@ -1,0 +1,30 @@
+name: Documentation
+description: Report a problem with the docs or suggest an improvement
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found something in the documentation that is missing, unclear, or wrong?
+        Let us know so we can improve it.
+  - type: textarea
+    id: location
+    attributes:
+      label: Which page or section?
+      description: Link to the page, or give the file path and heading.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem?
+      description: What is missing, incorrect, or confusing?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested improvement
+      description: How would you fix or improve it?
+    validations:
+      required: false

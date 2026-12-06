@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Language-agnostic starter job so CI is green the moment you drop this
+  # template into a repository. Replace it with the real build/test steps for
+  # your stack — uncomment one of the example jobs at the bottom to get going.
+  # ---------------------------------------------------------------------------
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Repository info
+        run: |
+          echo "Repository : ${{ github.repository }}"
+          echo "Ref        : ${{ github.ref }}"
+          echo "SHA        : ${{ github.sha }}"
+          echo "Event      : ${{ github.event_name }}"
+
+      - name: TODO
+        run: echo "TODO - replace the validate job with your build and test steps."
+
+  # ===========================================================================
+  # EXAMPLE JOBS
+  # Delete the ones you do not need and uncomment the one that matches your stack.
+  # ===========================================================================
+
+  # --- Node.js ---------------------------------------------------------------
+  # node:
+  #   name: Node.js
+  #   runs-on: ubuntu-latest
+  #   strategy:
+  #     matrix:
+  #       node-version: [ 18, 20, 22 ]
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with:
+  #         node-version: ${{ matrix.node-version }}
+  #         cache: npm
+  #     - run: npm ci
+  #     - run: npm run build --if-present
+  #     - run: npm test
+
+  # --- Python ----------------------------------------------------------------
+  # python:
+  #   name: Python
+  #   runs-on: ubuntu-latest
+  #   strategy:
+  #     matrix:
+  #       python-version: [ "3.10", "3.11", "3.12" ]
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-python@v5
+  #       with:
+  #         python-version: ${{ matrix.python-version }}
+  #         cache: pip
+  #     - run: pip install -r requirements.txt
+  #     - run: pytest
+
+  # --- Go --------------------------------------------------------------------
+  # go:
+  #   name: Go
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-go@v5
+  #       with:
+  #         go-version: stable
+  #     - run: go build ./...
+  #     - run: go test ./...
+
+  # --- .NET ------------------------------------------------------------------
+  # dotnet:
+  #   name: .NET
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-dotnet@v4
+  #       with:
+  #         dotnet-version: 8.0.x
+  #     - run: dotnet restore
+  #     - run: dotnet build --configuration Release --no-restore
+  #     - run: dotnet test --configuration Release --no-build

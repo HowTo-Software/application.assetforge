@@ -1,0 +1,67 @@
+version: 2
+
+# Dependabot keeps your dependencies up to date automatically.
+# Docs: https://docs.github.com/code-security/dependabot/dependabot-version-updates
+#
+# The "github-actions" block below applies to every repository that uses this
+# template (all workflows here pin actions to a major version). Uncomment the
+# ecosystems your project actually uses and delete the rest.
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "ci"
+
+  # --- JavaScript / TypeScript ----------------------------------------------
+  # - package-ecosystem: "npm"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+  #   labels: [ "dependencies" ]
+  #   groups:
+  #     minor-and-patch:
+  #       update-types: [ "minor", "patch" ]
+
+  # --- Python ----------------------------------------------------------------
+  # - package-ecosystem: "pip"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+
+  # --- Go --------------------------------------------------------------------
+  # - package-ecosystem: "gomod"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+
+  # --- .NET / NuGet ----------------------------------------------------------
+  # - package-ecosystem: "nuget"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+  #   groups:
+  #     microsoft:
+  #       patterns: [ "Microsoft.*", "System.*" ]
+
+  # --- Java / Maven ----------------------------------------------------------
+  # - package-ecosystem: "maven"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+
+  # --- Rust / Cargo ----------------------------------------------------------
+  # - package-ecosystem: "cargo"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+
+  # --- Docker ----------------------------------------------------------------
+  # - package-ecosystem: "docker"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
