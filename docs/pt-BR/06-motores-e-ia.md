@@ -38,7 +38,7 @@ objeto ainda tem de ser reconhecível; por isso, depois do motor, o worker roda 
 | `bake_normals` | `true` | Assa o detalhe do master em um mapa de normais. |
 | `keep_master` | `false` | Guarda também a malha densa como `master.glb` (grande). |
 
-Predefinições no painel: **Low poly** 3.000 · **Mid poly** 10.000 (padrão) · **Detalhado** 30.000 · **Sem redução**.
+Predefinições no painel: **Low poly** 3.000 · **Mid poly** 10.000 (padrão) · **Detalhado** 30.000 · **Sem redução**. Em **Outro valor…** você digita qualquer orçamento de 200 a 500.000 triângulos.
 Medido em um modelo sintético texturizado de 287 mil triângulos: 10.000 triângulos, GLB de 1 MB, desvio médio de 0,04 % da diagonal, 10 s em CPU de notebook.
 O estágio precisa de `fast-simplification`, `xatlas` e `scipy` (`requirements-lowpoly.txt`, instalados na imagem do worker de motor). O worker só anuncia
 a capacidade `engine.polygon-budget` quando eles importam, e o scheduler só entrega jobs desta versão em diante — então um worker

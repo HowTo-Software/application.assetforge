@@ -860,6 +860,8 @@ export const english: Readonly<Record<string, string>> = {
   "Low poly": "Low poly",
   "Mid poly": "Mid poly",
   "Detalhado": "Detailed",
+  "Outro valor…": "Custom value…",
+  "Triângulos (200 a 500.000)": "Triangles (200 to 500,000)",
   "até": "up to",
   "recomendado": "recommended",
   "textura 1024 px, leve desgaste de pintura": "1024 px texture, slight paint wear",
