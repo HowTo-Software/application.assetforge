@@ -1,6 +1,6 @@
 import { LanguageSelect, useLocale } from "./i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Boxes, Cpu, Gauge, Layers, LogOut, Moon, Pause, Play, Sun, Triangle } from "lucide-react";
+import { Archive, Boxes, Cpu, Gauge, Layers, ListOrdered, LogOut, Moon, Pause, Play, Sun, Triangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, getToken, setToken, useDownloadToken } from "./api";
@@ -78,6 +78,7 @@ const NAV = [
   { to: "/engines", label: "Reconstrução 3D", icon: Triangle },
   { to: "/hank", label: "Hank Assets", icon: Archive },
   { to: "/prepare", label: "Preparação de assets", icon: Layers },
+  { to: "/queue", label: "Fila", icon: ListOrdered },
   { to: "/library", label: "Biblioteca", icon: Boxes },
   { to: "/infra", label: "Infraestrutura", icon: Cpu },
 ];
@@ -136,7 +137,7 @@ export function App() {
         <nav className="nav">
           {NAV.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} aria-label={t(label)} title={t(label)}
-              className={({ isActive }) => isActive || (to === "/infra" && ["/workers", "/queue", "/batch", "/ai"].includes(pathname)) ? "active" : ""}>
+              className={({ isActive }) => isActive || (to === "/infra" && ["/workers", "/batch", "/ai"].includes(pathname)) ? "active" : ""}>
               <Icon size={17} />
               <span className="label">{t(label)}</span>
             </NavLink>

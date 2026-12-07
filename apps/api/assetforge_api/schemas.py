@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from .config import Settings
 from .db import utcnow
 from .models import Asset, AssetVersion, Job, JobAttempt, Worker
-from .scheduler import dependencies_state, machine_of, worker_online
+from .config import get_settings
+from .scheduler import dependencies_state, machine_of, wait_reason, worker_online
 
 
 # ----------------------------------------------------------------------------- auth
@@ -194,6 +195,7 @@ def job_out(db: Session, job: Job, detail: bool = False) -> dict:
         "asset_version": job.asset_version, "retry_of": job.retry_of, "pinned_worker_id": job.pinned_worker_id,
         "seed": (job.params or {}).get("seed"), "eta_seconds": eta_seconds(db, job),
     }
+    out["wait_reason"] = wait_reason(db, job, get_settings(), now) if job.status == "queued" else None
     if detail:
         out.update(params=job.params, requirements=job.requirements, plan=job.plan, stages=job.stages, result=job.result,
                    triangle_limit=job.triangle_limit,

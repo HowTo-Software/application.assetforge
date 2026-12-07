@@ -100,8 +100,10 @@ def admission(db, job, worker, running: list[Job], now) -> tuple[dict | None, st
         pending = sum((j.requirements or {}).get(resource, 0) for j in unseen)
         return need[resource] <= min(free - pending, capacity - held) - margin
 
-    if not fits("ram_mb", available, total, 12288 if unified else max(2048, total // 18)):
-        return None, "reserva de RAM indisponível"
+    ram_margin = 12288 if unified else max(2048, total // 18)
+    if not fits("ram_mb", available, total, ram_margin):
+        return None, (f"RAM insuficiente: {available // 1024} GB livres, precisa de {(need['ram_mb'] + ram_margin) // 1024} GB "
+                      f"(inclui a margem de segurança)")
     if not unified:
         capacity = sample.get("vram_total_mb")
         free = sample.get("vram_free_mb")
@@ -111,5 +113,6 @@ def admission(db, job, worker, running: list[Job], now) -> tuple[dict | None, st
         if (sample.get("utilization_percent") or 0) >= 95 and need["expected_seconds"] > 200:
             margin += 768
         if not fits("vram_mb", free, capacity, margin):
-            return None, "reserva de VRAM indisponível"
+            return None, (f"VRAM insuficiente: {(free or 0) // 1024} GB livres, precisa de "
+                          f"{(need['vram_mb'] + margin) // 1024} GB (inclui a margem de segurança)")
     return {**job.requirements, **need}, None

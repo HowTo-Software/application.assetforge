@@ -12,6 +12,7 @@ from .core import (
     reap,
     requirements_for,
     try_lease,
+    wait_reason,
     worker_online,
 )
 
@@ -27,5 +28,6 @@ __all__ = [
     "reap",
     "requirements_for",
     "try_lease",
+    "wait_reason",
     "worker_online",
 ]

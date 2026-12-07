@@ -190,6 +190,52 @@ def running_by_nvidia_worker(db: Session, workers: list[Worker]) -> dict[str, li
     return grouped
 
 
+def wait_reason(db: Session, job: Job, settings: Settings, now: datetime | None = None) -> str:
+    """Plain-language reason a queued job has not started yet (diagnosis only; leasing stays in try_lease)."""
+    now = now or utcnow()
+    if get_setting(db, "queue_paused", False):
+        return "Fila pausada"
+    if job.not_before and job.not_before > now:
+        return "Agendado para mais tarde"
+    state = dependencies_state(db, job)
+    if state == "waiting":
+        return "Aguardando o job anterior terminar"
+    if state == "failed":
+        return "Um job anterior falhou ou foi cancelado"
+    if db.scalar(select(Job.id).where(Job.asset_id == job.asset_id, Job.status == "running", Job.id != job.id).limit(1)):
+        return "Outro job do mesmo ativo está em execução"
+    workers = list(db.scalars(select(Worker).order_by(Worker.name)))
+    running = running_by_nvidia_worker(db, [w for w in workers if w.kind == "nvidia"])
+    reasons = []
+    for w in workers:
+        if job.pinned_worker_id and job.pinned_worker_id != w.id:
+            continue
+        if job.job_type in ADAPTIVE_JOBS and w.kind != "nvidia":
+            continue
+        if w.state != "enabled":
+            reasons.append(f"{w.name}: desativado")
+        elif not worker_online(w, settings, now):
+            reasons.append(f"{w.name}: offline")
+        elif (why := incompatibility(job, w, reserved_for(db, w.id))) is not None:
+            if why.startswith("missing capabilities"):
+                reasons.append(f"{w.name}: sem a capacidade {why.split(': ', 1)[1]}")
+            elif why == "worker at max_concurrent_jobs":
+                reasons.append(f"{w.name}: ocupado com outro job")
+            else:
+                reasons.append(f"{w.name}: {why}")
+        elif job.job_type in ADAPTIVE_JOBS:
+            need, why = admission(db, job, w, running.get(w.id, []), now)
+            if need is None:
+                reasons.append(f"{w.name}: {why}")
+            else:
+                return "Pronto: aguardando o próximo ciclo do agendador"
+        else:
+            return "Aguardando um worker livre"
+    if job.pinned_worker_id and not reasons:
+        return "O worker fixado para este job não está registrado"
+    return " · ".join(reasons) or "Nenhum worker compatível registrado"
+
+
 # ------------------------------------------------------------------------------ leasing
 def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | None = None) -> Job | None:
     now = now or utcnow()
