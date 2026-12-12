@@ -38,7 +38,46 @@ def estimate_reference(unified: bool) -> dict:
             "cpu_cores": 1, "expected_seconds": 120}
 
 
-def admission(db, job, worker, running: list[Job], now) -> tuple[dict | None, str | None]:
+MIN_SAMPLES = 4
+GAIN = 1.05  # running one more job at a time must raise the jobs/hour by at least 5% to be worth the extra memory pressure
+
+
+def concurrency_profile(db, worker_id: str, job_type: str, now, hours: int = 24) -> dict[int, dict]:
+    """What this worker really achieved at each level of parallelism over the last ``hours``: for every finished attempt of ``job_type`` the most jobs it ever
+    shared the worker with, grouped by that level -> {level: {"n", "median_seconds", "jobs_per_hour"}}."""
+    since = now - timedelta(hours=hours)
+    spans = db.execute(select(JobAttempt.started_at, JobAttempt.finished_at, JobAttempt.outcome, Job.job_type)
+                       .join(Job, Job.id == JobAttempt.job_id)
+                       .where(JobAttempt.worker_id == worker_id, or_(JobAttempt.finished_at.is_(None), JobAttempt.finished_at >= since))
+                       .order_by(JobAttempt.id.desc()).limit(400)).all()
+    ends = [(s, f or now) for s, f, _, _ in spans]
+    groups: dict[int, list[float]] = {}
+    for (s, f, outcome, kind), (_, end) in zip(spans, ends, strict=True):
+        if outcome != "succeeded" or kind != job_type or f is None:
+            continue
+        starts = [s] + [os_ for os_, oe in ends if s < os_ < end and oe > os_]
+        level = max(sum(1 for os_, oe in ends if os_ <= t < oe) for t in starts)
+        groups.setdefault(max(1, level), []).append((f - s).total_seconds())
+    return {k: {"n": len(v), "median_seconds": median(v), "jobs_per_hour": 3600 * k / max(1.0, median(v))} for k, v in groups.items()}
+
+
+def parallel_gate(db, job, worker, running: list, now, max_parallel: int) -> str | None:
+    """Why one more job must NOT start on this GPU right now although memory would allow it (None = go ahead). It is a throughput governor: it lets the
+    parallelism grow while measured jobs/hour keep rising and stops where it does not (a saturated GPU gains nothing from more jobs)."""
+    k = len(running)
+    if k == 0:
+        return None
+    if k >= max(1, max_parallel):
+        return f"limite de {max(1, max_parallel)} job(s) simultâneo(s) nesta GPU"
+    profile = concurrency_profile(db, worker.id, job.job_type, now)
+    lower, upper = profile.get(k), profile.get(k + 1)
+    if lower and upper and lower["n"] >= MIN_SAMPLES and upper["n"] >= MIN_SAMPLES and upper["jobs_per_hour"] < GAIN * lower["jobs_per_hour"]:
+        return (f"rodar {k + 1} ao mesmo tempo não aumentou a vazão ({upper['jobs_per_hour']:.0f} contra {lower['jobs_per_hour']:.0f} jobs/h); "
+                f"mantendo {k}")
+    return None
+
+
+def admission(db, job, worker, running: list[Job], now, max_parallel: int = 4) -> tuple[dict | None, str | None]:
     sample = (worker.telemetry or {}).get("engine_gpu") or {}
     available = sample.get("ram_available_mb")
     total = sample.get("ram_total_mb")
@@ -66,6 +105,7 @@ def admission(db, job, worker, running: list[Job], now) -> tuple[dict | None, st
                and previous.params.get("max_tokens", 0) >= params["max_tokens"]
                and previous.params.get("texture_size", 0) >= params["texture_size"])]
     observed_seconds = []
+    observed = {"ram_mb": [], "vram_mb": []}
     for attempt, previous in matched:
         if attempt.outcome == "succeeded":
             stats = (previous.result or {}).get("engine_runtime") or {}
@@ -76,12 +116,19 @@ def admission(db, job, worker, running: list[Job], now) -> tuple[dict | None, st
             ).limit(1))
             # Host-wide deltas cannot describe a single job during overlapping runs.
             if overlapping is None:
-                for resource, observed in (("ram_mb", "host_ram_delta_mb"), ("vram_mb", "gpu_delta_mb")):
-                    if need[resource] and type(stats.get(observed)) is int:
-                        need[resource] = max(need[resource], ceil(stats[observed] * 1.12))
+                for resource, key in (("ram_mb", "host_ram_delta_mb"), ("vram_mb", "gpu_delta_mb")):
+                    if need[resource] and type(stats.get(key)) is int:
+                        observed[resource].append(stats[key])
             duration = max(1, ceil((attempt.finished_at - attempt.started_at).total_seconds()))
             observed_seconds.append(duration)
             need["expected_seconds"] = max(need["expected_seconds"], duration)
+    for resource, values in observed.items():
+        if values:
+            # Few samples: trust the worst one. Many: the 80th percentile, so a single outlier run no longer reserves a whole GPU for every later job
+            # (a wrong guess is cheap: a failure raises the estimate again below and the job is retried).
+            values.sort()
+            basis = values[-1] if len(values) < 5 else values[min(len(values) - 1, ceil(0.8 * len(values)) - 1)]
+            need[resource] = max(need[resource], ceil(basis * 1.12))
     if observed_seconds:
         need["historical_seconds"] = ceil(median(observed_seconds[:10]))
     failures = [attempt for attempt, _ in matched[:4] if attempt.outcome in {"failed", "abandoned"}]
@@ -116,4 +163,7 @@ def admission(db, job, worker, running: list[Job], now) -> tuple[dict | None, st
         if not fits("vram_mb", free, capacity, margin):
             return None, (busy + f"VRAM insuficiente: {(free or 0) // 1024} GB livres, precisa de "
                           f"{(need['vram_mb'] + margin) // 1024} GB (inclui a margem de segurança)")
+    held_back = parallel_gate(db, job, worker, running, now, max_parallel)
+    if held_back:
+        return None, busy + held_back
     return {**job.requirements, **need}, None

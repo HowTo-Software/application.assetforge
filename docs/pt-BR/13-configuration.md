@@ -41,6 +41,7 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | `ASSETFORGE_VLM_TOKEN` | `str` | (vazio) | Segredo compartilhado enviado ao(s) serviço(s) de visão. 🔒 *segredo* |
 | `ASSETFORGE_LLM_URL` | `str` | (vazio) | Servidor local opcional, compatível com Ollama, para o planejador de texto. Nunca uma API na nuvem. |
 | `ASSETFORGE_LLM_MODEL` | `str` | (vazio) | Nome do modelo usado com `LLM_URL`. |
+| `ASSETFORGE_GPU_MAX_PARALLEL` | `int` | `Field(default=4, ge=1, le=16)` | Máximo de jobs ao mesmo tempo em UM worker de GPU. A admissão por memória e um governador de vazão (mantém o nível só enquanto os jobs/hora medidos sobem) decidem quantos rodam de fato. |
 | `ASSETFORGE_LLM_GATEWAY_URL` | `str` | (vazio) | URL do gateway LiteLLM (protocolo OpenAI), por exemplo `http://192.168.1.201:4000`. Com URL e chave, toda consulta de IA passa por ele. |
 | `ASSETFORGE_LLM_GATEWAY_KEY` | `str` | `Field(default="", repr=False)` | Chave do time AssetForge no gateway LiteLLM. Segredo: nunca no Git. |
 | `ASSETFORGE_LLM_GATEWAY_VISION_MODEL` | `str` | `"assetforge-vision"` | Apelido do AssetForge no gateway para os modelos que leem imagens. |

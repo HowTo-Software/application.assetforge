@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     vlm_token: str = ""  # shared secret sent to the vision service(s)
     llm_url: str = ""  # optional local Ollama-compatible server used by the text planner (never a cloud API)
     llm_model: str = ""
+    gpu_max_parallel: int = Field(default=4, ge=1, le=16)  # most jobs at once on ONE GPU worker; the memory admission and the throughput governor decide how many really run
     # LiteLLM gateway (OpenAI-compatible). With URL + key EVERY AI consultation of the API (reading images, the text planner, the key pool used by
     # the spec / visual-review tasks) goes through it; AssetForge only knows its own aliases, the gateway operator decides which real model answers.
     llm_gateway_url: str = ""  # e.g. http://192.168.1.201:4000 (internal) or https://ai.howto.software

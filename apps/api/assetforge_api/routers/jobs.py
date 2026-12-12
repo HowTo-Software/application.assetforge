@@ -473,10 +473,20 @@ def retry_failed(batch_id: str, request: Request, user: User = Depends(require_o
 
 # ----------------------------------------------------------------------------- queue control
 @router.get("/queue/state", dependencies=[Depends(require_viewer)])
-def queue_state(db: Session = Depends(get_db)) -> dict:
+def queue_state(request: Request, db: Session = Depends(get_db)) -> dict:
+    from ..scheduler.engines import concurrency_profile
+
     counts = dict(db.execute(select(Job.status, func.count()).group_by(Job.status)).all())
-    return {"paused": bool(get_setting(db, "queue_paused", False)), "counts": counts,
-            "now": iso(utcnow())}
+    now, cap = utcnow(), request.app.state.settings.gpu_max_parallel
+    gpus = []
+    for w in db.scalars(select(Worker).where(Worker.kind == "nvidia")):  # how many jobs each GPU runs at once and what that achieved (jobs/hour per level)
+        running = db.scalar(select(func.count()).select_from(Job).where(Job.worker_id == w.id, Job.status == "running")) or 0
+        profile = concurrency_profile(db, w.id, "experimental.reconstruct", now)
+        gpus.append({"worker": w.name, "running": running, "max_parallel": cap,
+                     "by_parallelism": {str(k): {"jobs": v["n"], "median_seconds": round(v["median_seconds"]), "jobs_per_hour": round(v["jobs_per_hour"], 1)}
+                                        for k, v in sorted(profile.items())}})
+    return {"paused": bool(get_setting(db, "queue_paused", False)), "counts": counts, "gpus": gpus,
+            "now": iso(now)}
 
 
 @router.post("/queue/pause")

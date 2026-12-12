@@ -174,7 +174,7 @@ def rank_workers(db: Session, job: Job, workers: list[Worker], settings: Setting
                 or incompatibility(job, candidate, Reserved()) is not None):
             continue
         running = running_by_worker.get(candidate.id, [])
-        need, _ = admission(db, job, candidate, running, now)
+        need, _ = admission(db, job, candidate, running, now, settings.gpu_max_parallel)
         if need is None:
             continue
         utilization = (candidate.telemetry or {}).get("engine_gpu", {}).get("utilization_percent") or 0
@@ -226,7 +226,7 @@ def wait_reason(db: Session, job: Job, settings: Settings, now: datetime | None 
             else:
                 reasons.append(f"{w.name}: {why}")
         elif job.job_type in ADAPTIVE_JOBS:
-            need, why = admission(db, job, w, running.get(w.id, []), now)
+            need, why = admission(db, job, w, running.get(w.id, []), now, settings.gpu_max_parallel)
             if need is None:
                 reasons.append(f"{w.name}: {why}")
             else:

@@ -81,6 +81,13 @@ Com `ASSETFORGE_LLM_GATEWAY_URL` e `ASSETFORGE_LLM_GATEWAY_KEY` definidos, **tod
 * A chave do gateway é segredo (nunca no Git nem em logs). `/vision/status` mostra se o gateway responde com a chave e se oferece os dois apelidos.
 * **Fora do gateway** (por enquanto): a geração de imagem por texto (`reference.generate`, Z-Image) e a reconstrução 3D rodam nos workers de GPU.
 
+## Paralelismo adaptativo na GPU
+Um worker NVIDIA pode rodar **vários jobs ao mesmo tempo**; quantos, quem decide é o servidor, sem número fixo por máquina:
+* **Admissão por memória:** um job só entra se a VRAM/RAM livre (telemetria) menos o que os jobs em execução reservaram, menos uma margem, comporta o novo. A reserva vem do histórico de execuções **sozinhas** (percentil 80, não o pior caso). Falhas recentes aumentam a reserva e travam o motor por um tempo.
+* **Governador de vazão:** o servidor mede, por GPU, os jobs/hora reais em cada nível de paralelismo (últimas 24 h). Sobe para o nível seguinte para explorar; se com mais jobs juntos a vazão não subiu pelo menos 5%, mantém o nível anterior (uma GPU saturada não ganha com mais jobs). Com dados novos ele volta a explorar.
+* **Teto:** `ASSETFORGE_GPU_MAX_PARALLEL` (padrão 4). `GET /queue/state` mostra, por GPU, quantos jobs rodam e a vazão medida por nível (`gpus[].by_parallelism`), e a fila explica quando um job espera por isso.
+* Na prática: a Spark (memória unificada de 128 GB) tende a rodar vários; a 4090 (24 GB) roda mais de um só quando os jobs são pequenos.
+
 ## Outros providers
 * Os geradores **procedurais** não usam IA.
 * **Intel AI (ComfyUI)** — texto/imagem para 3D por workflows Intel Arc. **Desabilitado por padrão** e nunca validado em hardware real.

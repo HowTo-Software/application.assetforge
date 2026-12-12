@@ -81,6 +81,13 @@ With `ASSETFORGE_LLM_GATEWAY_URL` and `ASSETFORGE_LLM_GATEWAY_KEY` set, **every*
 * The gateway key is a secret (never in Git or logs). `/vision/status` shows whether the gateway answers with the key and offers both aliases.
 * **Outside the gateway** (for now): text-to-image generation (`reference.generate`, Z-Image) and 3D reconstruction run on the GPU workers.
 
+## Adaptive GPU parallelism
+An NVIDIA worker can run **several jobs at once**; how many is decided by the server, with no fixed number per machine:
+* **Memory admission:** a job starts only if the free VRAM/RAM (telemetry) minus what the running jobs reserved, minus a margin, fits it. The reservation comes from the history of **solo** runs (80th percentile, not the worst case). Recent failures raise the reservation and pause the engine for a while.
+* **Throughput governor:** per GPU the server measures real jobs/hour at each level of parallelism (last 24 h). It tries the next level; if more jobs together did not raise throughput by at least 5%, it keeps the lower level (a saturated GPU gains nothing from more jobs). With fresh data it explores again.
+* **Cap:** `ASSETFORGE_GPU_MAX_PARALLEL` (default 4). `GET /queue/state` shows, per GPU, how many jobs run and the measured throughput per level (`gpus[].by_parallelism`), and the queue explains when a job waits for this.
+* In practice: the Spark (128 GB unified memory) tends to run several; the 4090 (24 GB) runs more than one only when the jobs are small.
+
 ## Other providers
 * **Procedural** generators need no AI.
 * **Intel AI (ComfyUI)** — text/image to 3D through Intel Arc workflows. **Disabled by default** and never validated on real hardware.
