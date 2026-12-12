@@ -134,11 +134,16 @@ def plan_from_text(body: PlanIn, request: Request) -> dict:
     """Text description -> validated generator parameters (local LLM if configured, deterministic rules otherwise)."""
     from assetforge_procedural import plan
 
+    from ..ai import gateway
+
     s = request.app.state.settings
-    use = body.use_llm and bool(s.llm_url and s.llm_model)
-    r = plan(body.description, s.llm_url if use else None, s.llm_model if use else None)
+    via_gateway = gateway.configured(s)  # every AI consultation goes through the LiteLLM gateway when it is configured
+    use = body.use_llm and (via_gateway or bool(s.llm_url and s.llm_model))
+    complete = (lambda system, prompt, schema: gateway.chat(s, system, prompt, max_tokens=900).text) if use and via_gateway else None
+    r = plan(body.description, s.llm_url if use and not via_gateway else None, s.llm_model if use and not via_gateway else None,
+             complete=complete, label=s.llm_gateway_text_model)
     return {"params": r.params, "name": r.name, "source": r.source, "confidence": r.confidence, "matched": r.matched,
-            "notes": r.notes, "llm_configured": bool(s.llm_url and s.llm_model)}
+            "notes": r.notes, "llm_configured": via_gateway or bool(s.llm_url and s.llm_model)}
 
 
 @router.get("/models", dependencies=[Depends(require_viewer)])

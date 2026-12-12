@@ -908,3 +908,14 @@ Pedido do dono: enviar arquivos compactados de até 5 GB com imagens (assets do 
 * Capacidade `engine.polygon-budget`: só workers com as três bibliotecas a anunciam e todo job de reconstrução a exige. **O worker da Spark ainda é antigo e não recebe jobs** até ser atualizado (precisa de autorização do dono). Imagem do worker: `deployment/Dockerfile.engine-worker` + `requirements-lowpoly.txt` (compila o xatlas: precisa de build-essential/cmake no build).
 * 206: API em `assetforge-central:lowpoly-fbd05e3` (camada fina em `~/assetforge-phase3/overlay-lp`); rollback = recompor sem `lowpoly.override.yml`. Backup: `backups/pre-lowpoly-202612052240.sql.gz`.
 * 203: imagem `assetforge-engine-worker:lowpoly` (a anterior segue como `:local` para rollback).
+
+## Gateway LiteLLM como única porta da IA (2026-12-12)
+* O AI Stream Clipper já usava o LiteLLM da 201 (ADR-0008 dele); o AssetForge agora segue o mesmo padrão: `apps/api/assetforge_api/ai/gateway.py`
+  (cliente OpenAI-compatível, apelidos `assetforge-vision` e `assetforge`, 1 nova tentativa em 429/5xx, tokens de raciocínio somados).
+* Com `ASSETFORGE_LLM_GATEWAY_URL` + `_KEY`: leitura de imagens (`/vision/*`, remessas), planejador de texto (`/plan`) e o pool de chaves
+  (provedor `litellm`, linha gerenciada "LiteLLM (gateway)" criada e cifrada no startup por `ensure_gateway_key`) passam pelo gateway.
+  `ASSETFORGE_LLM_GATEWAY_ONLY=true` (padrão) bloqueia as chaves diretas e os serviços `ASSETFORGE_VLM_URL`.
+* O gateway entra na lista de IAs de visão como o pseudo-serviço `litellm` (índice 0), então o seletor de IA e `reanalyze` continuam iguais.
+* Falta no gateway (operador): criar a chave do time **AssetForge** e os apelidos `assetforge-vision` / `assetforge` em `litellm.yaml`
+  (`model_group_alias`); sem isso `/vision/status` mostra `ready: false` e o motivo. Testes: `tests/integration/test_litellm_gateway.py`.
+* Fora do gateway ainda: `reference.generate` (Z-Image) e a reconstrução nos workers de GPU.

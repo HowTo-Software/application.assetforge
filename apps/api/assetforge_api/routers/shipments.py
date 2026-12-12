@@ -28,6 +28,7 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..ai import gateway
 from ..archives import VIEWS, ArchiveError, Limits, group_images, iter_images, scan_archive
 from ..db import utcnow
 from ..models import Batch, Shipment, ShipmentItem, UploadSession, User, Worker, new_id
@@ -111,11 +112,17 @@ def enqueue_items(app, db: Session, shipment: Shipment, user_name: str, priority
 
 # ----------------------------------------------------------------------------- local vision model
 def vision_services(settings) -> list[str]:
-    return [u.strip().rstrip("/") for u in settings.vlm_url.split(",") if u.strip()]
+    """The vision AIs in order: the LiteLLM gateway (when configured) and/or the local services."""
+    return gateway.vision_backends(settings)
 
 
 def _ask_service(settings, url: str, png: bytes, task: str, timeout_s: int) -> dict[str, Any]:
     """One request to one vision service; returns the raw result {"answer": ...}. Raises RuntimeError with a readable reason."""
+    if url == gateway.BACKEND:
+        try:
+            return gateway.ask_vision(settings, png, task, timeout_s)
+        except gateway.GatewayError as exc:
+            raise RuntimeError(str(exc)) from exc
     headers = {"Authorization": f"Bearer {settings.vlm_token}"} if settings.vlm_token else {}
     try:
         if not httpx.get(f"{url}/health", timeout=3).json().get("ready"):
@@ -144,7 +151,7 @@ def read_with_local_vlm(settings, png: bytes, size: tuple[int, int] | None, time
 
     urls = vision_services(settings)
     if not urls:
-        raise RuntimeError("serviço de visão local não habilitado (ASSETFORGE_VLM_URL vazio)")
+        raise RuntimeError("nenhuma IA de visão habilitada (ASSETFORGE_LLM_GATEWAY_URL e ASSETFORGE_VLM_URL vazios)")
     if backend is not None:
         if not 0 <= backend < len(urls):
             raise RuntimeError(f"IA de visão {backend} não existe")
@@ -348,7 +355,7 @@ def _extract(app, db: Session, shipment: Shipment) -> None:
         if upload is not None:
             upload.status = "deleted"
         progress["archive_deleted"] = True
-    analyze = bool(shipment.options.get("analyze", True)) and bool(settings.vlm_url)
+    analyze = bool(shipment.options.get("analyze", True)) and bool(vision_services(settings))
     shipment.status = "analyzing" if analyze else "ready"
     _set_progress(db, shipment, **progress, analysis=("pendente" if analyze else "não executada (serviço de visão não habilitado ou desligado)"))
 
@@ -504,6 +511,10 @@ def vision_models(request: Request) -> dict[str, Any]:
     settings = request.app.state.settings
     out = []
     for i, url in enumerate(vision_services(settings)):
+        if url == gateway.BACKEND:
+            g = gateway.status(settings)
+            out.append({"index": i, "ready": bool(g["ready"]), "model": g.get("vision_model"), "device": "gateway", "pending": 0})
+            continue
         try:
             h = httpx.get(f"{url}/health", timeout=3).json()
             out.append({"index": i, "ready": bool(h.get("ready")), "model": h.get("model"), "device": h.get("device", "cpu"), "pending": h.get("pending", 0)})
@@ -644,8 +655,8 @@ def reanalyze(shipment_id: str, body: ReanalyzeIn, request: Request, user: User 
     s = get_shipment(db, shipment_id)
     if s.status not in ("ready", "queued"):
         raise HTTPException(409, "wait for the import to finish")
-    if not request.app.state.settings.vlm_url:
-        raise HTTPException(409, "serviço de visão local não habilitado")
+    if not vision_services(request.app.state.settings):
+        raise HTTPException(409, "nenhuma IA de visão habilitada")
     s.options = {**s.options, "vision": body.vision}
     for item in db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == s.id, ShipmentItem.status == "ready")):
         if (item.analysis or {}).get("edited"):

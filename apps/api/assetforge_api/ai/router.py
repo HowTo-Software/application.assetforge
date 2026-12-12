@@ -21,10 +21,12 @@ from sqlalchemy.orm import Session
 
 from ..db import utcnow
 from ..models import AiCache, AiKey, AiRequest, Setting
-from .crypto import decrypt
+from .crypto import decrypt, encrypt, hint
 from .providers import PROVIDERS, AuthError, BadRequestError, LlmResult, OutputError, ProviderError, QuotaError, make_provider, pick_model
 
 log = logging.getLogger("assetforge.ai")
+GATEWAY_PROVIDER = "litellm"
+GATEWAY_LABEL = "LiteLLM (gateway)"
 DEFAULT_SETTINGS = {"free_only": True, "agent_iterations": 3, "target_score": 8.0}
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
@@ -100,8 +102,9 @@ def cache_key(task: str, prompt_version: str, model: str, schema: dict, images: 
 
 
 class AiRouter:
-    def __init__(self, db: Session, secret: str, factory: Callable[[str, str, str], Any] = make_provider) -> None:
+    def __init__(self, db: Session, secret: str, factory: Callable[[str, str, str], Any] = make_provider, gateway_only: bool = False) -> None:
         self.db, self.secret, self.factory = db, secret, factory
+        self.gateway_only = gateway_only  # every consultation must pass through the LiteLLM gateway: direct provider keys are not used
 
     # ------------------------------------------------------------------ bookkeeping
     def _record(self, key: AiKey | None, model: str, task: str, job_id: str, status: str, res: LlmResult | None = None, error: str = "") -> None:
@@ -131,6 +134,9 @@ class AiRouter:
 
         for k in keys:
             label = f"{k.provider}:{k.label or k.id}"
+            if self.gateway_only and k.provider != GATEWAY_PROVIDER:
+                why.append(f"{label}: bloqueada, toda consulta de IA passa pelo gateway LiteLLM")
+                continue
             if free_only and is_paid(k) and not k.allow_paid:
                 why.append(f"{label}: paid provider blocked by free-only mode")
                 continue
@@ -168,6 +174,8 @@ class AiRouter:
     def generate_json(self, task: str, system: str, prompt: str, images: list[tuple[bytes, str]], schema: dict, prompt_version: str,
                       job_id: str = "", use_cache: bool = True, provider: str | None = None) -> AiAnswer:
         now = utcnow()
+        if self.gateway_only:
+            provider = None  # a task that asks for "gemini" is served by the gateway's alias instead
         if use_cache and (cached := self._cached_answer(task, system, prompt, images, schema, prompt_version, job_id, provider)) is not None:
             return cached  # a cache hit needs no provider call, so it is served even when every key is at its limit
         keys, why, soonest = self.candidates(now)
@@ -227,6 +235,8 @@ class AiRouter:
         for key in keys:
             if provider and key.provider != provider:
                 continue
+            if self.gateway_only and key.provider != GATEWAY_PROVIDER:
+                continue
             if free_only and is_paid(key) and not key.allow_paid:
                 continue
             hit = self._cache_get(cache_key(task, prompt_version, key.model, schema, images, prompt))
@@ -250,3 +260,32 @@ class AiRouter:
         else:
             row.response = {"data": data}
         self.db.commit()
+
+
+def ensure_gateway_key(db: Session, settings, secret: str) -> AiKey | None:
+    """Keep ONE managed key row in step with the environment: the gateway URL/key become a ``litellm`` key (encrypted like any other) with the
+    highest priority and no local rate limit; removing the environment variables disables it. Returns the row, or None when nothing is managed."""
+    row = db.execute(select(AiKey).where(AiKey.provider == GATEWAY_PROVIDER, AiKey.label == GATEWAY_LABEL)).scalars().first()
+    if not settings.llm_gateway_configured:
+        if row is not None and row.enabled:
+            row.enabled = False
+            row.last_error = "gateway desconfigurado no ambiente"
+            db.commit()
+        return row
+    key = settings.llm_gateway_key.strip()
+    base = settings.llm_gateway_url.strip().rstrip("/")
+    base = base if base.endswith("/v1") else base + "/v1"
+    if row is None:
+        row = AiKey(provider=GATEWAY_PROVIDER, label=GATEWAY_LABEL, key_enc=encrypt(secret, key), key_hint=hint(key), priority=0, rpm_limit=0, rpd_limit=0)
+        db.add(row)
+    else:
+        try:
+            same = decrypt(secret, row.key_enc) == key
+        except ValueError:
+            same = False
+        if not same:
+            row.key_enc, row.key_hint = encrypt(secret, key), hint(key)
+    row.base_url, row.model, row.enabled, row.last_error, row.cooldown_until = base, settings.llm_gateway_vision_model, True, "", None
+    row.priority, row.rpm_limit, row.rpd_limit = 0, 0, 0
+    db.commit()
+    return row

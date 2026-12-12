@@ -54,6 +54,19 @@ class Settings(BaseSettings):
     vlm_token: str = ""  # shared secret sent to the vision service(s)
     llm_url: str = ""  # optional local Ollama-compatible server used by the text planner (never a cloud API)
     llm_model: str = ""
+    # LiteLLM gateway (OpenAI-compatible). With URL + key EVERY AI consultation of the API (reading images, the text planner, the key pool used by
+    # the spec / visual-review tasks) goes through it; AssetForge only knows its own aliases, the gateway operator decides which real model answers.
+    llm_gateway_url: str = ""  # e.g. http://192.168.1.201:4000 (internal) or https://ai.howto.software
+    llm_gateway_key: str = Field(default="", repr=False)  # the AssetForge team key of the gateway (secret)
+    llm_gateway_vision_model: str = "assetforge-vision"
+    llm_gateway_text_model: str = "assetforge"
+    llm_gateway_timeout_s: float = Field(default=300.0, ge=5.0, le=900.0)
+    llm_gateway_reasoning_tokens: int = Field(default=3072, ge=0, le=32768)  # added to every answer budget: reasoning models think first
+    llm_gateway_only: bool = True  # True: the gateway is the only way to the AI (local vision services and direct Gemini/Grok keys are not used)
+
+    @property
+    def llm_gateway_configured(self) -> bool:
+        return bool(self.llm_gateway_url.strip() and self.llm_gateway_key.strip())
 
     dashboard_dir: Path | None = Field(default=None, description="Serve a built dashboard from this folder")
 

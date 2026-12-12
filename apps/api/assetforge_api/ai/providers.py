@@ -194,11 +194,30 @@ class GrokProvider:
                          int((time.monotonic() - t0) * 1000))
 
 
-PROVIDERS = {"gemini": GeminiProvider, "grok": GrokProvider}
+class LiteLLMProvider(GrokProvider):
+    """The LiteLLM gateway (OpenAI protocol). Self-hosted, so it has no per-key free-tier concept: it counts as free and the gateway enforces its own budgets.
+    The base URL is the gateway's (stored on the key); the model is one of AssetForge's aliases there."""
+
+    kind = "litellm"
+    free_tier = True
+
+    def __init__(self, api_key: str, base_url: str = "", timeout_s: float = 300.0) -> None:
+        if not base_url:
+            raise ProviderError("the LiteLLM gateway needs its URL")
+        base = base_url.rstrip("/")
+        super().__init__(api_key, base if base.endswith("/v1") else base + "/v1", timeout_s)
+
+    def generate_json(self, model: str, system: str, prompt: str, images: list[tuple[bytes, str]], schema: dict) -> LlmResult:
+        # Reasoning models spend tokens thinking first; the gateway applies its own limits, so no max_tokens is forced here.
+        return super().generate_json(model, system, prompt, images, schema)
+
+
+PROVIDERS = {"gemini": GeminiProvider, "grok": GrokProvider, "litellm": LiteLLMProvider}
 MODEL_PREFERENCE = {  # tried in this order when a key has no model chosen; only names the key really lists are used
     # gemini-3.5-flash-lite first: the model the user's HTS bot already uses successfully with the same kind of free key
     "gemini": ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"],
     "grok": ["grok-4", "grok-4-fast", "grok-2-vision"],
+    "litellm": ["assetforge-vision", "assetforge"],  # AssetForge's own aliases on the gateway
 }
 
 

@@ -41,4 +41,11 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | `ASSETFORGE_VLM_TOKEN` | `str` | (vazio) | Segredo compartilhado enviado ao(s) serviço(s) de visão. 🔒 *segredo* |
 | `ASSETFORGE_LLM_URL` | `str` | (vazio) | Servidor local opcional, compatível com Ollama, para o planejador de texto. Nunca uma API na nuvem. |
 | `ASSETFORGE_LLM_MODEL` | `str` | (vazio) | Nome do modelo usado com `LLM_URL`. |
+| `ASSETFORGE_LLM_GATEWAY_URL` | `str` | (vazio) | URL do gateway LiteLLM (protocolo OpenAI), por exemplo `http://192.168.1.201:4000`. Com URL e chave, toda consulta de IA passa por ele. |
+| `ASSETFORGE_LLM_GATEWAY_KEY` | `str` | `Field(default="", repr=False)` | Chave do time AssetForge no gateway LiteLLM. Segredo: nunca no Git. |
+| `ASSETFORGE_LLM_GATEWAY_VISION_MODEL` | `str` | `"assetforge-vision"` | Apelido do AssetForge no gateway para os modelos que leem imagens. |
+| `ASSETFORGE_LLM_GATEWAY_TEXT_MODEL` | `str` | `"assetforge"` | Apelido do AssetForge no gateway para os modelos de texto. |
+| `ASSETFORGE_LLM_GATEWAY_TIMEOUT_S` | `float` | `Field(default=300.0, ge=5.0, le=900.0)` | Tempo limite de uma chamada ao gateway, em segundos. |
+| `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` | `int` | `Field(default=3072, ge=0, le=32768)` | Tokens somados ao limite de cada resposta, porque modelos de raciocínio pensam antes de responder. |
+| `ASSETFORGE_LLM_GATEWAY_ONLY` | `bool` | `True` | `true`: com o gateway configurado, os serviços de visão locais e as chaves diretas do Gemini/Grok não são usados. |
 | `ASSETFORGE_DASHBOARD_DIR` | `Path / None` | `Field(default=None, description="Serve a built dashboard from this folder")` | Pasta com o painel compilado que a API serve. Vazio = só a API. |
