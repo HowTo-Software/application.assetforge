@@ -919,3 +919,10 @@ Pedido do dono: enviar arquivos compactados de até 5 GB com imagens (assets do 
 * Falta no gateway (operador): criar a chave do time **AssetForge** e os apelidos `assetforge-vision` / `assetforge` em `litellm.yaml`
   (`model_group_alias`); sem isso `/vision/status` mostra `ready: false` e o motivo. Testes: `tests/integration/test_litellm_gateway.py`.
 * Fora do gateway ainda: `reference.generate` (Z-Image) e a reconstrução nos workers de GPU.
+
+## Servidor MCP para agentes de IA (2026-12-12)
+* `integrations/mcp/assetforge_mcp` (SDK `mcp` 2.x, `MCPServer`): ferramentas `find_assets`, `generate_3d`, `generate_3d_batch`, `job_status`, `get_model`, `queue`, `cancel_job`, `assetforge_status`. Cliente fino da API (login próprio, usuário operador `mcp-agent`).
+* Poupança: reaproveita por nome (ativo pronto ou job ativo), respostas compactas, espera dentro da chamada (`wait_seconds`, progresso), lote, motor escolhido por `/engines/recommend`, `.glb` fora do contexto (stdio: pasta do projeto; HTTP: link assinado).
+* Produção na 206: container `assetforge-mcp-1` (imagem `assetforge-mcp:local`, porta 8765, 0,25 CPU, 256 MB) via `~/assetforge-phase3/mcp.override.yml`; segredos em `~/assetforge-phase3/mcp.env` (600). Token também em `~/.assetforge/mcp.env` no PC do usuário (fora do Git).
+* Doc completa: `docs/pt-BR/14-mcp.md`. Testes: `tests/integration/test_mcp_server.py`. Requisitos: `requirements-mcp.txt`.
+* Estado ao fechar: os dois workers de GPU (4090 e Spark) estavam **desativados** no painel; pedidos ficam na fila com `waiting_because: desativado`.

@@ -18,6 +18,7 @@ pythonpath = [
   "pipeline/optimization",
   "pipeline/export",
   "packages/asset-contract",
+  "integrations/mcp",
 ]
 testpaths = ["tests"]
 markers = [

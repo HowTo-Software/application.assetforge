@@ -24,7 +24,7 @@ def test_generated_references_are_current():
 def test_both_languages_have_same_number_of_documents():
     en = sorted(p.name[:2] for p in (ROOT / "docs/en").glob("[0-9]*.md"))
     pt = sorted(p.name[:2] for p in (ROOT / "docs/pt-BR").glob("[0-9]*.md"))
-    assert en == pt and len(en) == 13
+    assert en == pt and len(en) == 14
 
 
 def test_relative_links_resolve():
