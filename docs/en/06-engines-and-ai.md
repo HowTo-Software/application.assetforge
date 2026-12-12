@@ -38,7 +38,7 @@ and it still has to be recognisable, so after the engine finishes the worker run
 | `bake_normals` | `true` | Bake the master's detail into a normal map. |
 | `keep_master` | `false` | Also store the dense mesh as `master.glb` (large). |
 
-Presets in the dashboard: **Low poly** 3,000 · **Mid poly** 10,000 (default) · **Detailed** 30,000 · **No reduction**. Choose **Custom value…** to type any budget from 200 to 500,000 triangles.
+Presets in the dashboard: **Low poly** 3,000 · **Mid poly** 10,000 (default) · **Detailed** 30,000 · **High quality** 100,000 / 500,000 · **No reduction** (the engine's own dense mesh). Choose **Custom value…** to type any budget from 200 to 2,000,000 triangles. With a budget set you can also pick the final texture (512–8192 px), turn the baked normal map off and keep the dense mesh as `master.glb`. A budget above the engine mesh just remaps and retextures it.
 Measured on a synthetic 287 k-triangle textured model: 10,000 triangles, 1 MB GLB, mean deviation 0.04 % of the diagonal, 10 s on a laptop CPU.
 The stage needs `fast-simplification`, `xatlas` and `scipy` (`requirements-lowpoly.txt`, installed in the engine worker image). A worker advertises
 the feature `engine.polygon-budget` only when they are importable, and the scheduler only gives it jobs from this version on — so an

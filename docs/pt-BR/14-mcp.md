@@ -15,7 +15,7 @@ O servidor MCP (`integrations/mcp`) deixa um agente de IA (Claude Code, Codex, C
 | Ferramenta | Para quê |
 |---|---|
 | `find_assets(query)` | Procura na Biblioteca por nome/id/categoria. Use antes de gerar. |
-| `generate_3d(name, prompt \| image, triangles=10000, category, wait_seconds, machines)` | Gera **um** modelo texturizado e low-poly a partir de texto ou de uma imagem. `triangles`: 3000 low poly, 10000 mid poly, até 500000; `0` = malha bruta do motor. |
+| `generate_3d(name, prompt \| image, triangles=10000, category, wait_seconds, machines, texture_size=2048, normal_map=true, keep_master=false)` | Gera **um** modelo texturizado a partir de texto ou de uma imagem. `triangles`: 3000 low poly, 10000 mid poly, até 2000000 (100000+ = alta qualidade); `texture_size` 512–8192; `keep_master` guarda também a malha densa; `0` = malha bruta do motor. |
 | `generate_3d_batch(items, triangles, wait_seconds)` | Vários modelos em uma chamada. |
 | `job_status(job_ids, wait_seconds)` | Estado/progresso; com `wait_seconds` espera terminar. Traz `waiting_because` quando está na fila (outro job, máquina desativada, sem memória...). |
 | `get_model(asset_id)` | Entrega um modelo já existente (arquivo ou link). |

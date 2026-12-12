@@ -410,7 +410,7 @@ def _check_budget(value: int) -> int:
     return value
 
 
-PolygonBudget = Annotated[int, Field(ge=0, le=500_000), AfterValidator(_check_budget)]
+PolygonBudget = Annotated[int, Field(ge=0, le=2_000_000), AfterValidator(_check_budget)]
 
 
 class ShipmentCreate(BaseModel):

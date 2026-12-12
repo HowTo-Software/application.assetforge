@@ -53,8 +53,8 @@ def slug(text: str) -> str:
 
 
 def check_triangles(value: int) -> int:
-    if value != 0 and not 200 <= value <= 500_000:
-        raise AssetForgeError("triangles deve ser 0 (malha bruta do motor) ou de 200 a 500000")
+    if value != 0 and not 200 <= value <= 2_000_000:
+        raise AssetForgeError("triangles deve ser 0 (malha bruta do motor) ou de 200 a 2000000")
     return int(value)
 
 
@@ -154,12 +154,12 @@ def build_server(cfg: Config, client: Client | None = None) -> MCPServer:
         return view
 
     async def create(name: str, prompt: str | None, image: str | None, triangles: int, category: str, seed: int, machines: list[str],
-                     priority: int) -> dict[str, Any]:
+                     priority: int, quality: dict[str, Any] | None = None) -> dict[str, Any]:
         if bool(prompt) == bool(image):
             raise AssetForgeError("informe exatamente um entre `prompt` (texto) e `image` (imagem de referência)")
         triangles = check_triangles(triangles)
         base = {"name": name, "job_type": "experimental.reconstruct", "priority": priority, "machines": machines, "tags": ["mcp"]}
-        params: dict[str, Any] = {"category": category, "resolution": 1024, "seed": seed, "polygon_budget": triangles}
+        params: dict[str, Any] = {"category": category, "resolution": 1024, "seed": seed, "polygon_budget": triangles, **(quality or {})}
         if prompt:
             params.update(engine=await pick_engine("text", category, machines), references={}, prompt=prompt.strip())
             return await api.json("POST", "/studio/text", json={**base, "params": params})
@@ -168,11 +168,12 @@ def build_server(cfg: Config, client: Client | None = None) -> MCPServer:
         return await api.json("POST", "/jobs", json={**base, "params": params})
 
     async def generate(name: str, prompt: str | None, image: str | None, triangles: int, category: str, seed: int, wait_seconds: int,
-                       machines: list[str], reuse: bool, priority: int, ctx: Context | None) -> dict[str, Any]:
+                       machines: list[str], reuse: bool, priority: int, ctx: Context | None,
+                       quality: dict[str, Any] | None = None) -> dict[str, Any]:
         found = await existing_work(name) if reuse else None
         if found and "asset" in found:
             return {"state": "succeeded", "done": True, "reused": True, "model": await asset_result(found["asset"]["id"], download=True)}
-        job = found["job"] if found else await create(name, prompt, image, triangles, category, seed, machines, priority)
+        job = found["job"] if found else await create(name, prompt, image, triangles, category, seed, machines, priority, quality)
         if wait_seconds > 0:
             job = (await wait_for([job["id"]], wait_seconds, ctx))[0]
         out = await finish(job, download=True)
@@ -191,14 +192,20 @@ def build_server(cfg: Config, client: Client | None = None) -> MCPServer:
     @server.tool()
     async def generate_3d(name: str, prompt: str | None = None, image: str | None = None, triangles: int = 10000, category: str = "auto",
                           seed: int = 1, wait_seconds: int = 0, machines: list[str] | None = None, reuse: bool = True, priority: int = 0,
+                          texture_size: int = 2048, normal_map: bool = True, keep_master: bool = False,
                           ctx: Context | None = None) -> dict[str, Any]:
         """Generate ONE textured low-poly 3D model (GLB) from a text `prompt` or a reference `image` (URL, base64, or a local path in stdio mode).
 
         name: stable name of the asset (an existing model or active job with the same name is reused, not regenerated).
-        triangles: polygon budget of the delivered model: 3000 low poly, 10000 mid poly (default), up to 500000; 0 keeps the engine's dense mesh.
+        triangles: polygon budget of the delivered model: 3000 low poly, 10000 mid poly (default), up to 2000000 (100000+ = high quality); 0 keeps the engine's dense mesh.
         category: auto | prop | vehicle | npc | building. wait_seconds: wait up to this long (max 900) for the result inside this call.
+        texture_size: texture of the delivered model, 512/1024/2048/4096/8192 (default 2048). normal_map: bake the detail of the dense mesh into a normal map (default true).
+        keep_master: also keep the dense engine mesh as a second file in the library (large).
         machines: restrict to ["4090"] and/or ["spark"]. Returns the result (with `path` or `download_url`) when done, else the job to follow."""
-        return await generate(name, prompt, image, triangles, category, seed, wait_seconds, machines or [], reuse, priority, ctx)
+        if texture_size not in (512, 1024, 2048, 4096, 8192):
+            raise AssetForgeError("texture_size deve ser 512, 1024, 2048, 4096 ou 8192")
+        quality = {"lowpoly_texture_size": texture_size, "bake_normals": normal_map, "keep_master": keep_master}
+        return await generate(name, prompt, image, triangles, category, seed, wait_seconds, machines or [], reuse, priority, ctx, quality)
 
     @server.tool()
     async def generate_3d_batch(items: list[BatchItem], triangles: int = 10000, category: str = "auto", wait_seconds: int = 0,

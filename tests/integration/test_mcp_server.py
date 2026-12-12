@@ -130,7 +130,7 @@ def test_image_is_uploaded_as_a_reference(client, admin, make_server):
 
 def test_bad_requests_are_explained(make_server):
     server = make_server()
-    assert "200 a 500000" in _error(server, "generate_3d", {"name": "x", "prompt": "uma coisa", "triangles": 100})
+    assert "200 a 2000000" in _error(server, "generate_3d", {"name": "x", "prompt": "uma coisa", "triangles": 100})
     assert "exatamente um" in _error(server, "generate_3d", {"name": "x"})
     assert "exatamente um" in _error(server, "generate_3d", {"name": "x", "prompt": "a", "image": "http://x"})
     assert "caminhos locais" in _error(make_server(local=False), "generate_3d", {"name": "y", "image": "/etc/passwd"})

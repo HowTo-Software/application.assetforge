@@ -15,7 +15,7 @@ The MCP server (`integrations/mcp`) lets an AI agent (Claude Code, Codex, Cursor
 | Tool | Purpose |
 |---|---|
 | `find_assets(query)` | Search the Library by name/id/category. Use before generating. |
-| `generate_3d(name, prompt \| image, triangles=10000, category, wait_seconds, machines)` | Generate **one** textured low-poly model from text or an image. `triangles`: 3000 low poly, 10000 mid poly, up to 500000; `0` = the engine's raw mesh. |
+| `generate_3d(name, prompt \| image, triangles=10000, category, wait_seconds, machines, texture_size=2048, normal_map=true, keep_master=false)` | Generate **one** textured model from text or an image. `triangles`: 3000 low poly, 10000 mid poly, up to 2000000 (100000+ = high quality); `texture_size` 512–8192; `keep_master` also keeps the dense mesh; `0` = the engine's raw mesh. |
 | `generate_3d_batch(items, triangles, wait_seconds)` | Several models in one call. |
 | `job_status(job_ids, wait_seconds)` | State/progress; with `wait_seconds` it waits for completion. Carries `waiting_because` while queued (another job, machine disabled, not enough memory...). |
 | `get_model(asset_id)` | Deliver an existing model (file or link). |
