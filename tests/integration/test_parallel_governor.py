@@ -73,3 +73,21 @@ def test_queue_state_reports_each_gpu_and_its_measured_levels(client, admin, mak
     make_worker(kind="nvidia", features=("engine.trellis2-gguf",), name="gpu-x")
     gpus = client.get(f"{API}/queue/state", headers=admin).json()["gpus"]
     assert gpus == [{"worker": "gpu-x", "running": 0, "max_parallel": 4, "by_parallelism": {}}]
+
+
+def test_a_level_that_crashes_jobs_is_not_a_fast_level(app):
+    now = utcnow()
+    with app.state.db.session() as db:
+        w = _worker(db)
+        job = Job(job_type="experimental.reconstruct")
+        t = now - timedelta(hours=5)
+        for i in range(5):
+            _attempt(db, w, t + timedelta(minutes=10 * i), 100)  # solo: 36 jobs/h
+        t2 = now - timedelta(hours=2)
+        for i in range(4):  # pairs finish quickly when they work (60 jobs/h if all worked) but half of them crash
+            _attempt(db, w, t2 + timedelta(minutes=10 * i), 120)
+            _attempt(db, w, t2 + timedelta(minutes=10 * i, seconds=5), 120, outcome="failed")
+        prof = concurrency_profile(db, w.id, "experimental.reconstruct", now)
+        assert prof[2]["failed"] == 4 and prof[2]["n"] == 4 and round(prof[2]["jobs_per_hour"]) == 30  # 60/h x 50% success
+        why = parallel_gate(db, job, w, _fake_running(1), now, 4)
+        assert why and "4 falha(s)" in why

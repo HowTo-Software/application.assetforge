@@ -44,26 +44,38 @@ GAIN = 1.05  # running one more job at a time must raise the jobs/hour by at lea
 
 def concurrency_profile(db, worker_id: str, job_type: str, now, hours: int = 24) -> dict[int, dict]:
     """What this worker really achieved at each level of parallelism over the last ``hours``: for every finished attempt of ``job_type`` the most jobs it ever
-    shared the worker with, grouped by that level -> {level: {"n", "median_seconds", "jobs_per_hour"}}."""
+    shared the worker with, grouped by that level -> {level: {"n", "failed", "median_seconds", "jobs_per_hour"}}. ``jobs_per_hour`` is the throughput of the
+    jobs that SUCCEEDED (a level that crashes jobs is not a fast level), so it already discounts the failures."""
     since = now - timedelta(hours=hours)
     spans = db.execute(select(JobAttempt.started_at, JobAttempt.finished_at, JobAttempt.outcome, Job.job_type)
                        .join(Job, Job.id == JobAttempt.job_id)
                        .where(JobAttempt.worker_id == worker_id, or_(JobAttempt.finished_at.is_(None), JobAttempt.finished_at >= since))
                        .order_by(JobAttempt.id.desc()).limit(400)).all()
     ends = [(s, f or now) for s, f, _, _ in spans]
-    groups: dict[int, list[float]] = {}
+    ok: dict[int, list[float]] = {}
+    failed: dict[int, int] = {}
     for (s, f, outcome, kind), (_, end) in zip(spans, ends, strict=True):
-        if outcome != "succeeded" or kind != job_type or f is None:
+        if kind != job_type or f is None or outcome not in ("succeeded", "failed", "abandoned"):
             continue
         starts = [s] + [os_ for os_, oe in ends if s < os_ < end and oe > os_]
-        level = max(sum(1 for os_, oe in ends if os_ <= t < oe) for t in starts)
-        groups.setdefault(max(1, level), []).append((f - s).total_seconds())
-    return {k: {"n": len(v), "median_seconds": median(v), "jobs_per_hour": 3600 * k / max(1.0, median(v))} for k, v in groups.items()}
+        level = max(1, max(sum(1 for os_, oe in ends if os_ <= t < oe) for t in starts))
+        if outcome == "succeeded":
+            ok.setdefault(level, []).append((f - s).total_seconds())
+        else:
+            failed[level] = failed.get(level, 0) + 1
+    out = {}
+    for k in set(ok) | set(failed):
+        n, bad = len(ok.get(k, [])), failed.get(k, 0)
+        med = median(ok[k]) if n else 0.0
+        out[k] = {"n": n, "failed": bad, "median_seconds": med,
+                  "jobs_per_hour": 3600 * k / max(1.0, med) * n / (n + bad) if n else 0.0}
+    return out
 
 
 def parallel_gate(db, job, worker, running: list, now, max_parallel: int) -> str | None:
     """Why one more job must NOT start on this GPU right now although memory would allow it (None = go ahead). It is a throughput governor: it lets the
-    parallelism grow while measured jobs/hour keep rising and stops where it does not (a saturated GPU gains nothing from more jobs)."""
+    parallelism grow while measured jobs/hour keep rising and stops where it does not (a saturated GPU gains nothing from more jobs, and a level that
+    crashes jobs loses throughput to the retries)."""
     k = len(running)
     if k == 0:
         return None
@@ -71,8 +83,10 @@ def parallel_gate(db, job, worker, running: list, now, max_parallel: int) -> str
         return f"limite de {max(1, max_parallel)} job(s) simultâneo(s) nesta GPU"
     profile = concurrency_profile(db, worker.id, job.job_type, now)
     lower, upper = profile.get(k), profile.get(k + 1)
-    if lower and upper and lower["n"] >= MIN_SAMPLES and upper["n"] >= MIN_SAMPLES and upper["jobs_per_hour"] < GAIN * lower["jobs_per_hour"]:
-        return (f"rodar {k + 1} ao mesmo tempo não aumentou a vazão ({upper['jobs_per_hour']:.0f} contra {lower['jobs_per_hour']:.0f} jobs/h); "
+    if lower and upper and lower["n"] + lower["failed"] >= MIN_SAMPLES and upper["n"] + upper["failed"] >= MIN_SAMPLES \
+            and upper["jobs_per_hour"] < GAIN * lower["jobs_per_hour"]:
+        broke = f", {upper['failed']} falha(s)" if upper["failed"] else ""
+        return (f"rodar {k + 1} ao mesmo tempo não aumentou a vazão ({upper['jobs_per_hour']:.0f} contra {lower['jobs_per_hour']:.0f} jobs/h{broke}); "
                 f"mantendo {k}")
     return None
 

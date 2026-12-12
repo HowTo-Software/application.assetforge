@@ -483,7 +483,7 @@ def queue_state(request: Request, db: Session = Depends(get_db)) -> dict:
         running = db.scalar(select(func.count()).select_from(Job).where(Job.worker_id == w.id, Job.status == "running")) or 0
         profile = concurrency_profile(db, w.id, "experimental.reconstruct", now)
         gpus.append({"worker": w.name, "running": running, "max_parallel": cap,
-                     "by_parallelism": {str(k): {"jobs": v["n"], "median_seconds": round(v["median_seconds"]), "jobs_per_hour": round(v["jobs_per_hour"], 1)}
+                     "by_parallelism": {str(k): {"jobs": v["n"], "failed": v["failed"], "median_seconds": round(v["median_seconds"]), "jobs_per_hour": round(v["jobs_per_hour"], 1)}
                                         for k, v in sorted(profile.items())}})
     return {"paused": bool(get_setting(db, "queue_paused", False)), "counts": counts, "gpus": gpus,
             "now": iso(now)}
