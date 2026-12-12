@@ -101,8 +101,9 @@ def admission(db, job, worker, running: list[Job], now) -> tuple[dict | None, st
         return need[resource] <= min(free - pending, capacity - held) - margin
 
     ram_margin = 12288 if unified else max(2048, total // 18)
+    busy = f"GPU ocupada com {len(running)} job(s) em execução; este entra quando terminar. " if running else ""
     if not fits("ram_mb", available, total, ram_margin):
-        return None, (f"RAM insuficiente: {available // 1024} GB livres, precisa de {(need['ram_mb'] + ram_margin) // 1024} GB "
+        return None, (busy + f"RAM insuficiente: {available // 1024} GB livres, precisa de {(need['ram_mb'] + ram_margin) // 1024} GB "
                       f"(inclui a margem de segurança)")
     if not unified:
         capacity = sample.get("vram_total_mb")
@@ -113,6 +114,6 @@ def admission(db, job, worker, running: list[Job], now) -> tuple[dict | None, st
         if (sample.get("utilization_percent") or 0) >= 95 and need["expected_seconds"] > 200:
             margin += 768
         if not fits("vram_mb", free, capacity, margin):
-            return None, (f"VRAM insuficiente: {(free or 0) // 1024} GB livres, precisa de "
+            return None, (busy + f"VRAM insuficiente: {(free or 0) // 1024} GB livres, precisa de "
                           f"{(need['vram_mb'] + margin) // 1024} GB (inclui a margem de segurança)")
     return {**job.requirements, **need}, None

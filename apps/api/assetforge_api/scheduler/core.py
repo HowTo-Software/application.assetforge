@@ -217,7 +217,9 @@ def wait_reason(db: Session, job: Job, settings: Settings, now: datetime | None 
         elif not worker_online(w, settings, now):
             reasons.append(f"{w.name}: offline")
         elif (why := incompatibility(job, w, reserved_for(db, w.id))) is not None:
-            if why.startswith("missing capabilities"):
+            if why.startswith("missing capabilities") and "engine.polygon-budget" in why:
+                reasons.append(f"{w.name}: worker desatualizado (sem a etapa low-poly); precisa ser atualizado")
+            elif why.startswith("missing capabilities"):
                 reasons.append(f"{w.name}: sem a capacidade {why.split(': ', 1)[1]}")
             elif why == "worker at max_concurrent_jobs":
                 reasons.append(f"{w.name}: ocupado com outro job")
