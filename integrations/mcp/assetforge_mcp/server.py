@@ -52,6 +52,14 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:60] or "model"
 
 
+def clean_id(value: str, prefix: str) -> str:
+    """Ids often arrive with a trailing newline/CR (Windows scripts, copy-paste): strip it and reject anything that is not an id."""
+    value = str(value).strip().strip("\"'")
+    if not re.fullmatch(prefix + r"_[0-9a-f]{6,32}", value):
+        raise AssetForgeError(f"id invalido: {value[:40]!r} (esperado {prefix}_...)")
+    return value
+
+
 def check_triangles(value: int) -> int:
     if value != 0 and not 200 <= value <= 2_000_000:
         raise AssetForgeError("triangles deve ser 0 (malha bruta do motor) ou de 200 a 2000000")
@@ -237,14 +245,14 @@ def build_server(cfg: Config, client: Client | None = None) -> MCPServer:
         `waiting_because` says why a queued job has not started (for example another job running or a machine without free memory)."""
         if not 1 <= len(job_ids) <= 20:
             raise AssetForgeError("informe de 1 a 20 job_ids")
-        jobs = await wait_for(job_ids, wait_seconds, ctx)
+        jobs = await wait_for([clean_id(j, "job") for j in job_ids], wait_seconds, ctx)
         views = [await finish(j, download=True) for j in jobs]
         return {"jobs": views, "all_done": all(v["done"] for v in views)}
 
     @server.tool()
     async def get_model(asset_id: str, download: bool = True) -> dict[str, Any]:
         """Get an existing model: saves its model.glb in the project folder (stdio) or returns a short-lived download_url (remote server)."""
-        return await asset_result(asset_id, download=download)
+        return await asset_result(clean_id(asset_id, "ast"), download=download)
 
     @server.tool()
     async def queue() -> dict[str, Any]:
@@ -259,6 +267,7 @@ def build_server(cfg: Config, client: Client | None = None) -> MCPServer:
     async def cancel_job(job_id: str) -> dict[str, Any]:
         """Cancel a queued or running job (stops spending the user's GPU time). A text request also queued its reference-image job: it is cancelled
         too, unless another waiting job still needs it."""
+        job_id = clean_id(job_id, "job")
         job = await api.json("POST", f"/jobs/{job_id}/cancel")
         cancelled = [job_id]
         for dep in (await api.json("GET", f"/jobs/{job_id}")).get("depends_on", []):
