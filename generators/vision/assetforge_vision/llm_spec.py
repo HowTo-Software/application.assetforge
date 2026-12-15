@@ -1,4 +1,4 @@
-"""Full building specification written by a cloud multimodal model (Gemini / Grok), plus the critique loop prompts.
+"""Full building specification written by a multimodal model behind the LiteLLM gateway, plus the critique loop prompts.
 
 The model fills a JSON document constrained by :data:`SPEC_SCHEMA` (JSON Schema, structured output). :func:`to_house_spec` converts it to the
 kit's ``HouseSpec`` dict and ``HouseSpec.from_dict`` validates every value. Nothing the model writes is executed: it can only choose values

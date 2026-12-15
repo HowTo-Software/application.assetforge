@@ -59,24 +59,26 @@ ficar irreconhecível com 3.000 triângulos, use 10.000 ou mais.
 determinística pela seed). Essa imagem alimenta um motor. Só as máquinas com os pesos do Z-Image executam esta etapa.
 
 ## Visão (leitura de imagens)
-Um modelo de visão-linguagem local (**Qwen2.5-VL**) roda como um pequeno serviço HTTP (`generators/vision`, `Dockerfile.vlm` para CPU e
-`Dockerfile.vlm-gpu` para GPU). Ele responde a duas tarefas: a antiga *describe*, estruturada, e a **identify**, de vocabulário aberto
-(assunto, descrição, faixa). A API tenta as URLs de `ASSETFORGE_VLM_URL` em ordem (GPU primeiro, CPU como reserva), autenticadas por
-`ASSETFORGE_VLM_TOKEN`. O serviço em CPU é lento; use-o apenas como rede de segurança.
+A leitura de imagens passa pelo gateway LiteLLM (abaixo), com o apelido `assetforge-vision`. Ela responde a duas tarefas: a antiga *describe*,
+estruturada, e a **identify**, de vocabulário aberto (assunto, descrição, faixa). O serviço local Qwen2.5-VL de `generators/vision`
+(`Dockerfile.vlm`, `Dockerfile.vlm-gpu`) fica só para benchmarks offline (`scripts/vlm`); a API não o chama mais. Para usar um modelo local,
+coloque-o atrás do gateway (por exemplo o Ollama da máquina de GPU) e aponte `assetforge-vision` para ele no `litellm.yaml`.
 
-## Gateway LiteLLM (toda consulta de IA passa por ele)
-Com `ASSETFORGE_LLM_GATEWAY_URL` e `ASSETFORGE_LLM_GATEWAY_KEY` definidos, **toda** consulta de IA da API vai para o gateway LiteLLM
-(protocolo OpenAI, `/v1/chat/completions`), o mesmo padrão do AI Stream Clipper:
+## Gateway LiteLLM (o único caminho da IA)
+`ASSETFORGE_LLM_GATEWAY_URL` e `ASSETFORGE_LLM_GATEWAY_KEY` são o **único** caminho para a IA: toda consulta de IA da API vai para o gateway
+LiteLLM (protocolo OpenAI, `/v1/chat/completions`), o mesmo padrão do AI Stream Clipper. Sem eles, as funções de IA ficam desligadas (o
+planejador de texto usa as regras determinísticas). Não existem mais chaves diretas do Gemini/Grok, URLs de visão locais nem planejador Ollama:
 
 * **Leitura de imagens** (Hank Assets, `/vision/*`): o gateway é a IA de visão (`device: gateway` em `/vision/status`). A mesma validação estrita
   de esquema vale; o que o modelo escreve nunca é executado.
 * **Planejador de texto** (`/plan`) e o **pool de chaves** (especificação por IA, revisão visual): o gateway vira uma chave gerenciada do tipo
-  `litellm`, criada e cifrada a partir do ambiente, com a maior prioridade e sem limite local (o gateway aplica os próprios orçamentos).
+  `litellm`, criada e cifrada a partir do ambiente, com a maior prioridade e sem limite local (o gateway aplica os próprios orçamentos). Outras
+  chaves de gateway (por exemplo um segundo gateway como reserva) podem ser cadastradas em **IA na nuvem**; um 429 ou orçamento esgotado põe a
+  chave em espera e a próxima é tentada. Chaves dos antigos provedores diretos que ainda estejam no banco aparecem como "provedor removido" e
+  nunca são usadas.
 * **Apelidos próprios**: o AssetForge só conhece `assetforge-vision` (imagens) e `assetforge` (texto). Quem opera o gateway troca o modelo real
   sem mexer no AssetForge (`model_group_alias` no `litellm.yaml`). Cada chamada reserva `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` (padrão 3072)
   além da resposta, porque modelos de raciocínio pensam antes.
-* **`ASSETFORGE_LLM_GATEWAY_ONLY=true`** (padrão): com o gateway configurado, os serviços de visão locais (`ASSETFORGE_VLM_URL`) e as chaves
-  diretas do Gemini/Grok não são usados; um pedido que exigia "gemini" é atendido pelo apelido do gateway. Com `false`, os locais viram reserva.
 * **Falha do gateway** nunca entrega dado sem validação: a leitura de imagem informa o erro, o planejador cai nas regras determinísticas.
 * A chave do gateway é segredo (nunca no Git nem em logs). `/vision/status` mostra se o gateway responde com a chave e se oferece os dois apelidos.
 * **Fora do gateway** (por enquanto): a geração de imagem por texto (`reference.generate`, Z-Image) e a reconstrução 3D rodam nos workers de GPU.

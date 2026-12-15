@@ -12,7 +12,7 @@
 | Login retorna **429** | Muitas senhas erradas para aquele usuário e endereço | Espere cinco minutos. |
 | A API não inicia em produção | Falta `SECRET_KEY`, ou `ADMIN_PASSWORD` na primeira inicialização | Defina no ambiente ([Configuração](13-configuration.md)). |
 | Envio falha ou trava | Limite de corpo do proxy, sem espaço em disco, hash divergente | As partes têm 8 MiB (abaixo dos limites comuns); libere disco (`ASSETFORGE_IMPORT_MIN_FREE_GB`); continue com `--resume`. |
-| Hank Assets sem leitura / "assunto" vazio | Serviço de visão fora do ar ou token divergente | Veja `GET /shipments/vision`, os logs do contêiner de visão e `ASSETFORGE_VLM_TOKEN`; tente o serviço reserva. |
+| Hank Assets sem leitura / "assunto" vazio | Gateway LiteLLM fora do ar, chave errada ou sem o apelido `assetforge-vision` | Veja `GET /shipments/vision` e `GET /vision/status`, `ASSETFORGE_LLM_GATEWAY_URL` / `ASSETFORGE_LLM_GATEWAY_KEY` e o apelido no `litellm.yaml` do gateway. |
 | `.blend` / `.fbx` recusados | Blender indisponível nesse worker | Instale o Blender ou use um worker que o tenha; o GLB continua funcionando. |
 | Imagem recusada na importação | Não é PNG/JPEG/WEBP, fora de 64–4096 px, acima de 10 MB, ou de um membro de arquivo recusado | Leia os avisos da remessa; corrija e envie de novo. |
 | Implantação em um nó central com limite de CPU é lenta ou arriscada | Reconstruir imagens grandes nele | Use o método de overlay fino ([Máquinas](07-maquinas-e-implantacao.md)). |

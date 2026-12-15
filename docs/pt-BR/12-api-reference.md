@@ -5,6 +5,22 @@ Gerada a partir do código por `scripts/docs/generate_reference.py` (não edite 
 Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo do usuário logado (viewer ⊂ operator ⊂ admin); **worker** = credencial de worker (`Authorization: Bearer <token do worker>`); **token** = token de download de vida curta (`?token=`, emitido após o login) ou token de registro de uso único.
 
 
+## ai
+
+| Método | Caminho | Acesso | Resumo |
+|---|---|---|---|
+| `DELETE` | `/ai/keys/{key_id}` | admin | delete key |
+| `GET` | `/ai/keys` | admin | list keys |
+| `GET` | `/ai/requests` | viewer | history |
+| `GET` | `/ai/settings` | viewer | read settings |
+| `GET` | `/ai/status` | viewer | For the Studio: is at least one key usable right now (without revealing anything about the keys)? |
+| `GET` | `/ai/usage` | viewer | usage |
+| `PATCH` | `/ai/keys/{key_id}` | admin | patch key |
+| `POST` | `/ai/keys` | admin | add key |
+| `POST` | `/ai/keys/{key_id}/test` | admin | test key |
+| `POST` | `/ai/models` | admin | Test a gateway key BEFORE saving it and list the models (aliases) it can use |
+| `PUT` | `/ai/settings` | admin | write settings |
+
 ## assets
 
 | Método | Caminho | Acesso | Resumo |
@@ -28,22 +44,6 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 | `POST` | `/auth/download-token` | viewer | Short-lived token for GET-only endpoints used where headers are impossible (<img>, WebGL loaders, SSE) |
 | `POST` | `/auth/login` | público | login |
 | `POST` | `/auth/users` | admin | create user |
-
-## cloud-ai
-
-| Método | Caminho | Acesso | Resumo |
-|---|---|---|---|
-| `DELETE` | `/ai/keys/{key_id}` | admin | delete key |
-| `GET` | `/ai/keys` | admin | list keys |
-| `GET` | `/ai/requests` | viewer | history |
-| `GET` | `/ai/settings` | viewer | read settings |
-| `GET` | `/ai/status` | viewer | For the Studio: is at least one key usable right now (without revealing anything about the keys)? |
-| `GET` | `/ai/usage` | viewer | usage |
-| `PATCH` | `/ai/keys/{key_id}` | admin | patch key |
-| `POST` | `/ai/keys` | admin | add key |
-| `POST` | `/ai/keys/{key_id}/test` | admin | test key |
-| `POST` | `/ai/models` | admin | Test a key BEFORE saving it and list the models it can use |
-| `PUT` | `/ai/settings` | admin | write settings |
 
 ## queue
 
@@ -82,7 +82,7 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 |---|---|---|---|
 | `GET` | `/shipments` | viewer | list shipments |
 | `GET` | `/shipments/engines` | viewer | engines |
-| `GET` | `/shipments/vision` | viewer | The vision AIs that can read the images (ASSETFORGE_VLM_URL lists them: GPU first, CPU as fallback) |
+| `GET` | `/shipments/vision` | viewer | The vision AIs that can read the images (only the LiteLLM gateway) |
 | `GET` | `/shipments/{shipment_id}` | viewer | get shipment detail |
 | `PATCH` | `/shipments/{shipment_id}` | operator | patch shipment |
 | `PATCH` | `/shipments/{shipment_id}/items/{item_id}` | operator | patch item |
@@ -108,7 +108,7 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 | `GET` | `/models` | viewer | AI models installed on workers (reported through capabilities). Empty until Milestone 2 workers exist |
 | `GET` | `/presets` | viewer | list presets |
 | `POST` | `/art-profiles` | operator | save art profile |
-| `POST` | `/plan` | viewer | Text description -> validated generator parameters (local LLM if configured, deterministic rules otherwise) |
+| `POST` | `/plan` | viewer | Text description -> validated generator parameters (LiteLLM gateway if configured, deterministic rules otherwise) |
 | `POST` | `/presets` | operator | save preset |
 
 ## uploads

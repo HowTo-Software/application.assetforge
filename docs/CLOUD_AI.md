@@ -1,5 +1,10 @@
 > **DOCUMENTO HISTÓRICO / HISTORICAL DOCUMENT.** Diário técnico de uma fase anterior; pode estar desatualizado. A documentação vigente está em [docs/pt-BR](pt-BR/README.md) e [docs/en](en/README.md). / Engineering log of an earlier phase; may be outdated. Current docs: [docs/en](en/README.md), [docs/pt-BR](pt-BR/README.md).
 
+> **Atualização:** os provedores diretos Gemini/Grok, o modo gratuito e a "permissão de uso pago" foram removidos. Toda a IA passa agora pelo
+> gateway LiteLLM (ver [docs/pt-BR/06-motores-e-ia.md](pt-BR/06-motores-e-ia.md)); `scripts/ai/gemini_compare.py` virou `scripts/ai/ai_compare.py`.
+> / **Update:** the direct Gemini/Grok providers, free-only mode and "allow paid usage" were removed; all AI now goes through the LiteLLM gateway
+> (see [docs/en/06-engines-and-ai.md](en/06-engines-and-ai.md)).
+
 # IA na nuvem (Gemini / Grok) — agente de modelagem procedural
 
 O AssetForge pode usar um modelo de visão **na nuvem** como "arquiteto": ele lê as imagens de referência, escreve a especificação completa do

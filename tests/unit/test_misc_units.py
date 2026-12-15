@@ -1,11 +1,9 @@
-import json
 from datetime import datetime, time
 
-import httpx
 import pytest
 from assetforge_api.security import LoginThrottle, create_jwt, decode_jwt, hash_password, verify_password
 from assetforge_api.storage import Storage, UnsafePath, safe_join, validate_relative
-from assetforge_procedural import plan_with_llm, plan_with_rules
+from assetforge_procedural import plan_with_rules
 from assetforge_procedural.planner import plan
 from assetforge_worker.policy import in_active_hours, lease_gate, parse_active_hours
 from assetforge_worker.resources import detect_gpus
@@ -36,29 +34,27 @@ def test_planner_unknown_text_is_flagged_not_invented():
     assert r.params == {"category": "house"} and r.confidence < 0.2 and r.notes
 
 
-def _llm_client(answer: str, status: int = 200) -> httpx.Client:
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        assert body["format"]["title"] == "BuildingParams" and body["options"]["temperature"] == 0
-        return httpx.Response(status, json={"message": {"content": answer}})
+def _complete(answer: str):
+    def complete(system: str, prompt: str, schema: dict) -> str:
+        assert schema["title"] == "BuildingParams" and "BuildingParams" not in prompt
+        return answer
 
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return complete
 
 
 def test_llm_planner_accepts_schema_valid_answer():
-    r = plan_with_llm("hospital", "http://llm", "m", client=_llm_client('{"category":"hospital","floors":5}'))
-    assert r.source == "llm" and r.params["floors"] == 5
+    r = plan("hospital", _complete('```json\n{"category":"hospital","floors":5}\n```'))
+    assert r.source == "llm" and r.params["floors"] == 5 and r.matched == ["llm:gateway"]
 
 
 @pytest.mark.parametrize("answer", ['{"category":"hospital","exec":"rm -rf /"}', '{"floors": 9999}', "not json"])
-def test_llm_planner_rejects_unsafe_or_invalid_answers(answer):
-    with pytest.raises(ValueError):
-        plan_with_llm("x", "http://llm", "m", client=_llm_client(answer))
+def test_llm_planner_falls_back_to_rules_on_unsafe_or_invalid_answers(answer):
+    r = plan("hospital moderno de 5 andares", _complete(answer))
+    assert r.source == "rules" and r.params["floors"] == 5 and any("LLM" in n for n in r.notes)
 
 
-def test_plan_falls_back_to_rules_when_llm_unreachable():
-    r = plan("hospital moderno de 5 andares", "http://127.0.0.1:9", "m")
-    assert r.source == "rules" and any("LLM" in n for n in r.notes)
+def test_plan_without_gateway_uses_rules():
+    assert plan("hospital moderno de 5 andares").source == "rules"
 
 
 # ----------------------------------------------------------------------------- worker policy

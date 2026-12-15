@@ -48,7 +48,7 @@ CPU do host abaixo do limite e nenhum processo da lista “ceder” em execuçã
 (núcleos/RAM) por node, editável no painel; Docker aplica limites rígidos. Jobs em andamento nunca são mortos pelo portão.
 
 **ADR‑007 — Planner texto→parâmetros.** `generators/procedural/planner.py`: regras determinísticas PT/EN (sempre
-disponíveis) + adaptador opcional para LLM **local** (Ollama‑compatível, `ASSETFORGE_LLM_URL/MODEL`) com saída restrita ao
+disponíveis) + adaptador opcional para LLM pelo **gateway LiteLLM** (apelido `assetforge`, `ASSETFORGE_LLM_GATEWAY_URL/KEY`) com saída restrita ao
 schema `BuildingParams` (`extra=forbid`): o modelo só escolhe parâmetros conhecidos; qualquer resposta inválida cai nas
 regras. O LLM nunca gera geometria nem código. Ver avaliação em ROADMAP.md.
 

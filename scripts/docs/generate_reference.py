@@ -69,21 +69,16 @@ DESCRIPTIONS = {
     "IMPORT_NICE": ("Operating-system niceness of those threads (Linux). 19 = lowest priority.", "Prioridade do sistema operacional dessas threads (Linux). 19 = a mais baixa."),
     "IMPORT_MIN_FREE_GB": ("An import is refused when the storage disk would drop below this free space.", "A importação é recusada se o disco de armazenamento ficaria com menos espaço livre que isso."),
     "BOOTSTRAP_ENROLLMENT_TOKENS": ("Comma-separated one-time enrollment tokens created at startup, so single-machine installs need no manual step.", "Tokens de registro de uso único (separados por vírgula) criados na inicialização, para que instalações em uma máquina não precisem de passo manual."),
-    "VLM_URL": ("Vision service URL(s), in order of preference (for example the GPU box first, the CPU container as fallback). Empty = image reading disabled.", "URL(s) do serviço de visão, em ordem de preferência (por exemplo a caixa de GPU primeiro e o contêiner de CPU como reserva). Vazio = leitura de imagens desligada."),
-    "VLM_TOKEN": ("Shared secret sent to the vision service(s).", "Segredo compartilhado enviado ao(s) serviço(s) de visão."),
-    "LLM_URL": ("Optional local Ollama-compatible server for the text planner. Never a cloud API.", "Servidor local opcional, compatível com Ollama, para o planejador de texto. Nunca uma API na nuvem."),
     "GPU_MAX_PARALLEL": ("Most jobs that may run at once on ONE GPU worker. The memory admission and a throughput governor (it keeps the level only while measured jobs/hour rise) decide how many really run.", "Máximo de jobs ao mesmo tempo em UM worker de GPU. A admissão por memória e um governador de vazão (mantém o nível só enquanto os jobs/hora medidos sobem) decidem quantos rodam de fato."),
-    "LLM_GATEWAY_URL": ("LiteLLM gateway URL (OpenAI protocol), e.g. `http://192.168.1.201:4000`. With the URL and the key, every AI consultation goes through it.", "URL do gateway LiteLLM (protocolo OpenAI), por exemplo `http://192.168.1.201:4000`. Com URL e chave, toda consulta de IA passa por ele."),
+    "LLM_GATEWAY_URL": ("LiteLLM gateway URL (OpenAI protocol), e.g. `http://192.168.1.201:4000`. With the URL and the key, every AI consultation goes through it; it is the only AI path, so empty = AI off.", "URL do gateway LiteLLM (protocolo OpenAI), por exemplo `http://192.168.1.201:4000`. Com URL e chave, toda consulta de IA passa por ele; é o único caminho da IA, então vazio = IA desligada."),
     "LLM_GATEWAY_KEY": ("AssetForge team key on the LiteLLM gateway. Secret: never commit it.", "Chave do time AssetForge no gateway LiteLLM. Segredo: nunca no Git."),
     "LLM_GATEWAY_VISION_MODEL": ("AssetForge's alias on the gateway for models that read images.", "Apelido do AssetForge no gateway para os modelos que leem imagens."),
     "LLM_GATEWAY_TEXT_MODEL": ("AssetForge's alias on the gateway for text models.", "Apelido do AssetForge no gateway para os modelos de texto."),
     "LLM_GATEWAY_TIMEOUT_S": ("Time limit of one gateway call, in seconds.", "Tempo limite de uma chamada ao gateway, em segundos."),
     "LLM_GATEWAY_REASONING_TOKENS": ("Tokens added to every answer budget because reasoning models think before answering.", "Tokens somados ao limite de cada resposta, porque modelos de raciocínio pensam antes de responder."),
-    "LLM_GATEWAY_ONLY": ("`true`: while the gateway is configured, local vision services and direct Gemini/Grok keys are not used.", "`true`: com o gateway configurado, os serviços de visão locais e as chaves diretas do Gemini/Grok não são usados."),
-    "LLM_MODEL": ("Model name used with `LLM_URL`.", "Nome do modelo usado com `LLM_URL`."),
     "DASHBOARD_DIR": ("Folder with the built dashboard that the API serves. Empty = API only.", "Pasta com o painel compilado que a API serve. Vazio = só a API."),
 }
-SECRETS = {"SECRET_KEY", "ADMIN_PASSWORD", "VLM_TOKEN", "BOOTSTRAP_ENROLLMENT_TOKENS"}
+SECRETS = {"SECRET_KEY", "ADMIN_PASSWORD", "LLM_GATEWAY_KEY", "BOOTSTRAP_ENROLLMENT_TOKENS"}
 LABELS = {"en": {"public": "public", "token": "token"}, "pt-BR": {"public": "público", "token": "token"}}
 ACCESS_NAMES = {"require_admin": "admin", "require_operator": "operator", "require_viewer": "viewer", "current_worker": "worker", "current_user": "viewer"}
 # Routes without a role guard that still need a credential (a short-lived download token in ``?token=`` or a one-time enrollment token).

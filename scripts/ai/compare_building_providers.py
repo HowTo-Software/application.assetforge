@@ -1,4 +1,4 @@
-"""Compare the building agent on the same ordered photographs and prompt in the central pool."""
+"""Run the building agent on the same ordered photographs and prompt through the central LiteLLM key pool."""
 
 import argparse
 import hashlib
@@ -8,6 +8,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from assetforge_api.ai.providers import PROVIDERS
 from assetforge_api.ai.router import AiRejected, AiRouter, NoKeyAvailable
 from assetforge_api.config import get_settings
 from assetforge_api.db import Database
@@ -32,14 +33,14 @@ def main() -> None:
     with Database(settings.database_url).session() as db:
         configured = set(db.scalars(select(AiKey.provider).where(AiKey.enabled.is_(True))))
         router = AiRouter(db, settings.resolved_secret())
-        for provider in ("gemini", "grok"):
+        for provider in sorted(PROVIDERS):
             if provider not in configured:
                 comparison["providers"][provider] = {"status": "not_configured"}
                 continue
             start = time.monotonic()
             try:
                 answer = router.generate_json("spec", llm_spec.SYSTEM, prompt, images, llm_spec.SPEC_SCHEMA,
-                                              llm_spec.PROMPT_VERSION, provider=provider)
+                                              llm_spec.PROMPT_VERSION)
             except (AiRejected, NoKeyAvailable):
                 comparison["providers"][provider] = {"status": "unavailable", "seconds": round(time.monotonic() - start, 2)}
                 continue

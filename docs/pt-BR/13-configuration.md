@@ -37,16 +37,11 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | `ASSETFORGE_IMPORT_NICE` | `int` | `19` | Prioridade do sistema operacional dessas threads (Linux). 19 = a mais baixa. |
 | `ASSETFORGE_IMPORT_MIN_FREE_GB` | `float` | `10.0` | A importação é recusada se o disco de armazenamento ficaria com menos espaço livre que isso. |
 | `ASSETFORGE_BOOTSTRAP_ENROLLMENT_TOKENS` | `str` | (vazio) | Tokens de registro de uso único (separados por vírgula) criados na inicialização, para que instalações em uma máquina não precisem de passo manual. 🔒 *segredo* |
-| `ASSETFORGE_VLM_URL` | `str` | (vazio) | URL(s) do serviço de visão, em ordem de preferência (por exemplo a caixa de GPU primeiro e o contêiner de CPU como reserva). Vazio = leitura de imagens desligada. |
-| `ASSETFORGE_VLM_TOKEN` | `str` | (vazio) | Segredo compartilhado enviado ao(s) serviço(s) de visão. 🔒 *segredo* |
-| `ASSETFORGE_LLM_URL` | `str` | (vazio) | Servidor local opcional, compatível com Ollama, para o planejador de texto. Nunca uma API na nuvem. |
-| `ASSETFORGE_LLM_MODEL` | `str` | (vazio) | Nome do modelo usado com `LLM_URL`. |
 | `ASSETFORGE_GPU_MAX_PARALLEL` | `int` | `Field(default=4, ge=1, le=16)` | Máximo de jobs ao mesmo tempo em UM worker de GPU. A admissão por memória e um governador de vazão (mantém o nível só enquanto os jobs/hora medidos sobem) decidem quantos rodam de fato. |
-| `ASSETFORGE_LLM_GATEWAY_URL` | `str` | (vazio) | URL do gateway LiteLLM (protocolo OpenAI), por exemplo `http://192.168.1.201:4000`. Com URL e chave, toda consulta de IA passa por ele. |
-| `ASSETFORGE_LLM_GATEWAY_KEY` | `str` | `Field(default="", repr=False)` | Chave do time AssetForge no gateway LiteLLM. Segredo: nunca no Git. |
+| `ASSETFORGE_LLM_GATEWAY_URL` | `str` | (vazio) | URL do gateway LiteLLM (protocolo OpenAI), por exemplo `http://192.168.1.201:4000`. Com URL e chave, toda consulta de IA passa por ele; é o único caminho da IA, então vazio = IA desligada. |
+| `ASSETFORGE_LLM_GATEWAY_KEY` | `str` | `Field(default="", repr=False)` | Chave do time AssetForge no gateway LiteLLM. Segredo: nunca no Git. 🔒 *segredo* |
 | `ASSETFORGE_LLM_GATEWAY_VISION_MODEL` | `str` | `"assetforge-vision"` | Apelido do AssetForge no gateway para os modelos que leem imagens. |
 | `ASSETFORGE_LLM_GATEWAY_TEXT_MODEL` | `str` | `"assetforge"` | Apelido do AssetForge no gateway para os modelos de texto. |
 | `ASSETFORGE_LLM_GATEWAY_TIMEOUT_S` | `float` | `Field(default=300.0, ge=5.0, le=900.0)` | Tempo limite de uma chamada ao gateway, em segundos. |
 | `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` | `int` | `Field(default=3072, ge=0, le=32768)` | Tokens somados ao limite de cada resposta, porque modelos de raciocínio pensam antes de responder. |
-| `ASSETFORGE_LLM_GATEWAY_ONLY` | `bool` | `True` | `true`: com o gateway configurado, os serviços de visão locais e as chaves diretas do Gemini/Grok não são usados. |
 | `ASSETFORGE_DASHBOARD_DIR` | `Path / None` | `Field(default=None, description="Serve a built dashboard from this folder")` | Pasta com o painel compilado que a API serve. Vazio = só a API. |
