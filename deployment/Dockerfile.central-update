@@ -1,0 +1,27 @@
+# Thin update of a running central image (API + dashboard): the new code and dashboard on top of the image that is running now.
+# Little CPU on the central node: pip only adds what is missing, nothing else is rebuilt. Used by scripts/ops/deploy_api.sh.
+#   docker build -f deployment/Dockerfile.central-update --build-arg BASE=<running image> -t assetforge-central:<tag> .
+ARG BASE
+FROM node:22-slim AS dashboard
+WORKDIR /build
+COPY apps/dashboard/package.json apps/dashboard/package-lock.json ./
+RUN npm ci
+COPY apps/dashboard/ ./
+RUN npm run build
+
+FROM ${BASE}
+USER root
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install -r /tmp/requirements.txt && rm /tmp/requirements.txt \
+    && rm -rf /app/apps/api /app/generators /app/pipeline /app/packages /app/dashboard-dist
+COPY apps/api /app/apps/api
+COPY generators/procedural /app/generators/procedural
+COPY generators/vision /app/generators/vision
+COPY generators/intel_ai /app/generators/intel_ai
+COPY generators/mesh /app/generators/mesh
+COPY pipeline /app/pipeline
+COPY packages /app/packages
+COPY --from=dashboard /build/dist /app/dashboard-dist
+ENV PYTHONPATH=/app/apps/api:/app/generators/procedural:/app/generators/vision:/app/generators/intel_ai:/app/generators/mesh:/app/pipeline/validation:/app/pipeline/optimization:/app/pipeline/export:/app/packages/asset-contract \
+    ASSETFORGE_DASHBOARD_DIR=/app/dashboard-dist ASSETFORGE_STORAGE_ROOT=/data/storage
+USER assetforge
