@@ -35,6 +35,9 @@ interface Recipe {
   mesh_scale?: number;
   skip_decimation?: boolean;
   polygon_budget?: number;
+  lowpoly_texture_size?: number;
+  bake_normals?: boolean;
+  keep_master?: boolean;
   use_native_threads?: boolean;
   prepared_inputs?: boolean;
   archived_projection?: { camera_angle_x: number; transforms: Record<string, number[][]> };
@@ -136,6 +139,9 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const [texture, setTexture] = useState(recipe?.texture_size ?? 4096);
   const [seed, setSeed] = useState(recipe?.seed ?? 1);
   const [budget, setBudget] = useState(recipe?.polygon_budget ?? 10000);
+  const [finalTexture, setFinalTexture] = useState(recipe?.lowpoly_texture_size ?? 2048);
+  const [bakeNormals, setBakeNormals] = useState(recipe?.bake_normals ?? true);
+  const [keepMaster, setKeepMaster] = useState(recipe?.keep_master ?? false);
   const [structure, setStructure] = useState(recipe?.structure_guidance === undefined ? 7.5 : recipe.structure_guidance);
   const [shape, setShape] = useState(recipe?.shape_guidance === undefined ? 7.5 : recipe.shape_guidance);
   const [angle, setAngle] = useState(recipe?.three_quarter_angle ?? 45);
@@ -180,7 +186,8 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const hasImages = batchMode ? batchFiles.length > 0 : !!generatedSource || !!engine?.views.every((view) => files[view] || existing?.[view]);
   const options = { engine: engineId, category, resolution, max_tokens: tokens, seed, texture_size: texture,
     structure_guidance: structure, shape_guidance: shape, mesh_scale: scale, three_quarter_angle: angle,
-    skip_decimation: skipDecimation, polygon_budget: budget };
+    skip_decimation: skipDecimation, polygon_budget: budget,
+    lowpoly_texture_size: finalTexture, bake_normals: bakeNormals, keep_master: keepMaster };
   const create = useMutation({
     mutationFn: async () => {
       if (!engine || unavailable) throw new Error(t("Selecione um motor e um worker disponível."));
@@ -344,6 +351,13 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
               .map((value) => <option key={value} value={value}>{value}</option>)}
           </select></label>
           <PolygonBudget value={budget} onChange={setBudget} />
+          {budget > 0 && <>
+            <label>{t("Textura do modelo final (px)")}<select value={finalTexture} onChange={(event) => setFinalTexture(Number(event.target.value))}>
+              {[512, 1024, 2048, 4096, 8192].map((value) => <option key={value} value={value}>{value}</option>)}
+            </select></label>
+            <label className="af-check"><input type="checkbox" checked={bakeNormals} onChange={(event) => setBakeNormals(event.target.checked)} />{t("Assar mapa de normais")}</label>
+            <label className="af-check"><input type="checkbox" checked={keepMaster} onChange={(event) => setKeepMaster(event.target.checked)} />{t("Guardar também a malha densa (master.glb)")}</label>
+          </>}
           <label>{t("Textura (px)")}<select value={texture} onChange={(event) => setTexture(Number(event.target.value))}>
             {[512, 1024, 2048, 4096, 8192, 16384].map((value) => <option key={value} value={value}>{value}</option>)}
           </select></label>

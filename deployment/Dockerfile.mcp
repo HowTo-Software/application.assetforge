@@ -1,0 +1,13 @@
+# Servidor MCP do AssetForge (transporte HTTP, protegido por token). Pequeno: so conversa com a API.
+# Build (a partir da raiz do repositorio):  docker build -f deployment/Dockerfile.mcp -t assetforge-mcp:local .
+FROM python:3.12-slim
+RUN useradd --create-home --uid 10001 mcp
+COPY requirements-mcp.txt /tmp/requirements-mcp.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-mcp.txt
+COPY integrations/mcp/assetforge_mcp /app/assetforge_mcp
+WORKDIR /app
+ENV PYTHONPATH=/app PYTHONUNBUFFERED=1
+USER mcp
+EXPOSE 8765
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=3)"
+CMD ["python", "-m", "assetforge_mcp", "--transport", "http", "--host", "0.0.0.0", "--port", "8765"]
