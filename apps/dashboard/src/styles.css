@@ -1871,3 +1871,12 @@ tr.selected td {
 .hank-edit { display: grid; gap: 6px; }
 .hank-warn { font-size: 12px; }
 @media (max-width: 900px) { .hank-upload { grid-template-columns: 1fr; } }
+.hank-folder { display: grid; gap: 10px; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--border); }
+.hank-folder h2 { display: flex; gap: 8px; align-items: center; margin: 0; }
+.hank-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.hank-crumbs span { display: inline-flex; align-items: center; }
+.hank-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px; max-height: 280px; overflow: auto; }
+.hank-folder-row { display: flex; gap: 6px; align-items: center; justify-content: flex-start; text-align: left; }
+.hank-folder-row > span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hank-folder-row .muted { display: inline-flex; gap: 3px; align-items: center; font-size: 11px; }
+.hank-folder select { width: auto; min-width: 160px; }

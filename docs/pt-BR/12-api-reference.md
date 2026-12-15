@@ -82,11 +82,14 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 |---|---|---|---|
 | `GET` | `/shipments` | viewer | list shipments |
 | `GET` | `/shipments/engines` | viewer | engines |
+| `GET` | `/shipments/sources` | viewer | Read-only folders this server can import from (ASSETFORGE_IMPORT_SOURCES) |
+| `GET` | `/shipments/sources/{source}` | viewer | Sub-folders of a source folder with how many images and meshes each one holds |
 | `GET` | `/shipments/vision` | viewer | The LiteLLM models that can read the images: the ones the AssetForge key lists, the default alias first |
 | `GET` | `/shipments/{shipment_id}` | viewer | get shipment detail |
 | `PATCH` | `/shipments/{shipment_id}` | operator | patch shipment |
 | `PATCH` | `/shipments/{shipment_id}/items/{item_id}` | operator | patch item |
 | `POST` | `/shipments` | operator | create shipment |
+| `POST` | `/shipments/from-folder` | operator | A shipment from a source folder: images -> items, meshes -> Library. The source is only read |
 | `POST` | `/shipments/{shipment_id}/cancel` | operator | cancel |
 | `POST` | `/shipments/{shipment_id}/enqueue` | operator | enqueue |
 | `POST` | `/shipments/{shipment_id}/items/assign` | operator | bulk assign |

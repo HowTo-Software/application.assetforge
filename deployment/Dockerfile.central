@@ -12,6 +12,8 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     PYTHONPATH=/app/apps/api:/app/generators/procedural:/app/generators/vision:/app/generators/intel_ai:/app/generators/mesh:/app/pipeline/validation:/app/pipeline/optimization:/app/pipeline/export:/app/packages/asset-contract
 WORKDIR /app
+# assimp converts FBX meshes imported from a source folder into GLB (apps/api/assetforge_api/folder_import.py)
+RUN apt-get update && apt-get install -y --no-install-recommends assimp-utils && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
 COPY apps/api apps/api

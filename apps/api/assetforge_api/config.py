@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     import_max_uncompressed_gb: float = 20.0  # sum of declared member sizes (zip-bomb guard)
     import_workers: int = 1  # extraction/validation threads in the API process
     import_nice: int = 19  # OS niceness of those threads (Linux); keeps the API host responsive
+    # read-only folders the API may import from, "name=/path" comma separated (e.g. "clone-z=/data/sources/clone-z": a NAS share
+    # mounted into the API container by scripts/ops/nas_source.sh). Empty = folder import off.
+    import_sources: str = ""
+    import_max_mesh_mb: int = 1024  # a bigger mesh file in a source folder is skipped
     import_min_free_gb: float = 10.0  # refuse an upload/extraction if the storage disk would drop below this
     # comma-separated one-time worker enrollment tokens created at startup (single-node installs: no manual dashboard step)
     bootstrap_enrollment_tokens: str = ""

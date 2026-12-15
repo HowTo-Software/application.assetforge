@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, getToken } from "../api";
 import { uploadInChunks } from "../chunkUpload";
+import { FolderImport } from "../components/FolderImport";
 import { PolygonBudget } from "../components/PolygonBudget";
 import { MachinePicker, machinesLabel, type Machine } from "../components/MachinePicker";
 import { Empty, ErrorNote, Progress } from "../components/ui";
@@ -25,7 +26,8 @@ interface Item {
 }
 interface Shipment {
   id: string; name: string; status: string; engine: string; options?: { machines?: Machine[]; vision?: string | number | null; polygon_budget?: number }; error: string | null; created_at: string | null;
-  progress: { phase?: string; assets_done?: number; assets_total?: number; images?: number; ignored?: number; rejected_members?: number; duplicates?: number; analysis?: string; notes?: string[]; archive_deleted?: boolean };
+  progress: { phase?: string; assets_done?: number; assets_total?: number; images?: number; ignored?: number; rejected_members?: number; duplicates?: number; analysis?: string; notes?: string[]; archive_deleted?: boolean;
+    meshes_total?: number; meshes_done?: number; meshes_created?: number; meshes_updated?: number; meshes_unchanged?: number; meshes_failed?: number };
   item_counts: Record<string, number>;
   batch?: { total: number; finished: number; progress: number; counts: Record<string, number> };
   items?: Item[];
@@ -193,6 +195,9 @@ export function HankAssets() {
         </div>
       </section>
 
+      <FolderImport options={{ name, engine, vision, machines, polygon_budget: budget, auto_enqueue: autoEnqueue }}
+        onCreated={(id) => { setSelected(id); setName(""); refresh(); }} />
+
       <section className="hank-shipments">
         <h2>{t("Remessas")}</h2>
         {list.data?.length ? (
@@ -219,6 +224,7 @@ export function HankAssets() {
                 {s.progress.images ?? 0} {t("imagens")} · {s.progress.duplicates ?? 0} {t("duplicadas")} · {s.progress.rejected_members ?? 0} {t("recusadas")}
                 {s.progress.analysis ? ` · ${t("leitura")}: ${s.progress.analysis}` : ""}
                 {s.progress.archive_deleted ? ` · ${t("arquivo removido do servidor")}` : ""}
+                {s.progress.meshes_total ? ` · ${t("malhas para a Biblioteca")}: ${s.progress.meshes_done ?? 0}/${s.progress.meshes_total} (${t("{0} novas, {1} atualizadas, {2} iguais, {3} com erro", s.progress.meshes_created ?? 0, s.progress.meshes_updated ?? 0, s.progress.meshes_unchanged ?? 0, s.progress.meshes_failed ?? 0)})` : ""}
               </p>
             </div>
             <div className="row wrap" style={{ gap: 8 }}>

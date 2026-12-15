@@ -48,3 +48,12 @@ single-view).
 ASSETFORGE_PASSWORD=... python scripts/upload_archive.py batch.zip --url http://server:8000 --name "Hank batch" --engine auto --enqueue
 python scripts/upload_archive.py batch.zip --url ... --resume upl_xxxxxxxxxxxx     # resume an interrupted upload
 ```
+
+## Import from a NAS folder
+When the server has a read-only source (`ASSETFORGE_IMPORT_SOURCES`, set up by `scripts\ops\add-nas-source.ps1` →
+`scripts/ops/nas_source.sh`), Hank Assets shows **Import from a NAS folder**. Browse to a folder and import it: every sub-folder is one
+item. Its images become one Hank Assets item (the picture named after the folder, else one with `front`, else the first) that the
+chosen LiteLLM model reads and the queue builds in 3D; its finished meshes (`.glb`, `.gltf`, `.obj`, `.fbx`) go straight to the
+**Library**, converted to GLB (OBJ/glTF with trimesh, FBX with assimp; the original FBX stays downloadable), tagged `imported`, with
+the folder's picture as thumbnail. The source is never written to. Importing again skips unchanged meshes and adds a new version
+when a file changed. API: `GET /shipments/sources`, `GET /shipments/sources/{name}?path=...`, `POST /shipments/from-folder`.
