@@ -51,10 +51,10 @@ python scripts/upload_archive.py batch.zip --url ... --resume upl_xxxxxxxxxxxx  
 
 ## Import from a NAS folder
 When the server has a read-only source (`ASSETFORGE_IMPORT_SOURCES`, set up by `scripts\ops\add-nas-source.ps1` →
-`scripts/ops/nas_source.sh`), Hank Assets shows **Import from a NAS folder**. Browse to a folder and import it: every sub-folder is one
-item, searched at any depth. Its pictures become one Hank Assets item (the picture named after the folder, else one called
-front/preview/render, else the shallowest; texture maps such as normal/roughness/albedo or anything under `textures/` never count) that the
-chosen LiteLLM model reads and the queue builds in 3D; its finished meshes (`.glb`, `.gltf`, `.obj`, `.fbx`) go straight to the
+`scripts/ops/nas_source.sh`), Hank Assets shows **Import from a NAS folder**. Browse to a folder and import it, at any depth:
+**every picture becomes its own Hank Assets item** (named after its top folder when it is the only picture there, else
+`Folder - picture`; texture maps such as normal/roughness/albedo or anything under `textures/` are skipped), which the chosen LiteLLM
+model reads and the queue builds in 3D (tick "Queue everything when reading finishes" to queue them all); the finished meshes (`.glb`, `.gltf`, `.obj`, `.fbx`) go straight to the
 **Library** (the same mesh in several formats: GLB, then glTF, FBX, OBJ), converted to GLB (OBJ/glTF with trimesh, FBX with assimp; the original FBX stays downloadable), tagged `imported`, with
 the folder's picture as thumbnail. The source is never written to. Importing again skips unchanged meshes and adds a new version
 when a file changed. API: `GET /shipments/sources`, `GET /shipments/sources/{name}?path=...`, `POST /shipments/from-folder`.

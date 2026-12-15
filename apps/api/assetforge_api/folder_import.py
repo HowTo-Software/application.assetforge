@@ -1,7 +1,8 @@
 """Import from read-only source folders (for example a NAS share mounted into the API container).
 
-Each sub-folder of the chosen folder is one item: its images become a Hank Assets item (read by the LiteLLM vision model, then
-queued for 3D) and its finished meshes (.glb, .gltf, .obj, .fbx) go straight into the Library as assets. Nothing is ever written
+Every picture under the chosen folder (texture maps excluded) becomes its own Hank Assets item (read by the LiteLLM vision model,
+then queued for 3D) and every finished mesh (.glb, .gltf, .obj, .fbx) goes straight into the Library as an asset, named after its
+top-level folder. Nothing is ever written
 to the source: meshes are converted to GLB into the AssetForge storage. A re-import skips meshes whose file did not change and
 adds a new version when it did.
 """

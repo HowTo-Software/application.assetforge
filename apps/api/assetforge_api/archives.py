@@ -134,20 +134,22 @@ def is_texture(name: str) -> bool:
 
 
 def group_items(names: list[str]) -> list[Group]:
-    """Folder imports: every TOP-level sub-folder is one item, whatever depth its pictures are at. The picture that stands for it:
-    one named after the item, else one called front/preview/render/..., else the shallowest. Loose files at the top are items too."""
-    by_item: dict[str, list[str]] = {}
+    """Folder imports: EVERY picture is its own asset (texture maps never reach here: the scan leaves them out). A picture alone in
+    its top-level folder is named after that folder; otherwise ``Folder/picture`` (the full path when two would clash)."""
+    per_top: dict[str, int] = {}
+    for n in names:
+        top = n.split("/", 1)[0] if "/" in n else ""
+        per_top[top] = per_top.get(top, 0) + 1
+    groups, used = [], set()
     for n in sorted(names):
-        key = n.split("/", 1)[0] if "/" in n else PurePosixPath(n).stem
-        by_item.setdefault(key, []).append(n)
-    groups = []
-    for key, files in by_item.items():
-        def score(f: str, key: str = key) -> tuple:
-            stem = PurePosixPath(f).stem.lower()
-            return (0 if stem == key.lower() else 1 if any(w in stem for w in _PREFERRED) else 2, f.count("/"), f)
-
+        top = n.split("/", 1)[0] if "/" in n else ""
+        stem = PurePosixPath(n).stem
+        key = top if top and per_top[top] == 1 else (f"{top}/{stem}" if top else stem)
+        if key in used:
+            key = str(PurePosixPath(n).with_suffix(""))
+        used.add(key)
         g = Group(key)
-        g.views["front"] = min(files, key=score)
+        g.views["front"] = n
         groups.append(g)
     return sorted(groups, key=lambda g: g.key)
 

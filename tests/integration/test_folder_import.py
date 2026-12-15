@@ -27,7 +27,7 @@ def source(tmp_path):
     root = tmp_path / "clone-z"
     items = root / "assets" / "item-meshes"
     _png("red", items / "Acorn" / "Acorn.png")
-    _png("blue", items / "Acorn" / "render-2.png")  # one item per folder: the picture named after the folder stands for it
+    _png("blue", items / "Acorn" / "render-2.png")
     trimesh.creation.box((0.2, 0.3, 0.2)).export(items / "Acorn" / "Acorn.obj")
     _png("green", items / "Bolt" / "bolt_front.png")
     (items / "Bolt" / "Bolt.glb").write_bytes(trimesh.creation.icosphere().export(file_type="glb"))
@@ -85,7 +85,8 @@ def test_folder_import_puts_images_in_hank_and_meshes_in_the_library(c, source):
     s = _wait(c, r.json()["id"])
     assert s["status"] == "ready" and s["name"] == "item-meshes"
     ready = {i["name"]: i for i in s["items"] if i["status"] == "ready"}
-    assert sorted(ready) == ["Acorn", "Bolt", "Lamp", "OnlyPicture"]  # one item per top folder; TexturesOnly has no picture of the object
+    # every picture is its own asset (named after its folder when it is alone there); texture maps never become one
+    assert sorted(ready) == ["Acorn - Acorn", "Acorn - render-2", "Bolt", "Lamp", "OnlyPicture"]
     p = s["progress"]
     assert (p["meshes_total"], p["meshes_created"], p["meshes_failed"]) == (4, 3, 1) and any("Broken" in n for n in p["notes"])
     lib = {a["name"]: a for a in c.get(f"{API}/assets", params={"tag": "imported"}).json()["items"]}

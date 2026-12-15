@@ -49,10 +49,10 @@ python scripts/upload_archive.py lote.zip --url ... --resume upl_xxxxxxxxxxxx   
 
 ## Importar de uma pasta do NAS
 Quando o servidor tem uma origem só de leitura (`ASSETFORGE_IMPORT_SOURCES`, configurada por `scripts\ops\add-nas-source.ps1` →
-`scripts/ops/nas_source.sh`), o Hank Assets mostra **Importar de uma pasta do NAS**. Navegue até a pasta e importe: cada subpasta é
-um item, buscado em qualquer profundidade. As imagens viram um item do Hank Assets (a imagem com o nome da pasta, senão uma
-chamada front/preview/render, senão a mais rasa; mapas de textura como normal/roughness/albedo ou o que estiver em `textures/` nunca contam), lido pelo
-modelo do LiteLLM escolhido e gerado em 3D pela fila; as malhas prontas (`.glb`, `.gltf`, `.obj`, `.fbx`) vão direto para a
+`scripts/ops/nas_source.sh`), o Hank Assets mostra **Importar de uma pasta do NAS**. Navegue até a pasta e importe, em qualquer
+profundidade: **cada imagem vira um item próprio do Hank Assets** (com o nome da pasta de cima quando é a única imagem dela, senão
+`Pasta - imagem`; mapas de textura como normal/roughness/albedo ou o que estiver em `textures/` são pulados), lido pelo modelo do
+LiteLLM escolhido e gerado em 3D pela fila (marque "Enfileirar tudo ao terminar a leitura" para enfileirar todos); as malhas prontas (`.glb`, `.gltf`, `.obj`, `.fbx`) vão direto para a
 **Biblioteca** (a mesma malha em vários formatos: GLB, depois glTF, FBX, OBJ), convertidas para GLB (OBJ/glTF com trimesh, FBX com assimp; o FBX original continua disponível), com a tag
 `imported` e a imagem da pasta como miniatura. A origem nunca é alterada. Importar de novo pula as malhas iguais e cria uma nova
 versão quando o arquivo mudou. API: `GET /shipments/sources`, `GET /shipments/sources/{nome}?path=...`, `POST /shipments/from-folder`.
