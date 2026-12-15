@@ -65,7 +65,9 @@ export function WorkersManager() {
               </thead>
               <tbody>
                 {list.map((w) => {
-                  const gpu = w.capabilities.gpus?.[0];
+                  // Intel/hybrid workers declare GPUs in their capabilities; NVIDIA engine workers report theirs in each heartbeat
+                  const engineGpu = w.telemetry?.engine_gpu;
+                  const gpu = w.capabilities.gpus?.[0] ?? (engineGpu?.name ? { name: engineGpu.name, vram_total_mb: engineGpu.vram_total_mb } : undefined);
                   return (
                     <tr key={w.id} className={`clickable ${open === w.id ? "selected" : ""}`} onClick={() => setOpen(w.id)}>
                       <td>
