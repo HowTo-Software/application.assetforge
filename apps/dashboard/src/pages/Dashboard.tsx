@@ -105,7 +105,7 @@ export function Dashboard() {
         </Panel>
         <Panel title={t("Assets recentes")} actions={<Link to="/library">{t("biblioteca →")}</Link>}>
           {assets.data?.items.length ? (
-            <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(110px,1fr))" }}>
+            <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(var(--tile-sm),1fr))" }}>
               {assets.data.items.map((a) => (
                 <Link key={a.id} to={`/library/${a.id}`} className="card">
                   <Thumb assetId={a.id} alt={a.name} hasThumb={a.has_thumbnail} />
