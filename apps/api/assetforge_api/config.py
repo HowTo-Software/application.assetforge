@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = 0  # 0 = no cap on a worker's artifact upload (it is streamed to disk); set a number only to protect a small disk
     max_batch_jobs: int = 1000
     lease_seconds: int = 60
+    cancel_grace_seconds: int = 300  # a running job asked to cancel that the worker has not stopped by then is marked cancelled anyway
     heartbeat_seconds: int = 10
     worker_offline_seconds: int = 45
     reaper_interval_seconds: float = 5.0

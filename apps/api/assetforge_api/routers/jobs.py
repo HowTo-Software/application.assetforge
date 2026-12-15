@@ -11,7 +11,7 @@ from assetforge_contract import JobCreate
 from assetforge_contract.engines import ENGINES, RECONSTRUCT, TEXT_REFERENCE, TEXT_REFERENCE_REVISION
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from PIL import Image
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -323,6 +323,65 @@ def post_cancel(job_id: str, user: User = Depends(require_operator), db: Session
     audit(db, user.username, "job.cancel", "job", job.id)
     db.commit()
     return job_out(db, job)
+
+
+TERMINAL = ("succeeded", "failed", "cancelled")
+
+
+def delete_jobs(db: Session, storage, jobs: list[Job]) -> int:
+    """Remove finished jobs with their attempts and logs. Library assets they produced stay. A Hank Assets item that pointed at a
+    deleted job can be queued again. Jobs that queued/running jobs still depend on are kept."""
+    from ..models import JobAttempt, ShipmentItem
+
+    ids = {j.id for j in jobs if j.status in TERMINAL}
+    if not ids:
+        return 0
+    for other in db.scalars(select(Job).where(Job.status.in_(("queued", "running")), Job.has_deps.is_(True))):
+        ids -= set(other.depends_on or [])
+    for item in db.scalars(select(ShipmentItem).where(ShipmentItem.job_id.in_(ids))):
+        item.job_id, item.status = None, "ready" if item.status == "queued" else item.status
+    db.query(JobLog).filter(JobLog.job_id.in_(ids)).delete(synchronize_session=False)
+    db.query(JobAttempt).filter(JobAttempt.job_id.in_(ids)).delete(synchronize_session=False)
+    db.query(Job).filter(Job.id.in_(ids)).delete(synchronize_session=False)
+    for jid in ids:
+        storage.drop_staging(jid)
+    return len(ids)
+
+
+class JobsDelete(BaseModel):
+    ids: list[str] = Field(default_factory=list, max_length=5000)
+    statuses: list[Literal["succeeded", "failed", "cancelled"]] = Field(default_factory=list)
+
+
+@router.delete("/jobs/{job_id}")
+def delete_job(job_id: str, request: Request, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
+    """Delete one finished job (succeeded, failed or cancelled) from the queue history."""
+    job = db.get(Job, job_id)
+    if not job:
+        raise HTTPException(404, "job not found")
+    if job.status not in TERMINAL:
+        raise HTTPException(409, "cancel the job first")
+    if not delete_jobs(db, request.app.state.storage, [job]):
+        raise HTTPException(409, "a queued job still depends on this one")
+    audit(db, user.username, "job.delete", "job", job_id)
+    db.commit()
+    return {"deleted": 1}
+
+
+@router.post("/jobs/delete")
+def delete_many(body: JobsDelete, request: Request, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
+    """Delete finished jobs by id and/or by status (e.g. every failed and cancelled job). Active jobs are never touched."""
+    if not body.ids and not body.statuses:
+        raise HTTPException(422, "give ids or statuses")
+    stmt = select(Job).where(Job.status.in_(TERMINAL))
+    if body.ids:
+        stmt = stmt.where(Job.id.in_(body.ids))
+    if body.statuses:
+        stmt = stmt.where(Job.status.in_(body.statuses))
+    n = delete_jobs(db, request.app.state.storage, list(db.scalars(stmt)))
+    audit(db, user.username, "job.delete_many", "job", "*", deleted=n, statuses=body.statuses, ids=len(body.ids))
+    db.commit()
+    return {"deleted": n}
 
 
 @router.post("/jobs/{job_id}/retry", status_code=201)

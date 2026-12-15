@@ -49,6 +49,7 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 
 | Método | Caminho | Acesso | Resumo |
 |---|---|---|---|
+| `DELETE` | `/jobs/{job_id}` | operator | Delete one finished job (succeeded, failed or cancelled) from the queue history |
 | `GET` | `/batches` | viewer | list batches |
 | `GET` | `/batches/{batch_id}` | viewer | get batch |
 | `GET` | `/engines` | viewer | engine catalog |
@@ -62,6 +63,7 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 | `POST` | `/batches/{batch_id}/cancel` | operator | cancel batch |
 | `POST` | `/batches/{batch_id}/retry-failed` | operator | retry failed |
 | `POST` | `/jobs` | operator | post job |
+| `POST` | `/jobs/delete` | operator | Delete finished jobs by id and/or by status (e.g. every failed and cancelled job). Active jobs are never touched |
 | `POST` | `/jobs/{job_id}/cancel` | operator | post cancel |
 | `POST` | `/jobs/{job_id}/retry` | operator | Re-run a finished job as a NEW job (history of the original is preserved). The asset id is kept, so a |
 | `POST` | `/queue/pause` | operator | queue pause |
@@ -80,6 +82,7 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 
 | Método | Caminho | Acesso | Resumo |
 |---|---|---|---|
+| `DELETE` | `/shipments/{shipment_id}` | operator | Delete a shipment: its items, the pictures nothing else uses and its uploaded archive. 3D jobs already finished and the |
 | `GET` | `/shipments` | viewer | list shipments |
 | `GET` | `/shipments/engines` | viewer | engines |
 | `GET` | `/shipments/sources` | viewer | Read-only folders this server can import from (ASSETFORGE_IMPORT_SOURCES) |

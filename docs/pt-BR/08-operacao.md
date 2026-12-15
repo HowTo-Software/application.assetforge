@@ -22,6 +22,10 @@ O `restore.sh` confere o `SHA256SUMS` primeiro e, com banco externo, restaura so
 ## Manejo da fila
 * Um job falho guarda erro e log. Repita pela página da fila, ou corrija a causa antes (veja [Solução de problemas](11-solucao-de-problemas.md)).
 * `max_attempts` e o backoff limitam as repetições automáticas; um job cancelado para na próxima fronteira de etapa.
+* **Apague** pedidos terminados do histórico (ícone de lixeira, ou *Limpar falhas e cancelados* / o filtro de status atual); pedidos
+  ativos precisam ser cancelados antes, e os modelos da Biblioteca que produziram ficam. Um pedido em execução cujo worker não para em
+  `ASSETFORGE_CANCEL_GRACE_SECONDS` (300) depois de *Cancelar* é fechado pelo servidor; o resultado atrasado do worker é recusado.
+* Remessas do Hank Assets podem ser apagadas (depois de cancelar seus jobs 3D): os itens e as imagens sem uso saem, os modelos da Biblioteca ficam.
 * Jobs de reconstrução rodam em série por GPU. Não aumente a concorrência além da VRAM que a reserva permite.
 
 ## Armazenamento

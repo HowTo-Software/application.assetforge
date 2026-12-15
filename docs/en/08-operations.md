@@ -22,6 +22,10 @@ Model weights are excluded by default (tens of GB, re-downloadable with SHA-256)
 ## Queue handling
 * A failed job keeps its error and log. Retry from the queue page, or fix the cause first (see [Troubleshooting](11-troubleshooting.md)).
 * `max_attempts` and backoff bound automatic retries; a cancelled job stops at the next stage boundary.
+* **Delete** finished jobs from the history (trash icon, or *Clear failures and cancelled* / the current status filter); active jobs
+  must be cancelled first, and Library models they produced stay. A running job whose worker does not stop within
+  `ASSETFORGE_CANCEL_GRACE_SECONDS` (300) of *Cancel* is closed by the server; the worker's late result is refused.
+* Hank Assets shipments can be deleted (after cancelling their 3D jobs): items and unused pictures go, Library models stay.
 * Reconstruction jobs serialise per GPU. Do not raise concurrency beyond the VRAM the reservation allows.
 
 ## Storage

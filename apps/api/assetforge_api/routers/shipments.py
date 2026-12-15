@@ -770,6 +770,38 @@ def cancel(shipment_id: str, user: User = Depends(require_operator), db: Session
     return shipment_out(db, s) | {"jobs_cancelled": cancelled}
 
 
+@router.delete("/{shipment_id}")
+def delete_shipment(shipment_id: str, request: Request, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
+    """Delete a shipment: its items, the pictures nothing else uses and its uploaded archive. 3D jobs already finished and the
+    Library assets (generated or imported) stay. Refused while it is importing/reading or while its 3D jobs are still active."""
+    from ..models import Job
+
+    s = get_shipment(db, shipment_id)
+    if s.status in ("extracting", "analyzing"):
+        raise HTTPException(409, "cancel the shipment first")
+    if s.batch_id and db.scalar(select(func.count()).select_from(Job).where(Job.batch_id == s.batch_id, Job.status.in_(("queued", "running")))):
+        raise HTTPException(409, "its 3D jobs are still queued or running: cancel the shipment first")
+    storage = request.app.state.storage
+    items = list(db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == s.id)))
+    refs = {r for i in items if not i.job_id for r in (i.views or {}).values()}  # pictures a 3D job may still need are kept
+    for i in items:
+        db.delete(i)
+    for r in refs:
+        if r.startswith("ref_"):
+            (storage.root / "references" / f"{r}.png").unlink(missing_ok=True)
+    if s.upload_id:
+        import shutil
+
+        shutil.rmtree(storage.root / "uploads" / s.upload_id, ignore_errors=True)
+        upload = db.get(UploadSession, s.upload_id)
+        if upload is not None:
+            upload.status = "deleted"
+    db.delete(s)
+    audit(db, user.username, "shipment.delete", "shipment", shipment_id, items=len(items))
+    db.commit()
+    return {"deleted": shipment_id, "items": len(items)}
+
+
 def resume_interrupted(app) -> int:
     """Called at startup: shipments left in ``extracting``/``analyzing`` by a restart continue where they stopped (finished groups are skipped)."""
     n = 0

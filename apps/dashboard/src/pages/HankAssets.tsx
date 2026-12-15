@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Eye, ImagePlus, ListPlus, RefreshCw, Sparkles, Upload, X } from "lucide-react";
+import { Ban, Eye, ImagePlus, ListPlus, RefreshCw, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { useMemo, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, getToken } from "../api";
@@ -122,6 +122,11 @@ export function HankAssets() {
     onSuccess: refresh,
     onError: setError,
   });
+  const removeShipment = useMutation({
+    mutationFn: (id: string) => api(`/shipments/${id}`, { method: "DELETE" }),
+    onSuccess: (_, id) => { setSelected(null); qc.removeQueries({ queryKey: ["shipment", id] }); refresh(); },
+    onError: setError,
+  });
   const act = useMutation({
     mutationFn: ({ path, body, method = "POST" }: { path: string; body?: unknown; method?: string }) => api(path, { method, json: body ?? {} }),
     onSuccess: refresh,
@@ -240,6 +245,11 @@ export function HankAssets() {
                 <ListPlus size={14} /> {t("Gerar modelos 3D")}
               </button>
               <button disabled={act.isPending || s.status === "cancelled"} onClick={() => act.mutate({ path: `/shipments/${s.id}/cancel` })}><Ban size={14} /> {t("Cancelar")}</button>
+              <button className="danger" disabled={removeShipment.isPending || ["extracting", "analyzing"].includes(s.status)} title={t("Apaga a remessa e seus itens; os modelos da Biblioteca ficam")}
+                onClick={() => {
+                  if (!window.confirm(t("Apagar a remessa \"{0}\"? Os itens somem; os modelos 3D e as malhas importadas continuam na Biblioteca.", s.name))) return;
+                  removeShipment.mutate(s.id);
+                }}><Trash2 size={14} /> {t("Apagar")}</button>
             </div>
           </div>
           {s.error && <div className="error-note">{s.error}</div>}

@@ -16,6 +16,7 @@ Every setting is an environment variable with the prefix `ASSETFORGE_` (or a lin
 | `ASSETFORGE_MAX_UPLOAD_MB` | `int` | `0` | Largest single file a worker may upload (for example `model.glb`). `0` (default) = no cap: the file is streamed to disk. Set a number only to protect a small disk; larger files are then refused with HTTP 413. Also bounds the total of one reference-image batch (256 MB when 0). |
 | `ASSETFORGE_MAX_BATCH_JOBS` | `int` | `1000` | Largest number of jobs in one batch. |
 | `ASSETFORGE_LEASE_SECONDS` | `int` | `60` | How long a worker owns a job without renewing it. |
+| `ASSETFORGE_CANCEL_GRACE_SECONDS` | `int` | `300` | A running job asked to cancel that its worker has not stopped by then is closed by the server. |
 | `ASSETFORGE_HEARTBEAT_SECONDS` | `int` | `10` | How often workers report in. |
 | `ASSETFORGE_WORKER_OFFLINE_SECONDS` | `int` | `45` | A worker with no heartbeat for this long is shown as offline. |
 | `ASSETFORGE_REAPER_INTERVAL_SECONDS` | `float` | `5.0` | How often expired leases are collected and their jobs re-queued. |
