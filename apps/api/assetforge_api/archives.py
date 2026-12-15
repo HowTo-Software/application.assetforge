@@ -121,6 +121,37 @@ def _account(scan: Scan, size: int, limits: Limits) -> None:
         raise ArchiveError(f"conteúdo descompactado maior que {limits.max_uncompressed // (1024 ** 3)} GB (proteção contra zip bomb)")
 
 
+TEXTURE_DIRS = {"textures", "texture", "materials", "material", "maps", "tex", "pbr"}
+_TEXTURE = re.compile(r"(?:^|[_\-. ])(normal|nrm|nor|norm|rough(?:ness)?|metal(?:lic|ness)?|ao|occlusion|albedo|base_?colou?r|diffuse|diff|"
+                      r"height|disp(?:lacement)?|bump|opacity|alpha|emissi(?:ve|on)|spec(?:ular)?|gloss(?:iness)?|orm|arm|mask|n|r|m|d)(?:[_\-. ]|$)", re.I)
+_PREFERRED = ("front", "preview", "thumbnail", "thumb", "render", "reference", "ref", "icon", "photo")
+
+
+def is_texture(name: str) -> bool:
+    """A texture map (normal, roughness, albedo...) or anything under a textures/materials folder: not a picture of the object."""
+    parts = name.split("/")
+    return any(p.lower() in TEXTURE_DIRS for p in parts[:-1]) or bool(_TEXTURE.search(PurePosixPath(name).stem))
+
+
+def group_items(names: list[str]) -> list[Group]:
+    """Folder imports: every TOP-level sub-folder is one item, whatever depth its pictures are at. The picture that stands for it:
+    one named after the item, else one called front/preview/render/..., else the shallowest. Loose files at the top are items too."""
+    by_item: dict[str, list[str]] = {}
+    for n in sorted(names):
+        key = n.split("/", 1)[0] if "/" in n else PurePosixPath(n).stem
+        by_item.setdefault(key, []).append(n)
+    groups = []
+    for key, files in by_item.items():
+        def score(f: str, key: str = key) -> tuple:
+            stem = PurePosixPath(f).stem.lower()
+            return (0 if stem == key.lower() else 1 if any(w in stem for w in _PREFERRED) else 2, f.count("/"), f)
+
+        g = Group(key)
+        g.views["front"] = min(files, key=score)
+        groups.append(g)
+    return sorted(groups, key=lambda g: g.key)
+
+
 def walk_dir(root: Path) -> Iterator[tuple[str, Path]]:
     """``(relative POSIX name, path)`` of every regular file under ``root``, sorted, never following a link out of it."""
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -136,15 +167,12 @@ def walk_dir(root: Path) -> Iterator[tuple[str, Path]]:
 def scan_archive(path: Path, limits: Limits) -> Scan:
     kind = detect_kind(path)
     scan = Scan(kind)
-    if kind == "dir":
+    if kind == "dir":  # a source folder the admin configured: no zip-bomb limits, and texture maps are not references
         for name, p in walk_dir(path):
-            if _is_junk(name):
+            if _is_junk(name) or is_texture(name):
                 scan.ignored += 1
                 continue
-            size = p.stat().st_size
-            if PurePosixPath(name).suffix.lower() in IMAGE_EXT:  # meshes and other big files do not count against the image limits
-                _account(scan, size, limits)
-            _classify(name, size, scan, limits)
+            _classify(name, p.stat().st_size, scan, limits)
     elif kind == "zip":
         try:
             zf = zipfile.ZipFile(path)
@@ -296,17 +324,7 @@ class Group:
         return [*self.views.values(), *[m for m, _ in self.problems]]
 
 
-def _folder_front(directory: str, files: list[str]) -> str:
-    """The image that stands for a whole folder: one named after the folder, else one that says front, else the first."""
-    folder = PurePosixPath(directory).name.lower()
-    for f in files:
-        if PurePosixPath(f).stem.lower() == folder:
-            return f
-    return next((f for f in files if "front" in PurePosixPath(f).stem.lower()), files[0])
-
-
-def group_images(names: list[str], one_per_folder: bool = False) -> list[Group]:
-    """Images -> assets. ``one_per_folder`` (folder imports): a folder of untagged images is ONE asset, not one per image."""
+def group_images(names: list[str]) -> list[Group]:
     by_dir: dict[str, list[str]] = {}
     for n in sorted(names):
         by_dir.setdefault(str(PurePosixPath(n).parent) if "/" in n else "", []).append(n)
@@ -324,11 +342,6 @@ def group_images(names: list[str], one_per_folder: bool = False) -> list[Group]:
                 g = single.setdefault(base or PurePosixPath(f).stem, Group(base or PurePosixPath(f).stem))
                 _place(g, view, f)
             groups.extend(single.values())
-            continue
-        if not any(view for _, view, _ in parsed) and one_per_folder:
-            g = Group(directory)
-            g.views["front"] = _folder_front(directory, files)
-            groups.append(g)
             continue
         if not any(view for _, view, _ in parsed):  # no tokens anywhere: one asset per image
             for f, _, _ in parsed:

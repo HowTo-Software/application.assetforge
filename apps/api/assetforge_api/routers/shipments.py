@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from .. import folder_import
 from ..ai import gateway
-from ..archives import VIEWS, ArchiveError, Limits, group_images, iter_images, scan_archive
+from ..archives import VIEWS, ArchiveError, Limits, group_images, group_items, iter_images, scan_archive
 from ..db import utcnow
 from ..models import Batch, Shipment, ShipmentItem, UploadSession, User, Worker, new_id
 from ..scheduler import cancel_job, machine_of
@@ -259,7 +259,7 @@ def _extract(app, db: Session, shipment: Shipment) -> None:
         shipment.progress = {**(shipment.progress or {}), "refused": True}
         db.commit()
         return
-    groups = group_images(scan.images, one_per_folder=folder is not None) if shipment.options.get("images", True) else []
+    groups = (group_items(scan.images) if folder is not None else group_images(scan.images)) if shipment.options.get("images", True) else []
     names = _unique_names(groups, scan.manifest)
     existing = {i.name: i for i in db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == shipment.id))}
     seen_sha = {i.sha256: i.name for i in existing.values() if i.sha256 and i.status != "rejected"}

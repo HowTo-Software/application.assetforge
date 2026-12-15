@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .archives import IMAGE_EXT, _is_junk, walk_dir
+from .archives import _PREFERRED, IMAGE_EXT, _is_junk, is_texture, walk_dir
 from .models import Asset, AssetVersion
 from .services import emit_event
 
@@ -61,18 +61,29 @@ def resolve(settings, source: str, rel: str = "") -> Path:
     return target
 
 
-def browse(settings, source: str, rel: str = "", limit: int = 500) -> dict[str, Any]:
-    """Sub-folders of a folder with how many images and meshes each one holds directly (first ``limit`` folders)."""
+def _count(d: Path) -> tuple[int, int]:
+    """Pictures (texture maps excluded) and meshes in a folder, at any depth."""
+    images = meshes = 0
+    for n, _ in walk_dir(d):
+        ext = PurePosixPath(n).suffix.lower()
+        images += ext in IMAGE_EXT and not is_texture(n)
+        meshes += ext in MESH_EXT
+    return images, meshes
+
+
+def browse(settings, source: str, rel: str = "", limit: int = 3000, count_limit: int = 150) -> dict[str, Any]:
+    """Sub-folders of a folder (first ``limit``). Each one's pictures and meshes at any depth are counted only when there are at most
+    ``count_limit`` sub-folders (a NAS walk is slow); otherwise the counts are null."""
     folder = resolve(settings, source, rel)
     dirs = sorted((d for d in folder.iterdir() if d.is_dir() and not d.is_symlink() and not d.name.startswith(".")), key=lambda d: d.name.lower())
+    counted = len(dirs) <= count_limit
     items = []
     for d in dirs[:limit]:
         try:
-            files = [f for f in d.iterdir() if f.is_file()]
+            images, meshes = _count(d) if counted else (None, None)
         except OSError:
-            files = []
-        items.append({"name": d.name, "images": sum(f.suffix.lower() in IMAGE_EXT for f in files),
-                      "meshes": sum(f.suffix.lower() in MESH_EXT for f in files)})
+            images = meshes = None
+        items.append({"name": d.name, "images": images, "meshes": meshes})
     here = [f for f in folder.iterdir() if f.is_file()]
     return {"source": source, "path": (rel or "").strip("/"), "folders": items, "folders_total": len(dirs),
             "images": sum(f.suffix.lower() in IMAGE_EXT for f in here), "meshes": sum(f.suffix.lower() in MESH_EXT for f in here)}
@@ -123,11 +134,14 @@ def to_glb(src: Path, out: Path, timeout_s: int = 600) -> None:
 
 
 def _thumbnail(folder: Path, out: Path) -> None:
-    """The folder's own picture (when there is one) as the Library thumbnail; a neutral square otherwise."""
+    """The item's own picture (any depth, never a texture map) as the Library thumbnail; a neutral square otherwise."""
     from PIL import Image
 
-    pics = sorted((p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXT), key=lambda p: (folder.name.lower() not in p.stem.lower(), p.name))
-    for p in pics:
+    key = folder.name.lower()
+    pics = [(n, p) for n, p in walk_dir(folder) if PurePosixPath(n).suffix.lower() in IMAGE_EXT and not is_texture(n)]
+    pics.sort(key=lambda np_: (0 if PurePosixPath(np_[0]).stem.lower() == key else 1 if any(w in PurePosixPath(np_[0]).stem.lower() for w in _PREFERRED) else 2,
+                               np_[0].count("/"), np_[0]))
+    for _, p in pics[:5]:
         try:
             with Image.open(p) as im:
                 im = im.convert("RGBA")
@@ -139,7 +153,7 @@ def _thumbnail(folder: Path, out: Path) -> None:
     Image.new("RGBA", (256, 256), (40, 42, 48, 255)).save(out, "PNG")
 
 
-def import_mesh(db: Session, storage, settings, source: str, rel: str, src: Path, name: str, category: str = "") -> str:
+def import_mesh(db: Session, storage, settings, source: str, rel: str, src: Path, name: str, category: str = "", item_dir: Path | None = None) -> str:
     """One mesh file -> a Library asset version. Returns "created", "updated" or "unchanged". Raises ValueError when the file
     cannot be used (too big, cannot be converted, broken GLB)."""
     from assetforge_validation.glb_checks import validate_glb
@@ -162,7 +176,7 @@ def import_mesh(db: Session, storage, settings, source: str, rel: str, src: Path
         report = validate_glb(model, require_bottom_center=False)
         if not any(c.name == "reload_trimesh" and c.status == "pass" for c in report.checks):
             raise ValueError("the converted GLB has no readable geometry")
-        _thumbnail(src.parent, work / "thumbnail.png")
+        _thumbnail(item_dir or src.parent, work / "thumbnail.png")
         if src.suffix.lower() == ".fbx":
             shutil.copyfile(src, work / f"source{src.suffix.lower()}")  # the original FBX stays downloadable next to the GLB
         manifest = {"asset_id": asset_id, "version": version, "name": name, "category": category, "generator_id": GENERATOR_ID,
@@ -196,21 +210,35 @@ def import_mesh(db: Session, storage, settings, source: str, rel: str, src: Path
     return result
 
 
+FORMAT_RANK = {".glb": 0, ".gltf": 1, ".fbx": 2, ".obj": 3}  # the same mesh in several formats: import the best one only
+
+
+def pick_meshes(meshes: list[tuple[str, Path]]) -> list[tuple[str, str, Path]]:
+    """``(item, relative name, path)``: the item is the TOP-level sub-folder (meshes at any depth belong to it; a mesh right in the
+    chosen folder is its own item). Of the same file name in several formats only the best is kept."""
+    best: dict[tuple[str, str], tuple[str, Path]] = {}
+    for n, p in meshes:
+        item = n.split("/", 1)[0] if "/" in n else ""
+        k = (item, PurePosixPath(n).stem.lower())
+        if k not in best or FORMAT_RANK[p.suffix.lower()] < FORMAT_RANK[best[k][1].suffix.lower()]:
+            best[k] = (n, p)
+    return sorted(((item, n, p) for (item, _), (n, p) in best.items()), key=lambda x: x[1])
+
+
 def import_meshes(db: Session, storage, settings, source: str, rel_root: str, folder: Path, progress: dict[str, Any], on_progress=None) -> None:
-    """Every mesh under ``folder`` -> Library. Named after its item folder (``Folder`` or ``Folder/file`` when a folder has several)."""
-    meshes = mesh_files(folder)
-    by_folder: dict[str, int] = {}
-    for n, _ in meshes:
-        by_folder[str(PurePosixPath(n).parent)] = by_folder.get(str(PurePosixPath(n).parent), 0) + 1
+    """Every mesh under ``folder`` -> Library, named after its item (``Item``, or ``Item/file`` when an item has several meshes)."""
+    meshes = pick_meshes(mesh_files(folder))
+    per_item: dict[str, int] = {}
+    for item, _, _ in meshes:
+        per_item[item] = per_item.get(item, 0) + 1
     progress.update(meshes_total=len(meshes), meshes_done=0, meshes_created=0, meshes_updated=0, meshes_unchanged=0, meshes_failed=0)
     notes = progress.setdefault("notes", [])
-    for i, (n, p) in enumerate(meshes, 1):
-        parent = PurePosixPath(n).parent
-        item = parent.name or folder.name or PurePosixPath(n).stem  # a mesh right in the chosen folder is named after it
-        name = item if by_folder[str(parent)] == 1 else f"{item}/{PurePosixPath(n).stem}"
+    for i, (item, n, p) in enumerate(meshes, 1):
+        label = item or folder.name or PurePosixPath(n).stem
+        name = label if per_item[item] == 1 else f"{label}/{PurePosixPath(n).stem}"
         rel = str(PurePosixPath(rel_root) / n) if rel_root else n
         try:
-            progress[f"meshes_{import_mesh(db, storage, settings, source, rel, p, name[:160])}"] += 1
+            progress[f"meshes_{import_mesh(db, storage, settings, source, rel, p, name[:160], item_dir=folder / item if item else folder)}"] += 1
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             db.rollback()
             progress["meshes_failed"] += 1

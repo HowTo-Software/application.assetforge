@@ -8,7 +8,7 @@ import { ErrorNote } from "./ui";
 
 interface Source { name: string; available: boolean }
 interface Listing {
-  source: string; path: string; folders: { name: string; images: number; meshes: number }[]; folders_total: number; images: number; meshes: number;
+  source: string; path: string; folders: { name: string; images: number | null; meshes: number | null }[]; folders_total: number; images: number; meshes: number;
 }
 
 /** Import a folder of a read-only server source (a NAS share): each sub-folder becomes one item, images go to Hank Assets
@@ -42,7 +42,8 @@ export function FolderImport({ options, onCreated }: {
 
   const crumbs = path ? path.split("/") : [];
   const l = listing.data;
-  const inside = (l?.folders ?? []).reduce((acc, f) => ({ images: acc.images + f.images, meshes: acc.meshes + f.meshes }), { images: 0, meshes: 0 });
+  const counted = !!l && l.folders.every((f) => f.images !== null);
+  const inside = (l?.folders ?? []).reduce((acc, f) => ({ images: acc.images + (f.images ?? 0), meshes: acc.meshes + (f.meshes ?? 0) }), { images: 0, meshes: 0 });
   return (
     <section className="hank-folder">
       <h2><FolderInput size={16} /> {t("Importar de uma pasta do NAS")}</h2>
@@ -63,7 +64,7 @@ export function FolderImport({ options, onCreated }: {
         {(l?.folders ?? []).map((f) => (
           <button key={f.name} className="ghost hank-folder-row" onClick={() => setPath(path ? `${path}/${f.name}` : f.name)}>
             <FolderOpen size={14} /> <span>{f.name}</span>
-            <span className="muted"><ImageIcon size={12} /> {f.images} · <Box size={12} /> {f.meshes}</span>
+            {f.images !== null && <span className="muted"><ImageIcon size={12} /> {f.images} · <Box size={12} /> {f.meshes}</span>}
           </button>
         ))}
         {l && l.folders_total > l.folders.length && <span className="muted">+{l.folders_total - l.folders.length} {t("pastas")}</span>}
@@ -71,7 +72,8 @@ export function FolderImport({ options, onCreated }: {
       </div>
       <div className="row wrap" style={{ gap: 14, alignItems: "center" }}>
         <span className="muted">
-          {l ? t("{0} subpastas · {1} imagens e {2} malhas (diretas)", l.folders_total, inside.images + l.images, inside.meshes + l.meshes) : ""}
+          {!l ? "" : counted ? t("{0} subpastas · {1} imagens e {2} malhas", l.folders_total, inside.images + l.images, inside.meshes + l.meshes)
+            : t("{0} subpastas (muitas para contar; cada uma vira um item, buscando em todas as subpastas)", l.folders_total)}
         </span>
         <label><input type="checkbox" checked={images} onChange={(e) => setImages(e.target.checked)} /> {t("Imagens → Hank Assets")}</label>
         <label><input type="checkbox" checked={meshes} onChange={(e) => setMeshes(e.target.checked)} /> {t("Malhas → Biblioteca")}</label>
