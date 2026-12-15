@@ -38,7 +38,7 @@ and it still has to be recognisable, so after the engine finishes the worker run
 | `bake_normals` | `true` | Bake the master's detail into a normal map. |
 | `keep_master` | `false` | Also store the dense mesh as `master.glb` (large). |
 
-Presets in the dashboard: **Low poly** 3,000 · **Mid poly** 10,000 (default) · **Detailed** 30,000 · **No reduction**.
+Presets in the dashboard: **Low poly** 3,000 · **Mid poly** 10,000 (default) · **Detailed** 30,000 · **High quality** 100,000 / 500,000 · **No reduction** (the engine's own dense mesh). Choose **Custom value…** to type any budget from 200 to 2,000,000 triangles. With a budget set you can also pick the final texture (512–8192 px), turn the baked normal map off and keep the dense mesh as `master.glb`. A budget above the engine mesh just remaps and retextures it.
 Measured on a synthetic 287 k-triangle textured model: 10,000 triangles, 1 MB GLB, mean deviation 0.04 % of the diagonal, 10 s on a laptop CPU.
 The stage needs `fast-simplification`, `xatlas` and `scipy` (`requirements-lowpoly.txt`, installed in the engine worker image). A worker advertises
 the feature `engine.polygon-budget` only when they are importable, and the scheduler only gives it jobs from this version on — so an
@@ -63,6 +63,30 @@ A local vision-language model (**Qwen2.5-VL**) runs as a small HTTP service (`ge
 `Dockerfile.vlm-gpu` for GPU). It answers two tasks: the older structured *describe* task and the open-vocabulary **identify** task
 (subject, description, tier). The API tries the URLs in `ASSETFORGE_VLM_URL` in order (GPU first, CPU as fallback), authenticated by
 `ASSETFORGE_VLM_TOKEN`. The CPU service is slow; use it only as a safety net.
+
+## LiteLLM gateway (every AI consultation goes through it)
+With `ASSETFORGE_LLM_GATEWAY_URL` and `ASSETFORGE_LLM_GATEWAY_KEY` set, **every** AI consultation of the API goes to the LiteLLM gateway
+(OpenAI protocol, `/v1/chat/completions`), the same pattern as AI Stream Clipper:
+
+* **Image reading** (Hank Assets, `/vision/*`): the gateway is the vision AI (`device: gateway` in `/vision/status`). The same strict schema
+  validation applies; nothing the model writes is ever executed.
+* **Text planner** (`/plan`) and the **key pool** (AI specification, visual review): the gateway becomes a managed key of kind `litellm`,
+  created and encrypted from the environment, with the highest priority and no local limit (the gateway enforces its own budgets).
+* **Own aliases**: AssetForge only knows `assetforge-vision` (images) and `assetforge` (text). Whoever runs the gateway swaps the real model
+  without touching AssetForge (`model_group_alias` in `litellm.yaml`). Every call reserves `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS`
+  (default 3072) on top of the answer, because reasoning models think first.
+* **`ASSETFORGE_LLM_GATEWAY_ONLY=true`** (default): while the gateway is configured, local vision services (`ASSETFORGE_VLM_URL`) and direct
+  Gemini/Grok keys are not used; a request that asked for "gemini" is served by the gateway alias. With `false`, the local ones become a backup.
+* **A gateway failure** never hands out unvalidated data: image reading reports the error, the planner falls back to the deterministic rules.
+* The gateway key is a secret (never in Git or logs). `/vision/status` shows whether the gateway answers with the key and offers both aliases.
+* **Outside the gateway** (for now): text-to-image generation (`reference.generate`, Z-Image) and 3D reconstruction run on the GPU workers.
+
+## Adaptive GPU parallelism
+An NVIDIA worker can run **several jobs at once**; how many is decided by the server, with no fixed number per machine:
+* **Memory admission:** a job starts only if the free VRAM/RAM (telemetry) minus what the running jobs reserved, minus a margin, fits it. The reservation comes from the history of **solo** runs (80th percentile, not the worst case). Recent failures raise the reservation and pause the engine for a while.
+* **Throughput governor:** per GPU the server measures real jobs/hour at each level of parallelism (last 24 h). It tries the next level; if more jobs together did not raise throughput by at least 5%, it keeps the lower level (a saturated GPU gains nothing from more jobs). With fresh data it explores again.
+* **Cap:** `ASSETFORGE_GPU_MAX_PARALLEL` (default 4). `GET /queue/state` shows, per GPU, how many jobs run and the measured throughput per level (`gpus[].by_parallelism`), and the queue explains when a job waits for this.
+* In practice: the Spark (128 GB unified memory) tends to run several; the 4090 (24 GB) runs more than one only when the jobs are small.
 
 ## Other providers
 * **Procedural** generators need no AI.

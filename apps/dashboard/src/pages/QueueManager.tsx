@@ -28,6 +28,14 @@ export function friendlyError(e: string | null, t: Translate = portuguese): stri
   return e.length > 90 ? `${e.slice(0, 90)}…` : e;
 }
 
+/** The scheduler's reason is "worker: motivo · worker: motivo"; the fixed phrases are translated, the worker names stay. */
+function waitText(reason: string, t: Translate): string {
+  return reason.split(" · ").map((part) => {
+    const at = part.indexOf(": ");
+    return at > 0 && !part.startsWith("RAM") && !part.startsWith("VRAM") ? `${part.slice(0, at)}: ${t(part.slice(at + 2))}` : t(part);
+  }).join(" · ");
+}
+
 export function QueueManager() {
   const { t } = useLocale();
   const qc = useQueryClient();
@@ -80,7 +88,7 @@ export function QueueManager() {
                 {j.status === "running" || j.status === "queued" ? (
                   <>
                     <div className="st-bar"><i style={{ width: `${Math.max(2, j.progress * 100)}%` }} /></div>
-                    <div className="muted q-sub">{j.status === "queued" ? t("Aguardando um worker livre") : `${Math.round(j.progress * 100)}% · ${stageLabel(j.current_stage, t)}`}{j.eta_seconds ? ` · ~${formatDuration(j.eta_seconds)}` : ""}</div>
+                    <div className="muted q-sub">{j.status === "queued" ? (j.wait_reason ? waitText(j.wait_reason, t) : t("Aguardando um worker livre")) : `${Math.round(j.progress * 100)}% · ${stageLabel(j.current_stage, t)}`}{j.eta_seconds ? ` · ~${formatDuration(j.eta_seconds)}` : ""}</div>
                   </>
                 ) : j.status === "failed" ? (
                   <div className="check-fail q-sub" title={j.error ?? ""}>{friendlyError(j.error, t)}</div>

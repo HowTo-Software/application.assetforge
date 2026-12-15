@@ -228,7 +228,7 @@ class AiKey(Base):
 
     __tablename__ = "ai_keys"
     id: Mapped[str] = mapped_column(String(24), primary_key=True, default=lambda: new_id("aik_"))
-    provider: Mapped[str] = mapped_column(String(16))  # gemini | grok
+    provider: Mapped[str] = mapped_column(String(16))  # gemini | grok | litellm
     label: Mapped[str] = mapped_column(String(80), default="")
     key_enc: Mapped[str] = mapped_column(Text)
     key_hint: Mapped[str] = mapped_column(String(16), default="")
