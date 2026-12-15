@@ -206,8 +206,30 @@ def plan_with_llm(description: str, base_url: str, model: str, timeout: float = 
                       source="llm", confidence=0.8, matched=[f"llm:{model}"])
 
 
-def plan(description: str, llm_url: str | None = None, llm_model: str | None = None) -> PlanResult:
-    """Use the local LLM when configured, otherwise (or on failure) the deterministic rules."""
+def plan_with_completion(description: str, complete, label: str) -> PlanResult:
+    """Same contract as :func:`plan_with_llm` over any text-completion callable ``complete(system, prompt, schema) -> str`` (the LiteLLM gateway).
+    The answer is validated against the strict schema, so nothing the model writes is used unchecked. Raises ValueError if it is unusable."""
+    schema = BuildingParams.model_json_schema()
+    try:
+        content = str(complete(SYSTEM_PROMPT + " JSON schema: " + json.dumps(schema), description, schema)).strip()
+        if content.startswith("```"):
+            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content)
+        validated = BuildingParams.model_validate(json.loads(content))
+    except (RuntimeError, KeyError, json.JSONDecodeError, ValidationError, TypeError) as exc:
+        raise ValueError(f"LLM planner failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
+    return PlanResult(params=validated.model_dump(exclude_unset=True, mode="json"), name=_suggest_name(description, validated.category),
+                      source="llm", confidence=0.8, matched=[f"llm:{label}"])
+
+
+def plan(description: str, llm_url: str | None = None, llm_model: str | None = None, complete=None, label: str = "gateway") -> PlanResult:
+    """Use the LLM when configured (a ``complete`` callable such as the gateway wins over the Ollama URL), otherwise (or on failure) the rules."""
+    if complete is not None:
+        try:
+            return plan_with_completion(description, complete, label)
+        except ValueError as exc:
+            result = plan_with_rules(description)
+            result.notes.append(f"LLM indisponível, usei regras ({exc})")
+            return result
     if llm_url and llm_model:
         try:
             return plan_with_llm(description, llm_url, llm_model)

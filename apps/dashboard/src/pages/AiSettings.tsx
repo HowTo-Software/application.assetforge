@@ -8,7 +8,7 @@ import { timeAgo } from "../lib";
 
 interface AiKey {
   id: string;
-  provider: "gemini" | "grok";
+  provider: "gemini" | "grok" | "litellm";
   label: string;
   key_hint: string;
   model: string;
@@ -45,7 +45,7 @@ interface Req {
   error: string;
 }
 
-const PROVIDER_LABEL = { gemini: "Google Gemini", grok: "xAI Grok" } as const;
+const PROVIDER_LABEL = { gemini: "Google Gemini", grok: "xAI Grok", litellm: "LiteLLM (gateway)" } as const;
 const STATUS_LABEL: Record<string, string> = { ok: "ok", cache: "cache", quota: "cota", auth: "chave recusada", error: "erro" };
 
 function AddKey({ onDone }: { onDone: () => void }) {
