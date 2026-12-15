@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spent LiteLLM budget cools the key and fails over to the next one.
 - `backup.sh` / `restore.sh` use the volume the API really mounts at `/data/storage` (local or NAS).
 - Hosts .206 and .203 are reached as `htsadmin`; the `afforge` login is retired.
+- Hank Assets: "AI that reads the images" lists the LiteLLM models the AssetForge key may call (default `assetforge-vision`); a shipment
+  stores the model name (`vision`) instead of a vision-service index, and an unknown model is refused with 422.
 
 ### Removed
 - Direct Gemini and Grok providers (and the `google-genai` dependency), free-only mode and "allow paid usage". Old Gemini/Grok keys stay in the

@@ -13,7 +13,8 @@ import { zipStored } from "../zipStore";
 
 interface EnginesResponse { items: EngineOption[]; machines?: Partial<Record<Machine, number>> }
 interface EngineOption { id: string; label: string; views: string[]; workers?: number }
-interface VisionModel { index: number; ready: boolean; model: string | null; device: string | null; pending: number }
+interface VisionModel { model: string; vision: boolean | null; default: boolean }
+interface VisionModels { enabled: boolean; ready: boolean; default: string; items: VisionModel[]; reason?: string | null }
 interface Analysis {
   valid?: boolean; open?: boolean; subject?: string; subject_pt?: string; kind?: string; description?: string; colors?: string[];
   materials?: string[]; parts?: string[]; confidence?: number; edited?: boolean; model?: string | null; error?: string | null;
@@ -23,7 +24,7 @@ interface Item {
   analysis: Analysis | null; error: string | null; job_id: string | null; front_reference: string | null;
 }
 interface Shipment {
-  id: string; name: string; status: string; engine: string; options?: { machines?: Machine[]; vision?: number | null; polygon_budget?: number }; error: string | null; created_at: string | null;
+  id: string; name: string; status: string; engine: string; options?: { machines?: Machine[]; vision?: string | number | null; polygon_budget?: number }; error: string | null; created_at: string | null;
   progress: { phase?: string; assets_done?: number; assets_total?: number; images?: number; ignored?: number; rejected_members?: number; duplicates?: number; analysis?: string; notes?: string[]; archive_deleted?: boolean };
   item_counts: Record<string, number>;
   batch?: { total: number; finished: number; progress: number; counts: Record<string, number> };
@@ -37,9 +38,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 const TABS = [["ready", "Prontos"], ["queued", "Na fila"], ["duplicate", "Duplicados"], ["rejected", "Recusados"], ["excluded", "Excluídos"], ["", "Todos"]] as const;
 
+/** A LiteLLM model the AssetForge key lists; the gateway may say it cannot take images. */
 function visionLabel(v: VisionModel, t: (m: string) => string) {
-  const device = v.device === "cuda" ? "GPU" : "CPU";
-  return `${device} · ${v.model ?? "?"} · ${v.ready ? t("pronta") : t("indisponível")}`;
+  return `${v.model}${v.default ? ` · ${t("padrão")}` : ""}${v.vision === false ? ` · ${t("sem imagens")}` : ""}`;
 }
 
 export function HankAssets() {
@@ -62,7 +63,7 @@ export function HankAssets() {
   const [rereadVision, setRereadVision] = useState<string>("");
 
   const engines = useQuery({ queryKey: ["shipment-engines"], queryFn: () => api<EnginesResponse>("/shipments/engines"), refetchInterval: 15000 });
-  const visions = useQuery({ queryKey: ["shipment-vision"], queryFn: () => api<{ enabled: boolean; items: VisionModel[] }>("/shipments/vision"), refetchInterval: 20000 });
+  const visions = useQuery({ queryKey: ["shipment-vision"], queryFn: () => api<VisionModels>("/shipments/vision"), refetchInterval: 20000 });
   const list = useQuery({ queryKey: ["shipments"], queryFn: () => api<Shipment[]>("/shipments"), refetchInterval: 3000 });
   const detail = useQuery({
     queryKey: ["shipment", selected], enabled: !!selected, refetchInterval: 3000,
@@ -101,7 +102,7 @@ export function HankAssets() {
         const shipmentName = jobs.length === 1 && name ? name : job.filename.replace(/\.[^.]+$/, "");
         const created = await api<Shipment>("/shipments", {
           method: "POST",
-          json: { name: shipmentName, upload_id: uploadId, engine, analyze: true, auto_enqueue: autoEnqueue, machines, polygon_budget: budget, ...(vision !== "" ? { vision: Number(vision) } : {}) },
+          json: { name: shipmentName, upload_id: uploadId, engine, analyze: true, auto_enqueue: autoEnqueue, machines, polygon_budget: budget, ...(vision !== "" ? { vision } : {}) },
         });
         last = created.id;
       }
@@ -126,7 +127,6 @@ export function HankAssets() {
     return (s?.items ?? []).filter((i) => (!tab || i.status === tab) && (!text || `${i.name} ${i.analysis?.subject ?? ""} ${i.analysis?.subject_pt ?? ""}`.toLowerCase().includes(text)));
   }, [s?.items, tab, query]);
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-  const readyVisions = (visions.data?.items ?? []).filter((v) => v.ready);
 
   return (
     <div className="hank">
@@ -162,8 +162,8 @@ export function HankAssets() {
             <label className="field"><span>{t("Nome")}</span><input value={name} placeholder={t("Nome da remessa")} onChange={(e) => setName(e.target.value)} /></label>
             <label className="field"><span><Eye size={13} /> {t("IA que lê as imagens")}</span>
               <select value={vision} onChange={(e) => setVision(e.target.value)} aria-label={t("IA que lê as imagens")}>
-                <option value="">{t("Automática (a primeira disponível)")}</option>
-                {(visions.data?.items ?? []).map((v) => <option key={v.index} value={v.index} disabled={!v.ready}>{visionLabel(v, t)}</option>)}
+                <option value="">{t("Padrão do LiteLLM ({0})", visions.data?.default ?? "assetforge-vision")}</option>
+                {(visions.data?.items ?? []).map((v) => <option key={v.model} value={v.model} disabled={v.vision === false}>{visionLabel(v, t)}</option>)}
               </select>
             </label>
             <label className="field"><span><Sparkles size={13} /> {t("IA que gera o 3D")}</span>
@@ -180,8 +180,8 @@ export function HankAssets() {
             <label><input type="checkbox" checked={autoEnqueue} onChange={(e) => setAutoEnqueue(e.target.checked)} /> {t("Enfileirar tudo ao terminar a leitura")}</label>
             <button className="primary" disabled={!files.length || send.isPending} onClick={() => send.mutate()}><Upload size={14} /> {t("Enviar")}</button>
           </div>
-          {visions.data && !visions.data.enabled && <p className="muted">{t("Serviço de visão não habilitado neste servidor: os assets entram sem descrição.")}</p>}
-          {visions.data?.enabled && !readyVisions.length && <p className="muted">{t("Nenhuma IA de visão está pronta agora; a leitura espera ou é pulada.")}</p>}
+          {visions.data && !visions.data.enabled && <p className="muted">{t("Gateway LiteLLM não configurado neste servidor: os assets entram sem descrição.")}</p>}
+          {visions.data?.enabled && !visions.data.ready && <p className="muted">{t("LiteLLM: {0}", visions.data.reason ?? t("indisponível"))}</p>}
           {sending && <div><Progress value={sending.pct} /><span className="muted">{sending.label} · {sending.rate.toFixed(1)} MiB/s</span></div>}
           <ErrorNote error={error} />
         </div>
@@ -216,11 +216,11 @@ export function HankAssets() {
             </div>
             <div className="row wrap" style={{ gap: 8 }}>
               <select value={rereadVision} onChange={(e) => setRereadVision(e.target.value)} aria-label={t("Ler de novo com")}>
-                <option value="">{t("Ler de novo com: automática")}</option>
-                {(visions.data?.items ?? []).map((v) => <option key={v.index} value={v.index} disabled={!v.ready}>{visionLabel(v, t)}</option>)}
+                <option value="">{t("Ler de novo com: padrão do LiteLLM")}</option>
+                {(visions.data?.items ?? []).map((v) => <option key={v.model} value={v.model} disabled={v.vision === false}>{visionLabel(v, t)}</option>)}
               </select>
               <button disabled={act.isPending || !["ready", "queued"].includes(s.status)}
-                onClick={() => act.mutate({ path: `/shipments/${s.id}/reanalyze`, body: rereadVision === "" ? {} : { vision: Number(rereadVision) } })}>
+                onClick={() => act.mutate({ path: `/shipments/${s.id}/reanalyze`, body: rereadVision === "" ? {} : { vision: rereadVision } })}>
                 <RefreshCw size={14} /> {t("Ler de novo")}
               </button>
               <button className="primary" disabled={act.isPending || ["extracting", "failed", "cancelled"].includes(s.status)} onClick={() => act.mutate({ path: `/shipments/${s.id}/enqueue`, body: {} })}>

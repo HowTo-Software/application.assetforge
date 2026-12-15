@@ -12,7 +12,7 @@ soltar imagens e/ou arquivos ──▶ envio em partes ──▶ importação se
 
 1. **Solte os arquivos.** Imagens soltas são empacotadas no navegador em um zip sem compressão; arquivos compactados vão como estão.
    Aceitos pelo conteúdo, não pela extensão: `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`. `.7z` e `.rar` são recusados com mensagem clara.
-2. **Escolha a IA de visão** que lê as imagens (lista de `GET /shipments/vision`: serviço na GPU primeiro, na CPU como reserva).
+2. **Escolha a IA de visão** que lê as imagens (lista de `GET /shipments/vision`: os modelos do LiteLLM que a chave do AssetForge pode usar, com o apelido `assetforge-vision` primeiro, como padrão; os que o gateway marca como só texto ficam desabilitados).
 3. **Envio.** O arquivo é fatiado em partes de 8 MiB, quatro em paralelo, cada uma com SHA-256; um envio interrompido continua de
    onde parou. Limite: 5 GB por arquivo (`ASSETFORGE_MAX_ARCHIVE_GB`), sem limite de quantidade de arquivos.
 4. **Importação.** Nada é extraído para o disco. Cada imagem é lida em memória e validada (PNG/JPEG/WEBP, 64–4096 px, até 10 MB) e

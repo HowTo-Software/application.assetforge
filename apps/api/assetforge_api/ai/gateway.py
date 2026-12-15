@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import re
 import threading
 import time
 import uuid
@@ -27,6 +28,10 @@ log = logging.getLogger("assetforge.gateway")
 BACKEND = "litellm"  # the pseudo vision service that stands for the gateway in the list of vision AIs
 RETRY_STATUS = {429, 500, 502, 503, 504}
 ANSWER_TOKENS = {"identify": 900, "analysis": 1400, "house": 1400}
+# models that cannot answer a chat with an image (embeddings, speech, image generation...), when the gateway does not say their mode
+NON_CHAT = re.compile(r"embed|rerank|tts|transcri|whisper|speech|image|dall-e|moderation|autocomplete", re.I)
+CHAT_MODES = {None, "", "chat", "completion", "responses"}
+MODEL_NAME = r"^[A-Za-z0-9._:/@+-]{1,160}$"  # a LiteLLM model name as AssetForge accepts it from the panel
 
 
 class GatewayError(RuntimeError):
@@ -123,13 +128,15 @@ def chat(settings, system: str, prompt: str, images: list[bytes] | None = None, 
     raise GatewayError(f"gateway {model}: {last}")
 
 
-def ask_vision(settings, png: bytes, task: str, timeout_s: float | None = None, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
-    """Same contract as the local vision service (``{"answer", "seconds", "new_tokens", "model"}``) so the strict parsers do not change."""
+def ask_vision(settings, png: bytes, task: str, timeout_s: float | None = None, transport: httpx.BaseTransport | None = None,
+               model: str | None = None) -> dict[str, Any]:
+    """Same contract as the local vision service (``{"answer", "seconds", "new_tokens", "model"}``) so the strict parsers do not change.
+    ``model``: a LiteLLM model the key lists (None = the ``assetforge-vision`` alias)."""
     from assetforge_vision.identify import SYSTEM_IDENTIFY, USER_IDENTIFY
     from assetforge_vision.prompt import SYSTEM, USER, USER_ANALYSIS
 
     system, prompt = (SYSTEM_IDENTIFY, USER_IDENTIFY) if task == "identify" else (SYSTEM, USER_ANALYSIS if task == "analysis" else USER)
-    reply = chat(settings, system, prompt, [png], max_tokens=ANSWER_TOKENS.get(task, 1400), timeout_s=timeout_s, transport=transport)
+    reply = chat(settings, system, prompt, [png], model=model, max_tokens=ANSWER_TOKENS.get(task, 1400), timeout_s=timeout_s, transport=transport)
     return {"answer": reply.text, "seconds": reply.seconds, "new_tokens": reply.completion_tokens, "model": reply.model}
 
 
@@ -154,6 +161,40 @@ def status(settings, transport: httpx.BaseTransport | None = None) -> dict[str, 
     missing = [m for m in wanted if m not in names]
     return {"configured": True, "ready": not missing, "vision_model": settings.llm_gateway_vision_model, "text_model": settings.llm_gateway_text_model,
             "models_missing": missing, "reason": (f"o gateway não oferece o(s) apelido(s): {', '.join(missing)}" if missing else None)}
+
+
+def models(settings, transport: httpx.BaseTransport | None = None) -> list[dict[str, Any]]:
+    """The LiteLLM models our key may call that can answer a chat (``GET /v1/models``), in the gateway's order.
+    ``vision`` comes from ``GET /v1/model/info`` when the gateway knows it (True/False), else None. Raises GatewayError."""
+    if not configured(settings):
+        raise GatewayError("gateway LiteLLM não configurado")
+    try:
+        with httpx.Client(timeout=5, transport=transport) as client:
+            r = client.get(f"{_base(settings)}/models", headers=_headers(settings))
+            info = client.get(f"{_base(settings)}/model/info", headers=_headers(settings))
+    except httpx.HTTPError as exc:
+        raise GatewayError(f"gateway inacessível ({type(exc).__name__})") from exc
+    if r.status_code != 200:
+        raise GatewayError("chave do gateway recusada" if r.status_code in (401, 403) else f"gateway respondeu HTTP {r.status_code}")
+    try:
+        ids = [str(m["id"]) for m in r.json().get("data", []) if m.get("id")]
+    except (ValueError, AttributeError, KeyError, TypeError) as exc:
+        raise GatewayError("lista de modelos ilegível") from exc
+    known: dict[str, dict[str, Any]] = {}
+    if info.status_code == 200:
+        try:
+            for m in info.json().get("data", []):
+                mi = m.get("model_info") or {}
+                known.setdefault(str(m.get("model_name")), {"mode": mi.get("mode"), "vision": mi.get("supports_vision")})
+        except (ValueError, AttributeError, TypeError):
+            known = {}
+    out = []
+    for name in dict.fromkeys(ids):
+        k = known.get(name, {})
+        if (k.get("mode") not in CHAT_MODES) or (k.get("mode") is None and NON_CHAT.search(name)):
+            continue
+        out.append({"model": name, "vision": k.get("vision") if isinstance(k.get("vision"), bool) else None})
+    return out
 
 
 class GatewayJobs:

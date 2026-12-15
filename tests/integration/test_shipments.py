@@ -284,7 +284,7 @@ def test_local_vision_reading_sets_category_and_survives_an_outage(client, admin
 
     calls = []
 
-    def fake(settings, png_bytes, size, attempts=2, backend=None):
+    def fake(settings, png_bytes, size, attempts=2, model=None):
         calls.append(size)
         if len(calls) == 3:
             raise RuntimeError("serviço de visão não está pronto")  # the GPU box went away mid-shipment
@@ -308,21 +308,21 @@ def test_open_identification_derives_tier_and_can_be_edited_and_reread(client, a
 
     seen = []
 
-    def fake(settings, png_bytes, size, attempts=2, backend=None):
-        seen.append(backend)
+    def fake(settings, png_bytes, size, attempts=2, model=None):
+        seen.append(model)
         return {"valid": True, "open": True, "kind": "creature", "tier": "npc", "subject": "brown dog", "subject_pt": "cachorro marrom",
                 "description": "A short-legged brown dog.", "colors": ["brown"], "materials": ["fur"], "parts": ["ears"], "isolated_object": True, "confidence": 0.8}
 
     monkeypatch.setattr(mod, "analyze_png", fake)
     app.state.settings.llm_gateway_url, app.state.settings.llm_gateway_key = "http://fake", "sk-fake"
-    sid = create(client, admin, upload(client, admin, make_zip({"x.png": png("red")})), analyze=True, default_category=None, vision=0)
+    sid = create(client, admin, upload(client, admin, make_zip({"x.png": png("red")})), analyze=True, default_category=None, vision="vision")
     shipment = wait_status(client, admin, sid, ("ready", "failed"))
     item = shipment["items"][0]
-    assert item["category"] == "npc" and item["analysis"]["subject_pt"] == "cachorro marrom" and seen == [0]
+    assert item["category"] == "npc" and item["analysis"]["subject_pt"] == "cachorro marrom" and seen == ["vision"]
     # the person corrects the subject: the tier follows, the description is kept, and a re-read does not overwrite the correction
     edited = client.patch(f"/api/v1/shipments/{sid}/items/{item['id']}", headers=admin, json={"subject": "red motorcycle"}).json()
     assert edited["category"] == "vehicle" and edited["analysis"]["edited"] is True
-    assert client.post(f"/api/v1/shipments/{sid}/reanalyze", headers=admin, json={"vision": 0}).status_code == 202
+    assert client.post(f"/api/v1/shipments/{sid}/reanalyze", headers=admin, json={"vision": "vision"}).status_code == 202
     after = wait_status(client, admin, sid, ("ready", "failed"))["items"][0]
     assert after["analysis"]["subject"] == "red motorcycle"
     # nothing to choose: an item with no category still queues (generic prop) when the engine only needs the front view
