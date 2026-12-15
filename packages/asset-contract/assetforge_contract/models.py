@@ -109,11 +109,10 @@ class AiParams(StrictModel):
 
 
 class AgentParams(StrictModel):
-    """Cloud-AI assisted procedural modelling: the AI (Gemini/Grok via the API's key pool) writes a full HouseSpec from 1-4 references, the kit
+    """AI assisted procedural modelling: the AI (through the API's LiteLLM gateway key pool) writes a full HouseSpec from 1-4 references, the kit
     builds it in Blender, the AI compares renders with the references and corrects the spec, up to ``max_iterations`` times."""
 
     reference_ids: list[str] = Field(min_length=1, max_length=4)
-    provider: Literal["gemini", "grok"] | None = None
     category: str = Field(default="house", max_length=48, description="hint; the AI may pick another building category")
     max_iterations: int | None = Field(default=None, ge=0, le=5, description="correction rounds after the first build (default: panel setting)")
     target_score: float | None = Field(default=None, ge=0, le=10, description="stop when the AI rates fidelity >= this (0-10)")
@@ -121,6 +120,14 @@ class AgentParams(StrictModel):
     texture_resolution: Literal[512, 1024, 2048] = 1024
     wear: float | None = Field(default=None, ge=0, le=1)
     seed: int = Field(default=1, ge=0, le=2**31 - 1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_provider(cls, data: Any) -> Any:
+        # Jobs queued before the LiteLLM-only change may still carry "provider": "gemini" | "grok"; the gateway now picks the model.
+        if isinstance(data, dict) and "provider" in data:
+            data = {k: v for k, v in data.items() if k != "provider"}
+        return data
 
     @field_validator("reference_ids")
     @classmethod

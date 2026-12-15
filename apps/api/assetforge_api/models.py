@@ -228,14 +228,14 @@ class AiKey(Base):
 
     __tablename__ = "ai_keys"
     id: Mapped[str] = mapped_column(String(24), primary_key=True, default=lambda: new_id("aik_"))
-    provider: Mapped[str] = mapped_column(String(16))  # gemini | grok | litellm
+    provider: Mapped[str] = mapped_column(String(16))  # litellm (gemini / grok rows from older versions are ignored)
     label: Mapped[str] = mapped_column(String(80), default="")
     key_enc: Mapped[str] = mapped_column(Text)
     key_hint: Mapped[str] = mapped_column(String(16), default="")
     model: Mapped[str] = mapped_column(String(120), default="")
     priority: Mapped[int] = mapped_column(Integer, default=100)  # lower = tried first
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    allow_paid: Mapped[bool] = mapped_column(Boolean, default=False)  # needed for providers without a free tier while free-only mode is on
+    allow_paid: Mapped[bool] = mapped_column(Boolean, default=False)  # legacy (removed free-only mode); kept so existing databases keep working
     rpm_limit: Mapped[int] = mapped_column(Integer, default=5)
     rpd_limit: Mapped[int] = mapped_column(Integer, default=100)
     cooldown_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

@@ -24,16 +24,17 @@ cor do telhado (4/6), tipo de telhado (5/6) e **inventa parede inferior** em 4/6
 5 das 6 casas ficaram reconhecíveis ao montar no kit; o sobrado azul saiu errado. **Não é um fluxo 100% automático: é "ler, revisar, gerar".**
 Só o 7B (Apache-2.0) é liberado para uso comercial.
 
-## Ligar na máquina
+## Na produção: pelo gateway LiteLLM
+A API não chama mais um serviço Qwen próprio: toda leitura de imagem vai ao gateway LiteLLM com o apelido `assetforge-vision`
+(`ASSETFORGE_LLM_GATEWAY_URL` / `ASSETFORGE_LLM_GATEWAY_KEY`). Para usar um modelo local, sirva-o atrás do gateway e aponte o apelido para ele.
+O serviço `assetforge_vision.server` e os scripts ficam só para medir modelos offline:
 ```bash
-./scripts/vlm/tasks.sh download      # pesos do 7B (~16 GB) para o volume vlm-models (precisa de internet)
-./scripts/vlm/tasks.sh up            # liga o container vlm (perfil vision) e define ASSETFORGE_VLM_URL no .env
+./scripts/vlm/tasks.sh download      # pesos do 7B (~16 GB) para o volume (precisa de internet)
+./scripts/vlm/tasks.sh benchmark ./pasta   # + scripts/vlm/report_vlm.py
 ```
-O serviço carrega o modelo no primeiro pedido e o descarrega da RAM após `VLM_IDLE_UNLOAD_SECONDS` (900) sem uso. Limites: `VLM_DOCKER_CPUS=22`, `VLM_DOCKER_MEM=64g`.
-Porta 8080 só na rede interna. Benchmark: `./scripts/vlm/tasks.sh benchmark ./pasta` (+ `scripts/vlm/report_vlm.py`).
 
 ## API
-* `GET /api/v1/vision/status` — serviço ligado? pesos no cache? modelo carregado?
+* `GET /api/v1/vision/status` — o gateway responde com a chave e oferece o apelido `assetforge-vision`?
 * `POST /api/v1/vision/describe {reference_id}` → `{id}` (202); `GET /api/v1/vision/describe/{id}` → status e, quando pronto, `description` validada + casa-base.
 * `POST /api/v1/vision/preview {description}` — valida a descrição editada e diz sobre qual casa do kit será montada.
 * Job: `params.house_description` (validada na criação) + `construction_stage` 1–6 + `texture_resolution`/`wear`/`seed`.

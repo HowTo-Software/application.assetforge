@@ -160,21 +160,19 @@ def test_environment_key_is_managed_encrypted_and_disabled_when_removed(gw_clien
         assert db.execute(select(AiKey).where(AiKey.label == GATEWAY_LABEL)).scalar_one().enabled is False
 
 
-def test_gateway_only_blocks_direct_provider_keys_and_serves_the_key_pool_through_litellm(gw_client):
+def test_old_direct_provider_keys_are_ignored_and_the_key_pool_goes_through_litellm(gw_client):
     app = gw_client.app
     FakeLiteLLM.answer = '{"ok": true}'
     from assetforge_api.ai.crypto import encrypt
 
-    with app.state.db.session() as db:
+    with app.state.db.session() as db:  # a Gemini key stored before the LiteLLM-only change, even with a higher priority
         db.add(AiKey(provider="gemini", label="direct", key_enc=encrypt(app.state.secret, "AIza-direct-key"), key_hint="…", model="gemini-x", priority=-5))
         db.commit()
-        router = AiRouter(db, app.state.secret, gateway_only=True)
-        ans = router.generate_json("t", "sys", "prompt", [], {"type": "object"}, "v1", provider="gemini")  # a task that asked for gemini
+        router = AiRouter(db, app.state.secret)
+        ans = router.generate_json("t", "sys", "prompt", [], {"type": "object"}, "v1")
         assert ans.provider == "litellm" and ans.data == {"ok": True}
         keys, why, _ = router.candidates()
         assert [k.provider for k in keys] == ["litellm"] and any("gateway LiteLLM" in w for w in why)
-        direct = AiRouter(db, app.state.secret, gateway_only=False)
-        assert {k.provider for k in direct.candidates()[0]} == {"litellm", "gemini"}
         for k in db.execute(select(AiKey).where(AiKey.provider == "litellm")).scalars():
             k.enabled = False
         db.commit()

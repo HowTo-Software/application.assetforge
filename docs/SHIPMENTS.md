@@ -59,8 +59,8 @@ Vale para as remessas **e** para a criação 3D normal (Reconstrução 3D): marq
 * Na criação por **descrição de texto**, a imagem de referência (Z-Image) continua sendo gerada onde houver Z-Image (hoje a Spark); a máquina escolhida vale para o modelo 3D.
 * Os limites de cada máquina continuam do agendador (RAM/VRAM livres, temperatura); escolher uma máquina não os contorna.
 
-## Leitura pela IA local
-Cada imagem frontal pronta é enviada ao serviço de visão configurado (`ASSETFORGE_VLM_URL`: GPU primeiro, CPU como reserva), uma por vez para não competir com os jobs. A resposta passa pelo esquema estrito; se vier inválida, há uma segunda tentativa. Mapeamento: house→building, vehicle→vehicle, character→npc, tree/prop→prop; `other` fica sem categoria. Se o serviço cair no meio, a remessa continua utilizável e o painel avisa até onde a leitura foi.
+## Leitura pela IA
+Cada imagem frontal pronta é enviada ao gateway LiteLLM (apelido `assetforge-vision`; `ASSETFORGE_LLM_GATEWAY_URL/KEY`), uma por vez para não competir com os jobs. A resposta passa pelo esquema estrito; se vier inválida, há uma segunda tentativa. Mapeamento: house→building, vehicle→vehicle, character→npc, tree/prop→prop; `other` fica sem categoria. Se o serviço cair no meio, a remessa continua utilizável e o painel avisa até onde a leitura foi.
 **O que isto não é:** não melhora a precisão do modelo de visão. As medições do Qwen2.5-VL 7B (81% dos campos; janelas, volumes e parede inferior mal lidos) valem para a categoria e o assunto só indiretamente; a evolução da leitura (várias leituras e votação, outros modelos) é um trabalho à parte.
 
 ## Limites das máquinas

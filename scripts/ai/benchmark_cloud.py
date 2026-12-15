@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Benchmark: cloud AI agent (Gemini / Grok) vs Qwen2.5-VL (local) vs the hand-written kit specs, side by side.
+"""Benchmark: cloud AI agent (via the LiteLLM gateway) vs Qwen2.5-VL (local) vs the hand-written kit specs, side by side.
 
-    set GEMINI_API_KEY=...   (read from the environment only; never printed, never written)
+    set ASSETFORGE_LLM_GATEWAY_URL=... and ASSETFORGE_LLM_GATEWAY_KEY=...   (read from the environment only; never printed, never written)
     python scripts/ai/benchmark_cloud.py --out reports_out/cloud_bench \
         --case ref01=path/to/ref01.png:ref01 --case tower=images/7.png:ref_tower \
-        [--qwen-json reports_out/vlm/Qwen2.5-VL-7B-Instruct.json] [--provider gemini --model gemini-2.5-flash] [--iterations 2] [--judge]
+        [--qwen-json reports_out/vlm/Qwen2.5-VL-7B-Instruct.json] [--model assetforge-vision] [--iterations 2] [--judge]
 
 For every case it renders, from the same camera: the reference | the hand-written kit spec (if given) | Qwen's description mapped onto the kit
 (if a prediction exists for that case) | the cloud agent's best spec. ``--judge`` also asks the cloud model to score the other two columns with
@@ -32,7 +32,6 @@ from assetforge_procedural.house import ARCHETYPES, generate_house  # noqa: E402
 from assetforge_vision import llm_spec  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 
-KEY_ENV = {"gemini": "GEMINI_API_KEY", "grok": "XAI_API_KEY"}
 
 
 def _mime(p: Path) -> str:
@@ -54,17 +53,16 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--case", action="append", required=True, help="name=image[:archetype]")
     ap.add_argument("--qwen-json", type=Path)
-    ap.add_argument("--provider", default="gemini", choices=sorted(KEY_ENV))
     ap.add_argument("--model", default="")
     ap.add_argument("--iterations", type=int, default=2)
     ap.add_argument("--target", type=float, default=8.0)
     ap.add_argument("--judge", action="store_true")
     args = ap.parse_args()
-    key = os.environ.get(KEY_ENV[args.provider], "")
-    if not key:
-        sys.exit(f"set {KEY_ENV[args.provider]} in the environment")
-    prov = make_provider(args.provider, key)
-    model = args.model or pick_model(args.provider, [m["name"] for m in prov.list_models()]) or sys.exit("no known model for this key")
+    key, url = os.environ.get("ASSETFORGE_LLM_GATEWAY_KEY", ""), os.environ.get("ASSETFORGE_LLM_GATEWAY_URL", "")
+    if not key or not url:
+        sys.exit("set ASSETFORGE_LLM_GATEWAY_URL and ASSETFORGE_LLM_GATEWAY_KEY in the environment")
+    prov = make_provider("litellm", key, url)
+    model = args.model or pick_model("litellm", [m["name"] for m in prov.list_models()]) or sys.exit("no AssetForge alias for this key")
     blender = _blender()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -99,13 +97,13 @@ def main() -> int:
             stats["calls"] += 1
             stats["tokens"] += r.total_tokens
             stats["seconds"] += time.monotonic() - t0
-            return {"data": r.data, "provider": args.provider, "model": model, "total_tokens": r.total_tokens}
+            return {"data": r.data, "provider": "litellm", "model": model, "total_tokens": r.total_tokens}
 
         job = dict(asset_id=f"ast_bench_{name}"[:24], name=name, version=1, job_id=f"bench_{name}", job_type="agent.building", quality_profile="stylized_detailed",
                    formats=["glb"], thumbnail_size=256, thumbnail_samples=8,
                    params={"reference_ids": ["ref_000000000000"], "category": "house", "max_iterations": args.iterations, "target_score": args.target,
                            "texture_resolution": 1024})
-        row: dict = {"case": name, "image": str(img), "provider": args.provider, "model": model}
+        row: dict = {"case": name, "image": str(img), "provider": "litellm", "model": model}
         cloud_img = None
         try:
             run_agent_job(job, d / "agent_run", lambda e: print(e.get("message", ""), flush=True) if e.get("type") == "log" else None, ai,
@@ -138,7 +136,7 @@ def main() -> int:
             qwen_img, row["qwen_score"] = judge(generate_house(description_to_spec(parse_description(qwen[name]["parsed"])), 6), "qwen")
         report.append(row)
         tiles.append([("Referência", img, ""), ("Kit (Claude)", kit_img, f"{row.get('kit_score', '')}"), ("Qwen 7B", qwen_img, f"{row.get('qwen_score', '')}"),
-                      (f"{args.provider} agente", cloud_img, f"{row.get('cloud_best_score', row.get('cloud_error', ''))}")])
+                      ("gateway agente", cloud_img, f"{row.get('cloud_best_score', row.get('cloud_error', ''))}")])
         print(json.dumps({k: v for k, v in row.items() if k != "cloud_rounds"}, ensure_ascii=False), flush=True)
 
     tw, th = 420, 420

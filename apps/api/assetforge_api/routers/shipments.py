@@ -15,12 +15,10 @@ import hashlib
 import logging
 import os
 import threading
-import time
 import uuid
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-import httpx
 from assetforge_contract import JobCreate
 from assetforge_contract.engines import CATEGORIES, ENGINES, RECONSTRUCT
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -110,37 +108,18 @@ def enqueue_items(app, db: Session, shipment: Shipment, user_name: str, priority
     return {"batch_id": batch.id, "jobs_created": created, "not_queued": failed[:200], "not_queued_count": len(failed)}
 
 
-# ----------------------------------------------------------------------------- local vision model
+# ----------------------------------------------------------------------------- vision AI (LiteLLM gateway)
 def vision_services(settings) -> list[str]:
-    """The vision AIs in order: the LiteLLM gateway (when configured) and/or the local services."""
+    """The vision AIs: only the LiteLLM gateway (when configured)."""
     return gateway.vision_backends(settings)
 
 
 def _ask_service(settings, url: str, png: bytes, task: str, timeout_s: int) -> dict[str, Any]:
-    """One request to one vision service; returns the raw result {"answer": ...}. Raises RuntimeError with a readable reason."""
-    if url == gateway.BACKEND:
-        try:
-            return gateway.ask_vision(settings, png, task, timeout_s)
-        except gateway.GatewayError as exc:
-            raise RuntimeError(str(exc)) from exc
-    headers = {"Authorization": f"Bearer {settings.vlm_token}"} if settings.vlm_token else {}
+    """One request to the gateway; returns the raw result {"answer": ...}. Raises RuntimeError with a readable reason."""
     try:
-        if not httpx.get(f"{url}/health", timeout=3).json().get("ready"):
-            raise RuntimeError("serviço de visão não está pronto")
-        r = httpx.post(f"{url}/describe?task={task}", content=png, headers={"Content-Type": "application/octet-stream", **headers}, timeout=30)
-        if r.status_code != 202:
-            raise RuntimeError(f"o serviço recusou a imagem ({r.status_code})")
-        job_id, deadline = r.json()["id"], time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            j = httpx.get(f"{url}/jobs/{job_id}", headers=headers, timeout=10).json()
-            if j["status"] == "succeeded":
-                return j["result"]
-            if j["status"] == "failed":
-                raise RuntimeError(j.get("error") or "a análise falhou")
-            time.sleep(1.5)
-        raise RuntimeError("tempo esgotado esperando a IA de visão")
-    except (httpx.HTTPError, ValueError, KeyError) as exc:
-        raise RuntimeError(f"serviço indisponível ({type(exc).__name__})") from exc
+        return gateway.ask_vision(settings, png, task, timeout_s)
+    except gateway.GatewayError as exc:
+        raise RuntimeError(str(exc)) from exc
 
 
 def read_with_local_vlm(settings, png: bytes, size: tuple[int, int] | None, timeout_s: int = 900, backend: int | None = None) -> dict[str, Any]:
@@ -151,7 +130,7 @@ def read_with_local_vlm(settings, png: bytes, size: tuple[int, int] | None, time
 
     urls = vision_services(settings)
     if not urls:
-        raise RuntimeError("nenhuma IA de visão habilitada (ASSETFORGE_LLM_GATEWAY_URL e ASSETFORGE_VLM_URL vazios)")
+        raise RuntimeError("nenhuma IA de visão habilitada (ASSETFORGE_LLM_GATEWAY_URL / ASSETFORGE_LLM_GATEWAY_KEY vazios)")
     if backend is not None:
         if not 0 <= backend < len(urls):
             raise RuntimeError(f"IA de visão {backend} não existe")
@@ -507,19 +486,12 @@ def engines(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @router.get("/vision", dependencies=[Depends(require_viewer)])
 def vision_models(request: Request) -> dict[str, Any]:
-    """The vision AIs that can read the images (ASSETFORGE_VLM_URL lists them: GPU first, CPU as fallback)."""
+    """The vision AIs that can read the images (only the LiteLLM gateway)."""
     settings = request.app.state.settings
     out = []
-    for i, url in enumerate(vision_services(settings)):
-        if url == gateway.BACKEND:
-            g = gateway.status(settings)
-            out.append({"index": i, "ready": bool(g["ready"]), "model": g.get("vision_model"), "device": "gateway", "pending": 0})
-            continue
-        try:
-            h = httpx.get(f"{url}/health", timeout=3).json()
-            out.append({"index": i, "ready": bool(h.get("ready")), "model": h.get("model"), "device": h.get("device", "cpu"), "pending": h.get("pending", 0)})
-        except (httpx.HTTPError, ValueError):
-            out.append({"index": i, "ready": False, "model": None, "device": None, "pending": 0})
+    for i, _ in enumerate(vision_services(settings)):
+        g = gateway.status(settings)
+        out.append({"index": i, "ready": bool(g["ready"]), "model": g.get("vision_model"), "device": "gateway", "pending": 0})
     return {"enabled": bool(out), "items": out}
 
 

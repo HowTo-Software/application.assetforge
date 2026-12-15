@@ -50,20 +50,16 @@ class Settings(BaseSettings):
     import_min_free_gb: float = 10.0  # refuse an upload/extraction if the storage disk would drop below this
     # comma-separated one-time worker enrollment tokens created at startup (single-node installs: no manual dashboard step)
     bootstrap_enrollment_tokens: str = ""
-    vlm_url: str = ""  # vision service URL(s), comma separated in order of preference (e.g. GPU box first, CPU container as fallback). Empty = disabled
-    vlm_token: str = ""  # shared secret sent to the vision service(s)
-    llm_url: str = ""  # optional local Ollama-compatible server used by the text planner (never a cloud API)
-    llm_model: str = ""
     gpu_max_parallel: int = Field(default=4, ge=1, le=16)  # most jobs at once on ONE GPU worker; the memory admission and the throughput governor decide how many really run
-    # LiteLLM gateway (OpenAI-compatible). With URL + key EVERY AI consultation of the API (reading images, the text planner, the key pool used by
-    # the spec / visual-review tasks) goes through it; AssetForge only knows its own aliases, the gateway operator decides which real model answers.
+    # LiteLLM gateway (OpenAI-compatible): the ONLY way to the AI. EVERY AI consultation of the API (reading images, the text planner, the key pool used
+    # by the spec / visual-review tasks) goes through it; without URL + key the AI features are off. AssetForge only knows its own aliases, the gateway
+    # operator decides which real model answers.
     llm_gateway_url: str = ""  # e.g. http://192.168.1.201:4000 (internal) or https://ai.howto.software
     llm_gateway_key: str = Field(default="", repr=False)  # the AssetForge team key of the gateway (secret)
     llm_gateway_vision_model: str = "assetforge-vision"
     llm_gateway_text_model: str = "assetforge"
     llm_gateway_timeout_s: float = Field(default=300.0, ge=5.0, le=900.0)
     llm_gateway_reasoning_tokens: int = Field(default=3072, ge=0, le=32768)  # added to every answer budget: reasoning models think first
-    llm_gateway_only: bool = True  # True: the gateway is the only way to the AI (local vision services and direct Gemini/Grok keys are not used)
 
     @property
     def llm_gateway_configured(self) -> bool:

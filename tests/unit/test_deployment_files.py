@@ -16,7 +16,7 @@ ENV_FILES = {n: (DEP / f"{n}.env.example").read_text(encoding="utf-8") for n in 
 
 
 def test_expected_services_and_profiles():
-    assert set(SERVICES) == {"postgres", "api", "worker-cpu", "comfyui", "worker-gpu", "ai-tools", "triposr", "sf3d", "worker-ai", "triposr-setup", "sf3d-setup", "cpu3d-tools", "vlm"}
+    assert set(SERVICES) == {"postgres", "api", "worker-cpu", "comfyui", "worker-gpu", "ai-tools", "triposr", "sf3d", "worker-ai", "triposr-setup", "sf3d-setup", "cpu3d-tools"}
     assert SERVICES["postgres"]["profiles"] == ["standalone"]
     assert SERVICES["comfyui"]["profiles"] == ["ai"] and SERVICES["worker-gpu"]["profiles"] == ["ai"] and SERVICES["ai-tools"]["profiles"] == ["tools"]
     assert "profiles" not in SERVICES["api"] and "profiles" not in SERVICES["worker-cpu"]  # work with either DB profile and without AI
@@ -110,30 +110,17 @@ def test_dockerfile_copy_sources_exist():
             assert (ROOT / m.group(1)).exists(), (df, m.group(1))
 
 
-def test_vision_service_is_internal_limited_and_offline_by_default():
-    v = SERVICES["vlm"]
-    assert v["profiles"] == ["vision"] and not v.get("ports")
-    assert v["cap_drop"] == ["ALL"] and "no-new-privileges:true" in v["security_opt"]
-    assert "cpus" in v and "mem_limit" in v  # never unbounded on a shared server
-    assert "HF_HUB_OFFLINE: ${VLM_OFFLINE:-1}" in str(v["environment"]).replace("'", "") or v["environment"]["HF_HUB_OFFLINE"] == "${VLM_OFFLINE:-1}"
-    assert "vlm-models" in COMPOSE["volumes"] and v["networks"] == ["internal"]
-    assert "ASSETFORGE_VLM_URL" in SERVICES["api"]["environment"]
+def test_ai_goes_only_through_the_litellm_gateway():
+    env = SERVICES["api"]["environment"]
+    assert "ASSETFORGE_LLM_GATEWAY_URL" in env and "ASSETFORGE_LLM_GATEWAY_KEY" in env
+    assert not any(k.startswith(("ASSETFORGE_VLM_", "ASSETFORGE_LLM_URL", "ASSETFORGE_LLM_MODEL")) or k == "ASSETFORGE_LLM_GATEWAY_ONLY" for k in env)
+    assert "vlm" not in SERVICES and "vlm-models" not in COMPOSE["volumes"] and not (DEP / "docker-compose.gpu.yml").exists()
 
 
 def test_dockerfiles_have_no_literal_backslash_n_continuations():
     for p in DEP.glob("Dockerfile.*"):
         for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             assert not (line.startswith(("ENV ", "RUN ")) and "\n" in line and not line.lstrip().startswith("#") and "printf" not in line and "echo" not in line), f"{p.name}:{i}"
-
-
-def test_gpu_box_compose_runs_only_inference_with_small_cpu_ram_and_a_token():
-    g = yaml.safe_load((DEP / "docker-compose.gpu.yml").read_text(encoding="utf-8"))
-    assert set(g["services"]) == {"vlm-gpu"}  # nothing else: API/DB/Blender/CPU-heavy work stays on the main node
-    v = g["services"]["vlm-gpu"]
-    assert v["deploy"]["resources"]["reservations"]["devices"][0]["driver"] == "nvidia"
-    assert "cpus" in v and "mem_limit" in v and v["cap_drop"] == ["ALL"]
-    assert v["environment"]["VLM_TOKEN"].startswith("${VLM_TOKEN:?")  # refuses to start without a shared secret
-    assert len(v["ports"]) == 1
 
 
 def test_triposr_gpu_image_and_script_exist_with_cuda_and_a_token():

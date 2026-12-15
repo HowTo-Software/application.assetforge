@@ -18,7 +18,6 @@ O AssetForge é um conjunto de contêineres Docker. A implantação de referênc
 | `docker-compose.yml` (+ `standalone.env.example` / `external-db.env.example`) | Instalação em um nó: API, painel, scheduler, workers, PostgreSQL local opcional. |
 | `docker-compose.central.yml` | Somente o nó central. |
 | `docker-compose.engines.yml` | O worker de motor NVIDIA (serviço `nvidia`) e o worker Pixal3D Python (perfil `pixal3d-python`). |
-| `docker-compose.gpu.yml` | Serviços de GPU, como o serviço de visão na máquina de GPU. |
 | `docker-compose.text-reference.yml` | O worker texto→referência do Z-Image. |
 | `docker-compose.worker-cpu.yml`, `docker-compose.worker-intel.yml` | Workers CPU e Intel. |
 
@@ -34,8 +33,7 @@ O AssetForge é um conjunto de contêineres Docker. A implantação de referênc
      --env-file .env.engine-worker -v assetforge-4090-state:/state -v ~/assetforge-models:/models:ro \
      assetforge-engine-worker:local
    ```
-6. Suba o serviço de visão de `docker-compose.gpu.yml` com um token compartilhado e inclua a URL dele em `ASSETFORGE_VLM_URL` no nó central.
-7. Confirme em **Infraestrutura → Workers** que o worker está online com a máquina e a VRAM corretas e rode um job de uma imagem.
+6. Confirme em **Infraestrutura → Workers** que o worker está online com a máquina e a VRAM corretas e rode um job de uma imagem.
 
 ## Escolha de máquina e limites
 Os jobs podem restringir `machines`; o scheduler só oferece o job a um worker cuja máquina (pela telemetria ou pelo nome) seja permitida.

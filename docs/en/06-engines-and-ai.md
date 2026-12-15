@@ -59,24 +59,25 @@ unrecognisable at 3,000 triangles, use 10,000 or more.
 seed). That image is then fed to an engine. Only machines with the Z-Image weights run this step.
 
 ## Vision (reading images)
-A local vision-language model (**Qwen2.5-VL**) runs as a small HTTP service (`generators/vision`, Dockerfiles `Dockerfile.vlm` for CPU and
-`Dockerfile.vlm-gpu` for GPU). It answers two tasks: the older structured *describe* task and the open-vocabulary **identify** task
-(subject, description, tier). The API tries the URLs in `ASSETFORGE_VLM_URL` in order (GPU first, CPU as fallback), authenticated by
-`ASSETFORGE_VLM_TOKEN`. The CPU service is slow; use it only as a safety net.
+Image reading goes through the LiteLLM gateway (below) with the `assetforge-vision` alias. It answers two tasks: the older structured
+*describe* task and the open-vocabulary **identify** task (subject, description, tier). The local Qwen2.5-VL service in `generators/vision`
+(`Dockerfile.vlm`, `Dockerfile.vlm-gpu`) is kept only for offline benchmarks (`scripts/vlm`); the API no longer calls it. To use a local model,
+put it behind the gateway (for example Ollama on the GPU box) and map `assetforge-vision` to it in `litellm.yaml`.
 
-## LiteLLM gateway (every AI consultation goes through it)
-With `ASSETFORGE_LLM_GATEWAY_URL` and `ASSETFORGE_LLM_GATEWAY_KEY` set, **every** AI consultation of the API goes to the LiteLLM gateway
-(OpenAI protocol, `/v1/chat/completions`), the same pattern as AI Stream Clipper:
+## LiteLLM gateway (the only AI path)
+`ASSETFORGE_LLM_GATEWAY_URL` and `ASSETFORGE_LLM_GATEWAY_KEY` are the **only** way to the AI: every AI consultation of the API goes to the
+LiteLLM gateway (OpenAI protocol, `/v1/chat/completions`), the same pattern as AI Stream Clipper. Without them the AI features are off (the
+text planner uses its deterministic rules). There are no direct Gemini/Grok keys, local vision URLs or Ollama planner any more:
 
 * **Image reading** (Hank Assets, `/vision/*`): the gateway is the vision AI (`device: gateway` in `/vision/status`). The same strict schema
   validation applies; nothing the model writes is ever executed.
 * **Text planner** (`/plan`) and the **key pool** (AI specification, visual review): the gateway becomes a managed key of kind `litellm`,
-  created and encrypted from the environment, with the highest priority and no local limit (the gateway enforces its own budgets).
+  created and encrypted from the environment, with the highest priority and no local limit (the gateway enforces its own budgets). More
+  gateway keys (for example a second gateway as backup) can be added in **Cloud AI**; a 429 or a spent budget cools the key and the next one
+  is tried. Keys of the old direct providers that are still in the database are listed as "removed provider" and never used.
 * **Own aliases**: AssetForge only knows `assetforge-vision` (images) and `assetforge` (text). Whoever runs the gateway swaps the real model
   without touching AssetForge (`model_group_alias` in `litellm.yaml`). Every call reserves `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS`
   (default 3072) on top of the answer, because reasoning models think first.
-* **`ASSETFORGE_LLM_GATEWAY_ONLY=true`** (default): while the gateway is configured, local vision services (`ASSETFORGE_VLM_URL`) and direct
-  Gemini/Grok keys are not used; a request that asked for "gemini" is served by the gateway alias. With `false`, the local ones become a backup.
 * **A gateway failure** never hands out unvalidated data: image reading reports the error, the planner falls back to the deterministic rules.
 * The gateway key is a secret (never in Git or logs). `/vision/status` shows whether the gateway answers with the key and offers both aliases.
 * **Outside the gateway** (for now): text-to-image generation (`reference.generate`, Z-Image) and 3D reconstruction run on the GPU workers.

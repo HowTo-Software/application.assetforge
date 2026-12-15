@@ -13,7 +13,6 @@ export interface AiStatus {
   available: number;
   next_available_at: string | null;
   blocked: string[];
-  free_only: boolean;
   agent_iterations: number;
   target_score: number;
 }
@@ -57,7 +56,6 @@ export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?:
   const [pics, setPics] = useState<Pic[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [category, setCategory] = useState("house");
-  const [provider, setProvider] = useState("");
   const [iters, setIters] = useState<number | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   const [polish, setPolish] = useState<PolishKey>("polished");
@@ -123,7 +121,6 @@ export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?:
           params: {
             reference_ids: ids,
             category,
-            provider: provider || undefined,
             construction_stage: stage,
             texture_resolution: pl.texture,
             wear: pl.wear,
@@ -144,13 +141,10 @@ export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?:
     <>
       <div className="st-title"><Bot size={16} />{" "}{t("Imagem → prédio (agente IA)")}</div>
       <div className="st-hint">
-        {t("A IA na nuvem (Gemini ou Grok) lê as referências e escreve a especificação completa; o kit monta em Blender, renderiza, a IA compara com as referências e corrige, até atingir a nota ou o limite de rodadas.")}
+        {t("A IA (pelo gateway LiteLLM) lê as referências e escreve a especificação completa; o kit monta em Blender, renderiza, a IA compara com as referências e corrige, até atingir a nota ou o limite de rodadas.")}
       </div>
-      <label>{t("Provedor")}<select value={provider} onChange={(e) => setProvider(e.target.value)}>
-        <option value="">{t("Pool automático")}</option><option value="gemini">Gemini</option><option value="grok">Grok</option>
-      </select></label>
       {s && !s.configured && (
-        <div className="st-warn">{t("Nenhuma chave de API cadastrada.")}{" "}<Link to="/ai">{t("Cadastre uma chave do Gemini")}</Link>{" "}{t("(a chave fica só no servidor).")}</div>
+        <div className="st-warn">{t("Nenhuma chave de API cadastrada.")}{" "}<Link to="/ai">{t("Cadastre a chave do gateway LiteLLM")}</Link>{" "}{t("(a chave fica só no servidor).")}</div>
       )}
       {s && s.configured && s.available === 0 && (
         <div className="st-warn">
@@ -222,7 +216,7 @@ export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?:
         </label>
       </div>
       <div className="st-hint">
-        {t("Cada rodada usa 1 pedido à API (mais 1 para a especificação inicial). Imagens enviadas ao nível gratuito do Gemini podem ser usadas pelo Google para melhorar seus produtos.")}
+        {t("Cada rodada usa 1 pedido ao gateway (mais 1 para a especificação inicial).")}
       </div>
       <ErrorNote error={go.error} />
       <button className="st-generate" disabled={!pics.length || go.isPending || (!!s && !s.configured)} onClick={() => go.mutate()}>

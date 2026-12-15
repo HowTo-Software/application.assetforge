@@ -18,7 +18,6 @@ AssetForge is a set of Docker containers. The reference deployment has three rol
 | `docker-compose.yml` (+ `standalone.env.example` / `external-db.env.example`) | Single-node install: API, dashboard, scheduler, workers, optional local PostgreSQL. |
 | `docker-compose.central.yml` | The central node only. |
 | `docker-compose.engines.yml` | The NVIDIA engine worker (`nvidia` service) and the Python Pixal3D worker (profile `pixal3d-python`). |
-| `docker-compose.gpu.yml` | GPU services such as the vision service on the GPU box. |
 | `docker-compose.text-reference.yml` | The Z-Image text→reference worker. |
 | `docker-compose.worker-cpu.yml`, `docker-compose.worker-intel.yml` | CPU and Intel workers. |
 
@@ -34,8 +33,7 @@ AssetForge is a set of Docker containers. The reference deployment has three rol
      --env-file .env.engine-worker -v assetforge-4090-state:/state -v ~/assetforge-models:/models:ro \
      assetforge-engine-worker:local
    ```
-6. Start the vision service from `docker-compose.gpu.yml` with a shared token, and add its URL to `ASSETFORGE_VLM_URL` on the central node.
-7. Confirm in **Infrastructure → Workers** that the worker is online with the right machine and VRAM, then run a one-image job.
+6. Confirm in **Infrastructure → Workers** that the worker is online with the right machine and VRAM, then run a one-image job.
 
 ## Machine choice and limits
 Jobs may restrict `machines`; the scheduler only offers a job to a worker whose machine (from telemetry or name) is allowed. Every

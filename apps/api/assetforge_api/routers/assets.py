@@ -206,15 +206,15 @@ def evaluate(asset_id: str, version: int, body: EvaluationIn, request: Request,
     names = [f"captura {i}" for i in range(1, len(body.renders) + 1)]
     model_label = f"{asset_id} v{version}"
     try:
-        ans = AiRouter(db, settings.resolved_secret(), gateway_only=bool(settings.llm_gateway_configured and settings.llm_gateway_only)).generate_json(
+        ans = AiRouter(db, settings.resolved_secret()).generate_json(
             "asset.visual_review", compare.SYSTEM, compare.compare_prompt(
                 names, model_label, reference_names=reference_names), images,
-            compare.COMPARE_SCHEMA, compare.PROMPT_VERSION, selected.job_id or "", provider="gemini",
+            compare.COMPARE_SCHEMA, compare.PROMPT_VERSION, selected.job_id or "",
         )
     except NoKeyAvailable as exc:
-        raise HTTPException(429, "Gemini indisponível no pool central. Confira a cota em IA na nuvem.") from exc
+        raise HTTPException(429, "IA indisponível no gateway LiteLLM. Confira a cota em Configurações → IA.") from exc
     except AiRejected as exc:
-        raise HTTPException(502, "Gemini recusou a avaliação") from exc
+        raise HTTPException(502, "a IA recusou a avaliação") from exc
     selected = _version(db, asset_id, version, lock=True)
     report = {**compare.clean(ans.data), "provider": ans.provider, "model": ans.model, "cached": ans.cached}
     selected.manifest = {**selected.manifest, "gemini_evaluation": report}

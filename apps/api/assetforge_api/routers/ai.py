@@ -1,8 +1,8 @@
-"""Cloud AI (Gemini / Grok) administration and the worker proxy.
+"""AI administration (LiteLLM gateway keys) and the worker proxy. The LiteLLM gateway is the only way to the AI.
 
 * Keys are only ever written (``POST``) and are stored encrypted; responses carry a masked hint, never the key.
 * Workers never see a key: they call ``POST /worker/jobs/{id}/ai`` with their lease, the API builds the prompt from versioned templates, calls the
-  key pool (fail-over between keys/providers) and returns the validated JSON. Nothing the model returns is executed.
+  key pool (fail-over between gateway keys) and returns the validated JSON. Nothing the model returns is executed.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from ..ai.crypto import encrypt, hint
 from ..ai.providers import PROVIDERS, ProviderError, make_provider, pick_model
-from ..ai.router import AiRejected, AiRouter, NoKeyAvailable, _aware, day_start, get_ai_settings, is_paid, put_ai_settings
+from ..ai.router import AiRejected, AiRouter, NoKeyAvailable, _aware, day_start, get_ai_settings, put_ai_settings
 from ..db import utcnow
 from ..models import AiKey, AiRequest, User, Worker
 from ..security import current_worker, get_db, require_admin, require_viewer
@@ -31,9 +31,9 @@ from ..services import audit
 from .references import reference_path
 from .workers import _lease_job
 
-router = APIRouter(prefix="/ai", tags=["cloud-ai"])
+router = APIRouter(prefix="/ai", tags=["ai"])
 worker_router = APIRouter(prefix="/worker", tags=["worker-protocol"])
-Provider = Literal["gemini", "grok", "litellm"]
+Provider = Literal["litellm"]
 _URL = re.compile(r"^https?://[\w.\-:\[\]]+(/[\w.\-/]*)?$")
 MAX_IMAGES = 10
 
@@ -42,29 +42,24 @@ def _key_out(r: AiRouter, k: AiKey) -> dict[str, Any]:
     u = r.usage(k)
     cd = _aware(k.cooldown_until)
     return {"id": k.id, "provider": k.provider, "label": k.label, "key_hint": k.key_hint, "model": k.model, "priority": k.priority, "enabled": k.enabled,
-            "allow_paid": k.allow_paid, "paid": is_paid(k), "rpm_limit": k.rpm_limit, "rpd_limit": k.rpd_limit,
+            "supported": k.provider in PROVIDERS, "rpm_limit": k.rpm_limit, "rpd_limit": k.rpd_limit,
             "cooldown_until": cd.isoformat() if cd and cd > utcnow() else None,
             "last_error": k.last_error, "custom_endpoint": bool(k.base_url), "usage": u, "created_at": k.created_at.isoformat()}
 
 
-def _gateway_only(settings) -> bool:
-    return bool(settings.llm_gateway_configured and settings.llm_gateway_only)
-
-
 def _router(request: Request, db: Session) -> AiRouter:
-    return AiRouter(db, request.app.state.secret, gateway_only=_gateway_only(request.app.state.settings))
+    return AiRouter(db, request.app.state.secret)
 
 
 class KeyIn(BaseModel):
-    provider: Provider
+    provider: Provider = "litellm"
     api_key: str = Field(min_length=8, max_length=400)
     label: str = Field(default="", max_length=80)
     model: str = Field(default="", max_length=120, pattern=r"^[\w.\-/]*$")
     priority: int = Field(default=100, ge=0, le=10000)
-    rpm_limit: int = Field(default=5, ge=0, le=10000)
-    rpd_limit: int = Field(default=100, ge=0, le=1000000)
-    allow_paid: bool = False
-    base_url: str = Field(default="", max_length=200)
+    rpm_limit: int = Field(default=0, ge=0, le=10000)  # 0 = no local limit: the gateway enforces its own per-key limits
+    rpd_limit: int = Field(default=0, ge=0, le=1000000)
+    base_url: str = Field(min_length=1, max_length=200)  # the gateway URL
 
     @field_validator("api_key")
     @classmethod
@@ -89,18 +84,23 @@ class KeyPatch(BaseModel):
     rpm_limit: int | None = Field(default=None, ge=0, le=10000)
     rpd_limit: int | None = Field(default=None, ge=0, le=1000000)
     enabled: bool | None = None
-    allow_paid: bool | None = None
     clear_cooldown: bool = False
 
 
 class ProbeIn(BaseModel):
-    provider: Provider
+    provider: Provider = "litellm"
     api_key: str = Field(min_length=8, max_length=400)
-    base_url: str = Field(default="", max_length=200)
+    base_url: str = Field(min_length=1, max_length=200)
+
+    @field_validator("base_url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        if not _URL.match(v):
+            raise ValueError("invalid base URL")
+        return v
 
 
 class SettingsIn(BaseModel):
-    free_only: bool | None = None
     agent_iterations: int | None = Field(default=None, ge=0, le=5)
     target_score: float | None = Field(default=None, ge=0, le=10)
 
@@ -109,14 +109,13 @@ def _list_models(provider: str, api_key: str, base_url: str) -> list[dict]:
     try:
         return make_provider(provider, api_key, base_url).list_models()
     except ProviderError as exc:
-        raise HTTPException(400, f"the provider rejected the request: {exc}") from exc
+        raise HTTPException(400, f"the LiteLLM gateway rejected the request: {exc}") from exc
 
 
 # ============================================================================================ admin
 @router.get("/settings", dependencies=[Depends(require_viewer)])
 def read_settings(db: Session = Depends(get_db)) -> dict:
-    return {**get_ai_settings(db), "providers": {k: {"free_tier": v.free_tier} for k, v in PROVIDERS.items()},
-            "data_notice": "Imagens enviadas ao nível gratuito da API Gemini podem ser usadas pelo Google para melhorar seus produtos."}
+    return {**get_ai_settings(db), "providers": sorted(PROVIDERS)}
 
 
 @router.put("/settings")
@@ -134,7 +133,7 @@ def list_keys(request: Request, db: Session = Depends(get_db)) -> list[dict]:
 
 @router.post("/models", dependencies=[Depends(require_admin)])
 async def probe_models(body: ProbeIn) -> dict:
-    """Test a key BEFORE saving it and list the models it can use."""
+    """Test a gateway key BEFORE saving it and list the models (aliases) it can use."""
     models = await run_in_threadpool(_list_models, body.provider, body.api_key.strip(), body.base_url)
     names = [m["name"] for m in models]
     return {"ok": True, "models": models, "suggested": pick_model(body.provider, names)}
@@ -148,7 +147,7 @@ async def add_key(body: KeyIn, request: Request, admin: User = Depends(require_a
     if body.model and names and body.model not in names:
         raise HTTPException(422, f"model {body.model!r} is not available for this key")
     k = AiKey(provider=body.provider, label=body.label, key_enc=encrypt(request.app.state.secret, body.api_key), key_hint=hint(body.api_key), model=model,
-              priority=body.priority, rpm_limit=body.rpm_limit, rpd_limit=body.rpd_limit, allow_paid=body.allow_paid, base_url=body.base_url)
+              priority=body.priority, rpm_limit=body.rpm_limit, rpd_limit=body.rpd_limit, base_url=body.base_url)
     db.add(k)
     audit(db, admin.username, "ai.key.add", "ai_key", k.id, request.client.host if request.client else "", provider=body.provider, hint=k.key_hint)
     db.commit()
@@ -165,7 +164,7 @@ def _get_key(db: Session, key_id: str) -> AiKey:
 @router.patch("/keys/{key_id}")
 def patch_key(key_id: str, body: KeyPatch, request: Request, admin: User = Depends(require_admin), db: Session = Depends(get_db)) -> dict:
     k = _get_key(db, key_id)
-    for f in ("label", "model", "priority", "rpm_limit", "rpd_limit", "enabled", "allow_paid"):
+    for f in ("label", "model", "priority", "rpm_limit", "rpd_limit", "enabled"):
         v = getattr(body, f)
         if v is not None:
             setattr(k, f, v)
@@ -208,7 +207,7 @@ async def test_key(key_id: str, request: Request, db: Session = Depends(get_db))
 @router.get("/usage", dependencies=[Depends(require_viewer)])
 def usage(db: Session = Depends(get_db)) -> dict:
     now = utcnow()
-    since = min(day_start("gemini", now), day_start("grok", now))
+    since = day_start(now)
     rows = db.execute(select(AiRequest.provider, AiRequest.status, func.count(AiRequest.id), func.coalesce(func.sum(AiRequest.total_tokens), 0))
                       .where(AiRequest.ts >= since).group_by(AiRequest.provider, AiRequest.status)).all()
     week = db.execute(select(func.count(AiRequest.id), func.coalesce(func.sum(AiRequest.total_tokens), 0))
@@ -231,7 +230,7 @@ def history(limit: int = 50, job_id: str = "", db: Session = Depends(get_db)) ->
 def status(request: Request, db: Session = Depends(get_db)) -> dict:
     """For the Studio: is at least one key usable right now (without revealing anything about the keys)?"""
     keys, why, soonest = _router(request, db).candidates()
-    total = db.execute(select(func.count(AiKey.id))).scalar_one()
+    total = db.execute(select(func.count(AiKey.id)).where(AiKey.provider.in_(PROVIDERS))).scalar_one()
     return {"configured": total > 0, "available": len(keys), "next_available_at": soonest.isoformat() if soonest else None, "blocked": why[:10],
             **{k: v for k, v in get_ai_settings(db).items()}}
 
@@ -267,7 +266,7 @@ def _decode_image(b64: str, limit: int) -> tuple[bytes, str]:
 async def worker_ai(job_id: str, body: WorkerAiIn, request: Request, worker: Worker = Depends(current_worker), db: Session = Depends(get_db)):
     job = _lease_job(db, job_id, worker, body.lease_token)
     if job.job_type != "agent.building":
-        raise HTTPException(403, "this job type may not call the cloud AI")
+        raise HTTPException(403, "this job type may not call the AI")
     limit = request.app.state.settings.max_reference_mb * 1024 * 1024
     refs = [(reference_path(request, r).read_bytes(), "image/png") for r in body.reference_ids]
     if body.task == "spec":
@@ -286,7 +285,7 @@ async def worker_ai(job_id: str, body: WorkerAiIn, request: Request, worker: Wor
     r = _router(request, db)
     try:
         ans = await run_in_threadpool(r.generate_json, body.task, llm_spec.SYSTEM, prompt, images, schema,
-                                      llm_spec.PROMPT_VERSION, job_id, provider=job.params.get("provider"))
+                                      llm_spec.PROMPT_VERSION, job_id)
     except AiRejected as exc:
         raise HTTPException(502, f"a IA recusou o pedido: {str(exc)[:600]}") from exc
     except NoKeyAvailable as exc:

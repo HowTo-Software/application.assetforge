@@ -68,13 +68,13 @@ export function AssetComparison({ asset, version, token }: { asset: Asset; versi
     {hasReference && <div className="row wrap" style={{ marginTop: 12 }}>
       <span className="muted">{renders.length}{" "}{t("de 4 vistas capturadas")}</span>
       <button type="button" disabled={!renders.length || evaluation.isPending} onClick={() => evaluation.mutate()}>
-        {evaluation.isPending ? t("Avaliando…") : t("Avaliar com Gemini")}
+        {evaluation.isPending ? t("Avaliando…") : t("Avaliar com IA")}
       </button>
       {renders.length > 0 && <button type="button" onClick={() => setRenders([])}>{t("Limpar capturas")}</button>}
     </div>}
     {evaluation.error && <ErrorNote error={evaluation.error} />}
     {report && <section style={{ marginTop: 14 }}>
-      <h3>Gemini · {report.overall}/10</h3>
+      <h3>{t("IA")} · {report.overall}/10</h3>
       <p className="muted">{t("Parecer automático ·")}{" "}{report.model}</p>
       <ul>{report.main_differences.map((difference, index) => <li key={index}>{difference}</li>)}</ul>
     </section>}

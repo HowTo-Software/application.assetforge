@@ -1,8 +1,8 @@
-"""Key pool with fail-over: tries the configured keys in priority order and moves to the next one when a key hits its quota, is rejected or the
-provider fails. Free-only mode (default ON) never uses a provider without a free tier unless the key is explicitly marked ``allow_paid``.
+"""Key pool of LiteLLM gateway keys with fail-over: tries the configured keys in priority order and moves to the next one when a key hits its
+quota, is rejected or the gateway fails. LiteLLM is the only AI path: keys of other providers (left from older versions) are never used.
 
-Per-key RPM/RPD limits are counted from the request history, so they survive restarts; a 429 puts the key in cooldown until the provider says the
-quota renews (Gemini's daily quota renews at midnight Pacific time). Answers are cached by (task, prompt version, model, schema, images, prompt).
+Per-key RPM/RPD limits are counted from the request history, so they survive restarts; a 429 puts the key in cooldown until the gateway says the
+quota renews (a spent budget waits for the next UTC day). Answers are cached by (task, prompt version, model, schema, images, prompt).
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -22,13 +21,12 @@ from sqlalchemy.orm import Session
 from ..db import utcnow
 from ..models import AiCache, AiKey, AiRequest, Setting
 from .crypto import decrypt, encrypt, hint
-from .providers import PROVIDERS, AuthError, BadRequestError, LlmResult, OutputError, ProviderError, QuotaError, make_provider, pick_model
+from .providers import PROVIDERS, AuthError, BadRequestError, LlmResult, OutputError, ProviderError, QuotaError, gateway_base, make_provider, pick_model
 
 log = logging.getLogger("assetforge.ai")
 GATEWAY_PROVIDER = "litellm"
 GATEWAY_LABEL = "LiteLLM (gateway)"
-DEFAULT_SETTINGS = {"free_only": True, "agent_iterations": 3, "target_score": 8.0}
-PACIFIC = ZoneInfo("America/Los_Angeles")
+DEFAULT_SETTINGS = {"agent_iterations": 3, "target_score": 8.0}
 
 
 class AiRejected(Exception):
@@ -53,7 +51,8 @@ class AiAnswer:
 
 def get_ai_settings(db: Session) -> dict[str, Any]:
     row = db.get(Setting, "ai")
-    return {**DEFAULT_SETTINGS, **(row.value if row else {})}
+    stored = row.value if row else {}
+    return {k: stored.get(k, v) for k, v in DEFAULT_SETTINGS.items()}  # settings of removed features (e.g. free_only) are ignored
 
 
 def put_ai_settings(db: Session, values: dict[str, Any]) -> dict[str, Any]:
@@ -68,22 +67,13 @@ def put_ai_settings(db: Session, values: dict[str, Any]) -> dict[str, Any]:
     return cur
 
 
-def is_paid(key: AiKey) -> bool:
-    cls = PROVIDERS.get(key.provider)
-    return not (cls is not None and cls.free_tier)
+def day_start(now: datetime) -> datetime:
+    """Start of the quota day (midnight UTC)."""
+    return now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def day_start(provider: str, now: datetime) -> datetime:
-    """Start of the provider's quota day (Gemini: midnight Pacific; others: midnight UTC), in UTC."""
-    tz = PACIFIC if provider == "gemini" else timezone.utc
-    local = now.astimezone(tz)
-    return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
-
-
-def next_day(provider: str, now: datetime) -> datetime:
-    tz = PACIFIC if provider == "gemini" else timezone.utc
-    local = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1, minutes=1)
-    return local.replace(hour=0, minute=1).astimezone(timezone.utc)
+def next_day(now: datetime) -> datetime:
+    return day_start(now) + timedelta(days=1, minutes=1)
 
 
 def _aware(d: datetime | None) -> datetime | None:
@@ -102,9 +92,8 @@ def cache_key(task: str, prompt_version: str, model: str, schema: dict, images: 
 
 
 class AiRouter:
-    def __init__(self, db: Session, secret: str, factory: Callable[[str, str, str], Any] = make_provider, gateway_only: bool = False) -> None:
+    def __init__(self, db: Session, secret: str, factory: Callable[[str, str, str], Any] = make_provider) -> None:
         self.db, self.secret, self.factory = db, secret, factory
-        self.gateway_only = gateway_only  # every consultation must pass through the LiteLLM gateway: direct provider keys are not used
 
     # ------------------------------------------------------------------ bookkeeping
     def _record(self, key: AiKey | None, model: str, task: str, job_id: str, status: str, res: LlmResult | None = None, error: str = "") -> None:
@@ -118,13 +107,12 @@ class AiRouter:
         q = select(func.count(AiRequest.id), func.coalesce(func.sum(AiRequest.total_tokens), 0)).where(
             AiRequest.key_id == key.id, AiRequest.status.in_(("ok", "error", "quota")))
         minute = self.db.execute(q.where(AiRequest.ts >= now - timedelta(seconds=60))).one()
-        day = self.db.execute(q.where(AiRequest.ts >= day_start(key.provider, now))).one()
+        day = self.db.execute(q.where(AiRequest.ts >= day_start(now))).one()
         return {"rpm": int(minute[0]), "rpd": int(day[0]), "tokens_today": int(day[1])}
 
     def candidates(self, now: datetime | None = None) -> tuple[list[AiKey], list[str], datetime | None]:
         """Usable keys in order, why the others were skipped, and the earliest moment a skipped one becomes usable again."""
         now = now or utcnow()
-        free_only = bool(get_ai_settings(self.db)["free_only"])
         keys = self.db.execute(select(AiKey).where(AiKey.enabled.is_(True)).order_by(AiKey.priority, AiKey.created_at)).scalars().all()
         ok, why, soonest = [], [], None
 
@@ -134,11 +122,8 @@ class AiRouter:
 
         for k in keys:
             label = f"{k.provider}:{k.label or k.id}"
-            if self.gateway_only and k.provider != GATEWAY_PROVIDER:
-                why.append(f"{label}: bloqueada, toda consulta de IA passa pelo gateway LiteLLM")
-                continue
-            if free_only and is_paid(k) and not k.allow_paid:
-                why.append(f"{label}: paid provider blocked by free-only mode")
+            if k.provider not in PROVIDERS:
+                why.append(f"{label}: provedor removido, toda consulta de IA passa pelo gateway LiteLLM")
                 continue
             cd = _aware(k.cooldown_until)
             if cd and cd > now:
@@ -148,7 +133,7 @@ class AiRouter:
             u = self.usage(k, now)
             if k.rpd_limit and u["rpd"] >= k.rpd_limit:
                 why.append(f"{label}: daily limit {k.rpd_limit} reached")
-                later(next_day(k.provider, now))
+                later(next_day(now))
                 continue
             if k.rpm_limit and u["rpm"] >= k.rpm_limit:
                 why.append(f"{label}: per-minute limit {k.rpm_limit} reached")
@@ -172,17 +157,13 @@ class AiRouter:
 
     # ------------------------------------------------------------------ the call
     def generate_json(self, task: str, system: str, prompt: str, images: list[tuple[bytes, str]], schema: dict, prompt_version: str,
-                      job_id: str = "", use_cache: bool = True, provider: str | None = None) -> AiAnswer:
+                      job_id: str = "", use_cache: bool = True) -> AiAnswer:
         now = utcnow()
-        if self.gateway_only:
-            provider = None  # a task that asks for "gemini" is served by the gateway's alias instead
-        if use_cache and (cached := self._cached_answer(task, system, prompt, images, schema, prompt_version, job_id, provider)) is not None:
+        if use_cache and (cached := self._cached_answer(task, system, prompt, images, schema, prompt_version, job_id)) is not None:
             return cached  # a cache hit needs no provider call, so it is served even when every key is at its limit
         keys, why, soonest = self.candidates(now)
         errors = list(why)
         for key in keys:
-            if provider and key.provider != provider:
-                continue
             try:
                 prov = self.provider_for(key)
                 model = self._model(key, prov)
@@ -196,7 +177,7 @@ class AiRouter:
                 errors.append(f"{key.provider}:{key.label or key.id}: {exc}")
                 continue
             except QuotaError as exc:
-                until = next_day(key.provider, now) if exc.daily else now + timedelta(seconds=max(exc.retry_after_s or 60.0, 5.0))
+                until = next_day(now) if exc.daily else now + timedelta(seconds=max(exc.retry_after_s or 60.0, 5.0))
                 key.cooldown_until, key.last_error = until, str(exc)[:400]
                 self._record(key, key.model, task, job_id, "quota", error=str(exc))
                 errors.append(f"{key.provider}:{key.label or key.id}: quota ({'daily' if exc.daily else 'rate'}) until {until.isoformat()}")
@@ -225,19 +206,14 @@ class AiRouter:
                 self._cache_put(cache_key(task, prompt_version, model, schema, images, prompt), model, task, prompt_version, res.data)
             return AiAnswer(res.data, key.provider, model, key.id, False, res.total_tokens)
         if not errors:
-            errors.append("no AI key is configured (add one in Configurações → IA na nuvem)")
+            errors.append("no LiteLLM gateway key is configured (ASSETFORGE_LLM_GATEWAY_URL / _KEY, or add one in Configurações → IA)")
         raise NoKeyAvailable("; ".join(errors), soonest)
 
     def _cached_answer(self, task: str, system: str, prompt: str, images: list[tuple[bytes, str]], schema: dict, prompt_version: str,
-                       job_id: str, provider: str | None = None) -> AiAnswer | None:
-        free_only = bool(get_ai_settings(self.db)["free_only"])
+                       job_id: str) -> AiAnswer | None:
         keys = self.db.execute(select(AiKey).where(AiKey.enabled.is_(True), AiKey.model != "").order_by(AiKey.priority, AiKey.created_at)).scalars()
         for key in keys:
-            if provider and key.provider != provider:
-                continue
-            if self.gateway_only and key.provider != GATEWAY_PROVIDER:
-                continue
-            if free_only and is_paid(key) and not key.allow_paid:
+            if key.provider not in PROVIDERS:
                 continue
             hit = self._cache_get(cache_key(task, prompt_version, key.model, schema, images, prompt))
             if hit is not None:
@@ -273,8 +249,7 @@ def ensure_gateway_key(db: Session, settings, secret: str) -> AiKey | None:
             db.commit()
         return row
     key = settings.llm_gateway_key.strip()
-    base = settings.llm_gateway_url.strip().rstrip("/")
-    base = base if base.endswith("/v1") else base + "/v1"
+    base = gateway_base(settings.llm_gateway_url)
     if row is None:
         row = AiKey(provider=GATEWAY_PROVIDER, label=GATEWAY_LABEL, key_enc=encrypt(secret, key), key_hint=hint(key), priority=0, rpm_limit=0, rpd_limit=0)
         db.add(row)

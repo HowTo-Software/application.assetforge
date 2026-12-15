@@ -2,7 +2,8 @@
 
 LiteLLM speaks the OpenAI protocol (``/v1/chat/completions``). AssetForge only knows its own aliases (``assetforge-vision`` for reading images,
 ``assetforge`` for text); the gateway operator maps them to real models and can change them without touching AssetForge. With a URL and a key
-(``ASSETFORGE_LLM_GATEWAY_URL`` / ``_KEY``) the API sends here the image reading, the text planner and the key pool of the spec / review tasks.
+(``ASSETFORGE_LLM_GATEWAY_URL`` / ``_KEY``) the API sends here the image reading, the text planner and the key pool of the spec / review tasks;
+without them the AI features are off (there is no other AI path).
 The key is only held in memory and is never logged or returned.
 """
 
@@ -18,6 +19,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+
+from .providers import gateway_base
 
 log = logging.getLogger("assetforge.gateway")
 
@@ -44,8 +47,7 @@ def configured(settings) -> bool:
 
 
 def _base(settings) -> str:
-    url = settings.llm_gateway_url.strip().rstrip("/")
-    return url if url.endswith("/v1") else url + "/v1"
+    return gateway_base(settings.llm_gateway_url)
 
 
 def _headers(settings) -> dict[str, str]:
@@ -53,11 +55,8 @@ def _headers(settings) -> dict[str, str]:
 
 
 def vision_backends(settings) -> list[str]:
-    """The vision AIs in order of preference: the gateway first; the local services (``ASSETFORGE_VLM_URL``) only when the gateway is not exclusive."""
-    local = [u.strip().rstrip("/") for u in settings.vlm_url.split(",") if u.strip()]
-    if not configured(settings):
-        return local
-    return [BACKEND] if settings.llm_gateway_only else [BACKEND, *local]
+    """The vision AIs: only the gateway (index 0), or none when it is not configured."""
+    return [BACKEND] if configured(settings) else []
 
 
 def image_data_url(data: bytes, side: int = 1280) -> str:

@@ -2,11 +2,11 @@
 
 Two interchangeable strategies, both producing a validated ``BuildingParams``:
 
-1. ``plan_with_rules``  - deterministic PT-BR/EN keyword parser. Always available, offline, no model needed.
-2. ``plan_with_llm``    - optional adapter for a LOCAL language model served over HTTP (Ollama-compatible
-   ``/api/chat``). The model is asked for JSON constrained to the BuildingParams schema; the answer is
-   validated with pydantic (``extra=forbid``) so it can only ever select known parameters - it can never
-   inject code or arbitrary fields. Any failure falls back to the rules planner.
+1. ``plan_with_rules``       - deterministic PT-BR/EN keyword parser. Always available, offline, no model needed.
+2. ``plan_with_completion``  - asks a language model through a text-completion callable (the API passes the LiteLLM
+   gateway). The model is asked for JSON constrained to the BuildingParams schema; the answer is validated with
+   pydantic (``extra=forbid``) so it can only ever select known parameters - it can never inject code or arbitrary
+   fields. Any failure falls back to the rules planner.
 
 The planner only chooses parameters; geometry is always produced by the procedural Blender/trimesh pipeline.
 """
@@ -18,7 +18,6 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-import httpx
 from assetforge_contract import BuildingParams
 from pydantic import ValidationError
 
@@ -184,30 +183,8 @@ SYSTEM_PROMPT = (
 )
 
 
-def plan_with_llm(description: str, base_url: str, model: str, timeout: float = 120.0,
-                  client: httpx.Client | None = None) -> PlanResult:
-    """Ask a local Ollama-compatible server. Raises ValueError if the answer is unusable."""
-    schema = BuildingParams.model_json_schema()
-    body = {"model": model, "stream": False, "format": schema, "options": {"temperature": 0},
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": description}]}
-    http = client or httpx.Client(timeout=timeout)
-    try:
-        resp = http.post(base_url.rstrip("/") + "/api/chat", json=body)
-        resp.raise_for_status()
-        content = resp.json()["message"]["content"]
-        params = json.loads(content)
-        validated = BuildingParams.model_validate(params)  # rejects unknown fields and out-of-range values
-    except (httpx.HTTPError, KeyError, json.JSONDecodeError, ValidationError, TypeError) as exc:
-        raise ValueError(f"LLM planner failed: {type(exc).__name__}: {str(exc)[:200]}") from exc
-    finally:
-        if client is None:
-            http.close()
-    return PlanResult(params=validated.model_dump(exclude_unset=True, mode="json"), name=_suggest_name(description, validated.category),
-                      source="llm", confidence=0.8, matched=[f"llm:{model}"])
-
-
 def plan_with_completion(description: str, complete, label: str) -> PlanResult:
-    """Same contract as :func:`plan_with_llm` over any text-completion callable ``complete(system, prompt, schema) -> str`` (the LiteLLM gateway).
+    """Ask a model through a text-completion callable ``complete(system, prompt, schema) -> str`` (the LiteLLM gateway).
     The answer is validated against the strict schema, so nothing the model writes is used unchecked. Raises ValueError if it is unusable."""
     schema = BuildingParams.model_json_schema()
     try:
@@ -221,18 +198,11 @@ def plan_with_completion(description: str, complete, label: str) -> PlanResult:
                       source="llm", confidence=0.8, matched=[f"llm:{label}"])
 
 
-def plan(description: str, llm_url: str | None = None, llm_model: str | None = None, complete=None, label: str = "gateway") -> PlanResult:
-    """Use the LLM when configured (a ``complete`` callable such as the gateway wins over the Ollama URL), otherwise (or on failure) the rules."""
+def plan(description: str, complete=None, label: str = "gateway") -> PlanResult:
+    """Use the LLM when a ``complete`` callable (the LiteLLM gateway) is given, otherwise (or on failure) the rules."""
     if complete is not None:
         try:
             return plan_with_completion(description, complete, label)
-        except ValueError as exc:
-            result = plan_with_rules(description)
-            result.notes.append(f"LLM indisponível, usei regras ({exc})")
-            return result
-    if llm_url and llm_model:
-        try:
-            return plan_with_llm(description, llm_url, llm_model)
         except ValueError as exc:
             result = plan_with_rules(description)
             result.notes.append(f"LLM indisponível, usei regras ({exc})")

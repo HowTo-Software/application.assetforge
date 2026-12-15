@@ -8,14 +8,13 @@ import { timeAgo } from "../lib";
 
 interface AiKey {
   id: string;
-  provider: "gemini" | "grok" | "litellm";
+  provider: string;
   label: string;
   key_hint: string;
   model: string;
   priority: number;
   enabled: boolean;
-  allow_paid: boolean;
-  paid: boolean;
+  supported: boolean;
   rpm_limit: number;
   rpd_limit: number;
   cooldown_until: string | null;
@@ -23,10 +22,8 @@ interface AiKey {
   usage: { rpm: number; rpd: number; tokens_today: number };
 }
 interface Settings {
-  free_only: boolean;
   agent_iterations: number;
   target_score: number;
-  data_notice: string;
 }
 interface ModelRow {
   name: string;
@@ -45,21 +42,19 @@ interface Req {
   error: string;
 }
 
-const PROVIDER_LABEL = { gemini: "Google Gemini", grok: "xAI Grok", litellm: "LiteLLM (gateway)" } as const;
 const STATUS_LABEL: Record<string, string> = { ok: "ok", cache: "cache", quota: "cota", auth: "chave recusada", error: "erro" };
 
 function AddKey({ onDone }: { onDone: () => void }) {
   const { t } = useLocale();
-  const [provider, setProvider] = useState<"gemini" | "grok">("gemini");
+  const [baseUrl, setBaseUrl] = useState("");
   const [key, setKey] = useState("");
   const [label, setLabel] = useState("");
   const [models, setModels] = useState<ModelRow[] | null>(null);
   const [model, setModel] = useState("");
-  const [rpm, setRpm] = useState(5);
-  const [rpd, setRpd] = useState(100);
-  const [allowPaid, setAllowPaid] = useState(false);
+  const [rpm, setRpm] = useState(0);
+  const [rpd, setRpd] = useState(0);
   const probe = useMutation({
-    mutationFn: () => api<{ models: ModelRow[]; suggested: string | null }>("/ai/models", { method: "POST", json: { provider, api_key: key } }),
+    mutationFn: () => api<{ models: ModelRow[]; suggested: string | null }>("/ai/models", { method: "POST", json: { provider: "litellm", api_key: key, base_url: baseUrl } }),
     onSuccess: (r) => {
       setModels(r.models);
       setModel(r.suggested ?? r.models[0]?.name ?? "");
@@ -67,7 +62,7 @@ function AddKey({ onDone }: { onDone: () => void }) {
   });
   const save = useMutation({
     mutationFn: () =>
-      api("/ai/keys", { method: "POST", json: { provider, api_key: key, label, model, rpm_limit: rpm, rpd_limit: rpd, allow_paid: allowPaid, priority: 100 } }),
+      api("/ai/keys", { method: "POST", json: { provider: "litellm", api_key: key, base_url: baseUrl, label, model, rpm_limit: rpm, rpd_limit: rpd, priority: 100 } }),
     onSuccess: () => {
       setKey("");
       setModels(null);
@@ -78,22 +73,19 @@ function AddKey({ onDone }: { onDone: () => void }) {
   return (
     <Panel title={<><KeyRound size={15} />{" "}{t("Adicionar chave")}</>}>
       <div className="ai-form">
-        <label className="field">{t("Provedor")}
-          <select value={provider} onChange={(e) => { setProvider(e.target.value as "gemini" | "grok"); setModels(null); }}>
-            <option value="gemini">{t("Google Gemini (tem nível gratuito)")}</option>
-            <option value="grok">{t("xAI Grok (pago)")}</option>
-          </select>
+        <label className="field">{t("URL do gateway LiteLLM")}
+          <input value={baseUrl} maxLength={200} spellCheck={false} onChange={(e) => { setBaseUrl(e.target.value.trim()); setModels(null); }} placeholder="http://gateway-host:4000" />
         </label>
         <label className="field">{t("Nome (opcional)")}
           <input value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} placeholder={t("ex.: conta pessoal")} />
         </label>
         <label className="field ai-wide">{t("Chave de API")}
           <input type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => { setKey(e.target.value.trim()); setModels(null); }}
-            placeholder={provider === "gemini" ? "AIza…" : "xai-…"} />
+            placeholder="sk-…" />
           <span className="hint">{t("Vai direto para o servidor, é guardada criptografada e nunca mais é exibida.")}</span>
         </label>
         <div className="row ai-wide">
-          <button disabled={key.length < 8 || probe.isPending} onClick={() => probe.mutate()}><Plug size={14} /> {probe.isPending ? t("Testando…") : t("Testar e listar modelos")}</button>
+          <button disabled={key.length < 8 || !/^https?:\/\//.test(baseUrl) || probe.isPending} onClick={() => probe.mutate()}><Plug size={14} /> {probe.isPending ? t("Testando…") : t("Testar e listar modelos")}</button>
         </div>
         {models && (
           <>
@@ -101,22 +93,16 @@ function AddKey({ onDone }: { onDone: () => void }) {
               <select value={model} onChange={(e) => setModel(e.target.value)}>
                 {models.map((m) => <option key={m.name} value={m.name}>{m.display && m.display !== m.name ? `${m.display} (${m.name})` : m.name}</option>)}
               </select>
-              {provider === "gemini" && !models.some((m) => m.name === "gemini-3.5-flash-lite") && (
-                <span className="hint">{t("O gemini-3.5-flash-lite (o mesmo do bot HTS) não aparece para esta chave; foi sugerido o melhor disponível.")}</span>
+              {!models.some((m) => m.name === "assetforge-vision") && (
+                <span className="hint">{t("O apelido assetforge-vision não aparece para esta chave; peça ao operador do gateway para liberá-lo.")}</span>
               )}
             </label>
-            <label className="field">{t("Limite por minuto")}
+            <label className="field">{t("Limite por minuto (0 = o do gateway)")}
               <input type="number" min={0} value={rpm} onChange={(e) => setRpm(Number(e.target.value))} />
             </label>
-            <label className="field">{t("Limite por dia")}
+            <label className="field">{t("Limite por dia (0 = o do gateway)")}
               <input type="number" min={0} value={rpd} onChange={(e) => setRpd(Number(e.target.value))} />
             </label>
-            {provider === "grok" && (
-              <label className="row ai-wide" style={{ gap: 6 }}>
-                <input type="checkbox" checked={allowPaid} onChange={(e) => setAllowPaid(e.target.checked)} />
-                {t("Permitir uso pago desta chave (o Grok não tem nível gratuito; cobra na sua conta xAI)")}
-              </label>
-            )}
             <div className="row ai-wide">
               <button className="primary" disabled={!model || save.isPending} onClick={() => save.mutate()}>{save.isPending ? t("Salvando…") : t("Salvar chave")}</button>
             </div>
@@ -160,11 +146,11 @@ export function AiSettings() {
   return (
     <div className="grid" style={{ gap: 14 }}>
       <div className="note">
-        {t("As chaves ficam só no servidor (criptografadas). A ordem da lista é a ordem de uso: quando uma chave atinge a cota, o sistema passa para a próxima e volta a ela quando a cota renova.")} {s?.data_notice && t(s.data_notice)}
+        {t("As chaves ficam só no servidor (criptografadas). A ordem da lista é a ordem de uso: quando uma chave atinge a cota, o sistema passa para a próxima e volta a ela quando a cota renova.")} {t("Toda a IA passa pelo gateway LiteLLM; quais modelos respondem é decidido lá.")}
       </div>
       <div className="grid cols-4">
-        <Stat label={t("Chaves ativas")} value={list.filter((k) => k.enabled).length} />
-        <Stat label={t("Disponíveis agora")} value={list.filter((k) => k.enabled && !k.cooldown_until).length} />
+        <Stat label={t("Chaves ativas")} value={list.filter((k) => k.enabled && k.supported).length} />
+        <Stat label={t("Disponíveis agora")} value={list.filter((k) => k.enabled && k.supported && !k.cooldown_until).length} />
         <Stat label={t("Tokens hoje")} value={todayTokens.toLocaleString(language)} />
         <Stat label={t("Pedidos (7 dias)")} value={usage.data?.week.requests ?? "—"} hint={`${(usage.data?.week.tokens ?? 0).toLocaleString(language)} tokens`} />
       </div>
@@ -172,11 +158,6 @@ export function AiSettings() {
       {s && (
         <Panel title={t("Comportamento")}>
           <div className="ai-form">
-            <label className="row ai-wide" style={{ gap: 6 }}>
-              <input type="checkbox" checked={s.free_only} onChange={(e) => putSettings.mutate({ free_only: e.target.checked })} />
-              <strong>{t("Modo exclusivamente gratuito")}</strong>
-              <span className="muted">{t("chaves de provedores pagos (Grok) só são usadas se marcadas \"permitir uso pago\"")}</span>
-            </label>
             <label className="field">{t("Rodadas de correção (padrão)")}
               <select value={s.agent_iterations} onChange={(e) => putSettings.mutate({ agent_iterations: Number(e.target.value) })}>
                 {[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
@@ -193,7 +174,7 @@ export function AiSettings() {
 
       <Panel title={t("Chaves (em ordem de uso)")}>
         {list.length === 0 ? (
-          <Empty>{t("Nenhuma chave. Crie uma chave do Gemini em aistudio.google.com (botão \"Get API key\") e adicione abaixo.")}</Empty>
+          <Empty>{t("Nenhuma chave. Defina ASSETFORGE_LLM_GATEWAY_URL e ASSETFORGE_LLM_GATEWAY_KEY no servidor, ou adicione abaixo a chave do time AssetForge no gateway LiteLLM.")}</Empty>
         ) : (
           <div className="panel-body flush table-wrap" style={{ margin: -14 }}>
             <table>
@@ -208,19 +189,18 @@ export function AiSettings() {
                       <button className="icon" aria-label={t("Descer")} disabled={i === list.length - 1} onClick={() => move(i, 1)}><ArrowDown size={13} /></button>
                     </td>
                     <td>
-                      <strong>{PROVIDER_LABEL[k.provider]}</strong> {k.label && <span className="muted">· {k.label}</span>}
-                      <div className="mono muted">{k.key_hint}{k.paid ? t(" · pago") : ""}</div>
+                      <strong>{k.supported ? t("LiteLLM (gateway)") : k.provider}</strong> {k.label && <span className="muted">· {k.label}</span>}
+                      <div className="mono muted">{k.key_hint}</div>
                     </td>
                     <td className="mono">{k.model || "—"}</td>
                     <td className="mono">{k.usage.rpm}/{k.rpm_limit || "∞"} · {k.usage.rpd}/{k.rpd_limit || "∞"}</td>
                     <td>
-                      {!k.enabled ? t("desativada") : k.paid && s?.free_only && !k.allow_paid ? t("bloqueada (modo gratuito)") : k.cooldown_until ? t("em espera até {0}", new Date(k.cooldown_until).toLocaleString(language)) : t("pronta")}
+                      {!k.supported ? t("provedor removido (não é usada)") : !k.enabled ? t("desativada") : k.cooldown_until ? t("em espera até {0}", new Date(k.cooldown_until).toLocaleString(language)) : t("pronta")}
                       {k.last_error && <div className="check-fail" title={k.last_error}>{k.last_error.slice(0, 90)}</div>}
                     </td>
                     <td className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
                       <button onClick={() => test.mutate(k.id)} disabled={test.isPending}>{t("Testar")}</button>
                       {k.cooldown_until && <button onClick={() => patch.mutate({ id: k.id, clear_cooldown: true })}>{t("Liberar")}</button>}
-                      {k.paid && <button onClick={() => patch.mutate({ id: k.id, allow_paid: !k.allow_paid })}>{k.allow_paid ? t("Bloquear pago") : t("Permitir pago")}</button>}
                       <button onClick={() => patch.mutate({ id: k.id, enabled: !k.enabled })}>{k.enabled ? t("Desativar") : t("Ativar")}</button>
                       <button className="icon" aria-label={t("Remover chave")} onClick={() => confirm(t("Remover esta chave?")) && del.mutate(k.id)}><Trash2 size={14} /></button>
                     </td>

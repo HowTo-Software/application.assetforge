@@ -5,6 +5,12 @@
 Escrito para: outro agente de código (Codex) que vai continuar o trabalho sem o histórico da conversa. A documentação usa PT-BR e o dashboard oferece português e inglês.
 Commits em Conventional Commits; PRs em português **e** inglês. Atribuição nos commits: `Co-Authored-By: <modelo> <noreply@anthropic.com>` se feitos por Claude.
 
+## Atualização: IA somente pelo gateway LiteLLM
+
+Os provedores diretos (Gemini/Grok), o serviço de visão local na API (`ASSETFORGE_VLM_URL`) e o planejador Ollama (`ASSETFORGE_LLM_URL`)
+foram removidos. Toda consulta de IA usa `ASSETFORGE_LLM_GATEWAY_URL` / `ASSETFORGE_LLM_GATEWAY_KEY` e os apelidos `assetforge-vision` e
+`assetforge`. As menções a Gemini/Grok abaixo são históricas; `scripts/ai/gemini_compare.py` agora é `scripts/ai/ai_compare.py` (mesmos argumentos, via gateway). Detalhes: [docs/pt-BR/06-motores-e-ia.md](pt-BR/06-motores-e-ia.md).
+
 ## Validação em jogo na Unity 6 · 28/11/2026
 
 Prioridade atual é a execução gráfica do projeto isolado `integrations/unity-benchmark`. A matriz tem cidades com 100, 500, 1.000, 2.000 e 4.096 instâncias. Cada variante usa o mesmo percurso de câmera, NPCs com caminhada e corrida e veículos em movimento. Os modos comparam LOD automático, LOD fixo, GPU Instancing, oclusão pré-calculada e um frustum mais estreito. A coleta inclui FPS médio, 1% low, frame time, draw calls, RSS e memória gráfica. O `nvidia-smi` opcional registra o uso do dispositivo, incluindo outros processos. Contadores indisponíveis ficam vazios. [Projeto e execução Docker](../integrations/unity-benchmark/README.md)

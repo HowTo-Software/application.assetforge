@@ -293,7 +293,7 @@ def test_local_vision_reading_sets_category_and_survives_an_outage(client, admin
                 "colors": ["red"], "isolated_object": True, "confidence": 0.9}
 
     monkeypatch.setattr(mod, "analyze_png", fake)
-    app.state.settings.vlm_url = "http://fake"
+    app.state.settings.llm_gateway_url, app.state.settings.llm_gateway_key = "http://fake", "sk-fake"
     files = {"a.png": png("red"), "b.png": png("green"), "c.png": png("blue")}
     sid = create(client, admin, upload(client, admin, make_zip(files)), analyze=True, default_category=None)
     shipment = wait_status(client, admin, sid, ("ready", "failed"))
@@ -314,7 +314,7 @@ def test_open_identification_derives_tier_and_can_be_edited_and_reread(client, a
                 "description": "A short-legged brown dog.", "colors": ["brown"], "materials": ["fur"], "parts": ["ears"], "isolated_object": True, "confidence": 0.8}
 
     monkeypatch.setattr(mod, "analyze_png", fake)
-    app.state.settings.vlm_url = "http://fake"
+    app.state.settings.llm_gateway_url, app.state.settings.llm_gateway_key = "http://fake", "sk-fake"
     sid = create(client, admin, upload(client, admin, make_zip({"x.png": png("red")})), analyze=True, default_category=None, vision=0)
     shipment = wait_status(client, admin, sid, ("ready", "failed"))
     item = shipment["items"][0]

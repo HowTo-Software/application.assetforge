@@ -8,10 +8,10 @@ A 252 (NVIDIA Spark) ainda NÃO é usada: sem acesso e sem mudanças até o usu�
 ## O que roda na 203 (Docker, sem compose: `scripts/vlm/gpu_box.sh`)
 | Serviço | Porta | O que faz | Auth |
 |---|---|---|---|
-| `vlm-gpu` | 8081 | Qwen2.5-VL 7B (bf16) lê a imagem e devolve a descrição | token (`VLM_TOKEN`) |
 | `triposr-gpu` | 8082 | TripoSR (image-to-3D) em CUDA | o mesmo token |
-Ambos com `--cap-drop ALL`, limites de CPU/RAM e `/health` aberto (o resto exige `Authorization: Bearer`). A 206 usa **GPU primeiro e CPU como reserva**
-(`ASSETFORGE_VLM_URL=gpu,cpu` e `ASSETFORGE_CPU3D_PROVIDERS=triposr=gpu|cpu`).
+Com `--cap-drop ALL`, limites de CPU/RAM e `/health` aberto (o resto exige `Authorization: Bearer`). A 206 usa **GPU primeiro e CPU como reserva**
+(`ASSETFORGE_CPU3D_PROVIDERS=triposr=gpu|cpu`). A leitura de imagens não usa mais um serviço próprio nesta caixa: passa pelo gateway LiteLLM
+(`assetforge-vision`); o `gpu_box.sh benchmark` continua para medir o Qwen2.5-VL offline.
 
 ## Medido (mesmas imagens)
 | | CPU da 206 | GPU da 203 |

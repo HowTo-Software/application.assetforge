@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compare renders with the original reference using the central Gemini pool (inside the API container),
-or with GEMINI_API_KEY from the environment.
+"""Compare renders with the original reference through the LiteLLM gateway: the central key pool (inside the API
+container, --db) or ASSETFORGE_LLM_GATEWAY_URL + ASSETFORGE_LLM_GATEWAY_KEY from the environment.
 
-    python gemini_compare.py --ref ref.png --label "LOD0 15k" --views front_left=a.png front_right=b.png back=c.png aerial=d.png --out result.json [--db]
+    python ai_compare.py --ref ref.png --label "LOD0 15k" --views front_left=a.png front_right=b.png back=c.png aerial=d.png --out result.json [--db]
 """
 
 from __future__ import annotations
@@ -55,20 +55,22 @@ def main() -> int:
             try:
                 answer = AiRouter(db, settings.resolved_secret()).generate_json(
                     "asset.visual_review", compare.SYSTEM, prompt, imgs, compare.COMPARE_SCHEMA,
-                    compare.PROMPT_VERSION, provider="gemini",
+                    compare.PROMPT_VERSION,
                 )
             except NoKeyAvailable as exc:
-                print("Gemini pool unavailable; consult central AI usage.", file=sys.stderr)
+                print("AI pool unavailable; consult central AI usage.", file=sys.stderr)
                 if exc.retry_at:
                     print(f"Retry after {exc.retry_at.isoformat()}", file=sys.stderr)
                 return 75
             except AiRejected:
-                print("Gemini rejected the evaluation; consult central AI usage.", file=sys.stderr)
+                print("The gateway rejected the evaluation; consult central AI usage.", file=sys.stderr)
                 return 1
         model, tokens, data, cached = answer.model, answer.total_tokens, answer.data, answer.cached
     else:
-        prov = make_provider("gemini", os.environ["GEMINI_API_KEY"])
-        model = pick_model("gemini", [m["name"] for m in prov.list_models()])
+        prov = make_provider("litellm", os.environ["ASSETFORGE_LLM_GATEWAY_KEY"], os.environ["ASSETFORGE_LLM_GATEWAY_URL"])
+        model = pick_model("litellm", [m["name"] for m in prov.list_models()])
+        if not model:
+            sys.exit("the gateway key lists neither assetforge-vision nor assetforge")
         result = prov.generate_json(model, compare.SYSTEM, prompt, imgs, compare.COMPARE_SCHEMA)
         tokens, data = result.total_tokens, result.data
     out = {"label": a.label, "model": model, "tokens": tokens, "cached": cached,
