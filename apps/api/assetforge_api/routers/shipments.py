@@ -114,54 +114,62 @@ def vision_services(settings) -> list[str]:
     return gateway.vision_backends(settings)
 
 
-def _ask_service(settings, url: str, png: bytes, task: str, timeout_s: int) -> dict[str, Any]:
+def vision_model(value: Any) -> str | None:
+    """The LiteLLM model a shipment reads its images with; older shipments stored a service index (0), which means the default alias."""
+    return value if isinstance(value, str) and value else None
+
+
+def check_vision_model(settings, model: str | None) -> None:
+    """422 when the chosen model is not one the AssetForge key lists (when the gateway cannot be asked, the reading itself will say why)."""
+    if not model:
+        return
+    try:
+        names = {m["model"] for m in gateway.models(settings)}
+    except gateway.GatewayError:
+        return
+    if model not in names:
+        raise HTTPException(422, f"the LiteLLM key of AssetForge does not offer the model {model!r}")
+
+
+def _ask_service(settings, png: bytes, task: str, timeout_s: int, model: str | None = None) -> dict[str, Any]:
     """One request to the gateway; returns the raw result {"answer": ...}. Raises RuntimeError with a readable reason."""
     try:
-        return gateway.ask_vision(settings, png, task, timeout_s)
+        return gateway.ask_vision(settings, png, task, timeout_s, model=model)
     except gateway.GatewayError as exc:
         raise RuntimeError(str(exc)) from exc
 
 
-def read_with_local_vlm(settings, png: bytes, size: tuple[int, int] | None, timeout_s: int = 900, backend: int | None = None) -> dict[str, Any]:
-    """Identify the object with the vision service: open vocabulary first (``task=identify``); a service that predates it answers with the old
-    house schema, so the closed-list reading (``task=analysis``) is the fallback. ``backend`` picks one service by index (None = first that works)."""
+def read_with_vision(settings, png: bytes, size: tuple[int, int] | None, timeout_s: int = 900, model: str | None = None) -> dict[str, Any]:
+    """Identify the object with a LiteLLM model: open vocabulary first (``task=identify``); when the answer does not fit it, the closed-list
+    reading (``task=analysis``) is the fallback. ``model``: one the key lists (None = the ``assetforge-vision`` alias)."""
     from assetforge_vision.identify import parse_identification
     from assetforge_vision.schema import DescriptionError
 
-    urls = vision_services(settings)
-    if not urls:
+    if not vision_services(settings):
         raise RuntimeError("nenhuma IA de visão habilitada (ASSETFORGE_LLM_GATEWAY_URL / ASSETFORGE_LLM_GATEWAY_KEY vazios)")
-    if backend is not None:
-        if not 0 <= backend < len(urls):
-            raise RuntimeError(f"IA de visão {backend} não existe")
-        urls = [urls[backend]]
-    last = "nenhum serviço respondeu"
-    for url in urls:
-        try:
-            raw = _ask_service(settings, url, png, "identify", timeout_s)
-            try:
-                ident = parse_identification(raw["answer"])
-                return {"valid": True, "open": True, **ident.to_dict(), "model": raw.get("model")}
-            except DescriptionError:
-                pass  # an older service ignored the task: ask the closed-list reading instead
-            from .vision import _describe_result
+    raw = _ask_service(settings, png, "identify", timeout_s, model)
+    try:
+        ident = parse_identification(raw["answer"])
+        return {"valid": True, "open": True, **ident.to_dict(), "model": raw.get("model")}
+    except DescriptionError:
+        pass  # the model ignored the open format: ask the closed-list reading instead
+    from .vision import _describe_result
 
-            res = _describe_result(_ask_service(settings, url, png, "analysis", timeout_s)["answer"], size)
-            if res.get("valid"):
-                from assetforge_vision.identify import tier_of
+    raw = _ask_service(settings, png, "analysis", timeout_s, model)
+    res = _describe_result(raw["answer"], size)
+    res["model"] = raw.get("model")
+    if res.get("valid"):
+        from assetforge_vision.identify import tier_of
 
-                res.update(open=False, kind=res.get("category"), tier=CATEGORY_FROM_VLM.get(res.get("category", "")) or tier_of("", res.get("subject") or ""))
-            return res
-        except RuntimeError as exc:
-            last = str(exc)
-    raise RuntimeError(last)
+        res.update(open=False, kind=res.get("category"), tier=CATEGORY_FROM_VLM.get(res.get("category", "")) or tier_of("", res.get("subject") or ""))
+    return res
 
 
-def analyze_png(settings, png: bytes, size: tuple[int, int] | None, attempts: int = 2, backend: int | None = None) -> dict[str, Any]:
+def analyze_png(settings, png: bytes, size: tuple[int, int] | None, attempts: int = 2, model: str | None = None) -> dict[str, Any]:
     """One extra attempt when the model answers something that fails the strict schema (measured: valid JSON is not guaranteed)."""
     result: dict[str, Any] = {}
     for _ in range(attempts):
-        result = read_with_local_vlm(settings, png, size, backend=backend)
+        result = read_with_vision(settings, png, size, model=model)
         if result.get("valid"):
             break
     return result
@@ -362,9 +370,9 @@ def _analyze(app, db: Session, shipment: Shipment) -> None:
 
             with Image.open(front) as im:
                 size = im.size
-            res = analyze_png(settings, front.read_bytes(), size, backend=shipment.options.get("vision"))
-        except RuntimeError as exc:  # the vision service is down: keep the items usable and say so
-            note = f"análise local interrompida: {exc}"
+            res = analyze_png(settings, front.read_bytes(), size, model=vision_model(shipment.options.get("vision")))
+        except RuntimeError as exc:  # the gateway is down or refused: keep the items usable and say so
+            note = f"leitura pela IA interrompida: {exc}"
             break
         item.analysis = {k: res.get(k) for k in ("valid", "open", "subject", "subject_pt", "kind", "tier", "description", "colors", "materials", "parts",
                                                  "isolated_object", "confidence", "model", "error")}
@@ -379,7 +387,7 @@ def _analyze(app, db: Session, shipment: Shipment) -> None:
             if shipment.status == "cancelled":
                 return
     shipment.status = "ready"
-    _set_progress(db, shipment, analysis=note or f"{done}/{len(items)} lidos pela IA local", analysis_invalid=failed)
+    _set_progress(db, shipment, analysis=note or f"{done}/{len(items)} lidos pela IA", analysis_invalid=failed)
 
 
 # ----------------------------------------------------------------------------- API
@@ -398,7 +406,7 @@ class ShipmentCreate(BaseModel):
     engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] = "auto"
     default_category: Literal["building", "vehicle", "npc", "prop"] | None = None
     analyze: bool = True
-    vision: int | None = Field(default=None, ge=0, le=9)  # which vision AI reads the images (index in GET /shipments/vision); None = first that works
+    vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)  # LiteLLM model that reads the images (GET /shipments/vision); None = assetforge-vision
     auto_enqueue: bool = False
     machines: Machines = Field(default_factory=list, max_length=2)
     keep_archive: bool = False  # by default the uploaded archive is deleted once every image has been imported (saves up to 5 GB per shipment)
@@ -425,7 +433,7 @@ class ItemPatch(BaseModel):
 
 
 class ReanalyzeIn(BaseModel):
-    vision: int | None = Field(default=None, ge=0, le=9)
+    vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)
     only_unreadable: bool = False  # True: read again only the items the AI could not read before
 
 
@@ -486,13 +494,22 @@ def engines(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @router.get("/vision", dependencies=[Depends(require_viewer)])
 def vision_models(request: Request) -> dict[str, Any]:
-    """The vision AIs that can read the images (only the LiteLLM gateway)."""
+    """The LiteLLM models that can read the images: the ones the AssetForge key lists, the default alias first.
+    ``vision`` is what the gateway says about image input (None = it does not say)."""
     settings = request.app.state.settings
-    out = []
-    for i, _ in enumerate(vision_services(settings)):
-        g = gateway.status(settings)
-        out.append({"index": i, "ready": bool(g["ready"]), "model": g.get("vision_model"), "device": "gateway", "pending": 0})
-    return {"enabled": bool(out), "items": out}
+    default = settings.llm_gateway_vision_model
+    if not vision_services(settings):
+        return {"enabled": False, "ready": False, "default": default, "items": [], "reason": "gateway LiteLLM não configurado"}
+    try:
+        items = gateway.models(settings)
+    except gateway.GatewayError as exc:
+        return {"enabled": True, "ready": False, "default": default, "items": [], "reason": str(exc)}
+    items.sort(key=lambda m: m["model"] != default)
+    for m in items:
+        m["default"] = m["model"] == default
+    ready = any(m["default"] for m in items)
+    return {"enabled": True, "ready": ready, "default": default, "items": items,
+            "reason": None if ready else f"a chave não oferece o apelido {default}; escolha um modelo da lista"}
 
 
 @router.post("", status_code=202)
@@ -504,6 +521,7 @@ def create_shipment(body: ShipmentCreate, request: Request, user: User = Depends
         raise HTTPException(409, "finish the upload first (POST /uploads/{id}/complete)")
     if db.scalar(select(Shipment.id).where(Shipment.upload_id == upload.id, Shipment.status.in_(("extracting", "analyzing")))):
         raise HTTPException(409, "this archive is already being processed")
+    check_vision_model(request.app.state.settings, body.vision)
     s = Shipment(id=new_id("shp_"), name=body.name, upload_id=upload.id, engine=body.engine, default_category=body.default_category or "", created_by=user.username,
                  options={"analyze": body.analyze, "auto_enqueue": body.auto_enqueue, "keep_archive": body.keep_archive,
                           "machines": sorted(set(body.machines)), "resolution": body.resolution, "priority": body.priority,
@@ -629,6 +647,7 @@ def reanalyze(shipment_id: str, body: ReanalyzeIn, request: Request, user: User 
         raise HTTPException(409, "wait for the import to finish")
     if not vision_services(request.app.state.settings):
         raise HTTPException(409, "nenhuma IA de visão habilitada")
+    check_vision_model(request.app.state.settings, body.vision)
     s.options = {**s.options, "vision": body.vision}
     for item in db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == s.id, ShipmentItem.status == "ready")):
         if (item.analysis or {}).get("edited"):

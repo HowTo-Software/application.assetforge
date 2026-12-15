@@ -2,7 +2,7 @@
 
 # Hank Assets (antes "Remessas"): envio em massa, leitura aberta pela IA e fila de modelos 3D
 
-**Tela:** menu **Hank Assets** (`/hank`; `/shipments` redireciona). Solte imagens soltas (empacotadas no navegador em um zip sem compressão) e/ou arquivos compactados; escolha a **IA que lê as imagens** (lista de `GET /shipments/vision`), a **IA que gera o 3D** e a **máquina**. Cada asset aparece como um cartão com a imagem, **o que é**, a descrição, cores, materiais e partes; dá para **corrigir** o assunto e a descrição, **ler de novo com outra IA** (`POST /shipments/{id}/reanalyze`, os itens corrigidos à mão ficam como estão) e **gerar os modelos 3D**.
+**Tela:** menu **Hank Assets** (`/hank`; `/shipments` redireciona). Solte imagens soltas (empacotadas no navegador em um zip sem compressão) e/ou arquivos compactados; escolha o **modelo do LiteLLM que lê as imagens** (lista de `GET /shipments/vision`: os modelos que a chave do AssetForge pode usar; padrão `assetforge-vision`), a **IA que gera o 3D** e a **máquina**. Cada asset aparece como um cartão com a imagem, **o que é**, a descrição, cores, materiais e partes; dá para **corrigir** o assunto e a descrição, **ler de novo com outro modelo** (`POST /shipments/{id}/reanalyze`, os itens corrigidos à mão ficam como estão) e **gerar os modelos 3D**.
 
 ## Sem categorias fixas
 Ninguém escolhe mais "prédio, veículo, personagem, objeto". O serviço de visão faz uma leitura **aberta** (`task=identify`, `assetforge_vision/identify.py`): nome livre do assunto em inglês e português (cachorro, gato, revólver, moto, avião…), `kind` aberto, descrição para artista 3D, cores, materiais, partes e confiança. O agendador e a tabela da IA automática ainda precisam de um grupo grosseiro (`building/vehicle/npc/prop`); ele é **derivado** das palavras do assunto (`tier_of`) e fica escondido. Sem leitura, o item vira `prop` genérico e **não trava** a fila. Na criação 3D normal, o tipo é "Reconhecer sozinho" (`category: "auto"` no contrato, inferido do texto do prompt). Um serviço de visão antigo, que não conhece `identify`, cai na leitura de lista fechada (`task=analysis`).
@@ -21,7 +21,7 @@ POST /uploads → PUT /uploads/{id}/chunks/{n} … → POST /uploads/{id}/comple
 POST /shipments {upload_id, engine, default_category, analyze, auto_enqueue}
    ▼  em segundo plano, 1 thread de baixa prioridade na API
 varredura do arquivo → leitura segura em memória → validação das imagens → agrupamento em assets → detecção de duplicadas
-   → (opcional) leitura de cada imagem pela IA local (categoria e assunto) → itens "prontos"
+   → (opcional) leitura de cada imagem por um modelo do LiteLLM (categoria e assunto) → itens "prontos"
    ▼
 revisão no painel (categoria e IA por item ou em massa) → POST /shipments/{id}/enqueue  (ou auto_enqueue)
    ▼
@@ -49,7 +49,7 @@ Defesas: caminhos com `..`, absolutos ou com letra de unidade; links simbólicos
 
 ## Escolha da IA
 Por remessa (`auto` ou um motor), em massa por categoria (`POST /shipments/{id}/items/assign`), ou por item. Motores: TRELLIS.2 GGUF, Pixal3D Single-View, Pixal3D Multi-View (exige as 4 vistas), Pixal3D Python. O modo **auto** usa uma tabela **provisória** (prédio e objeto → TRELLIS.2; veículo e NPC → Pixal3D SV), tirada de três pareceres do Gemini no HANDOFF; é conselho, não ranking medido. Itens sem categoria ou sem as vistas exigidas pelo motor **não entram na fila** e voltam com o motivo.
-A categoria vem, nesta ordem, do manifesto, da leitura pela IA local, da categoria padrão da remessa ou da sua escolha.
+A categoria vem, nesta ordem, do manifesto, da leitura pela IA, da categoria padrão da remessa ou da sua escolha.
 
 ## Máquina de renderização (RTX 4090 e/ou DGX Spark)
 Vale para as remessas **e** para a criação 3D normal (Reconstrução 3D): marque **RTX 4090**, **DGX Spark** ou as duas. Nada marcado = automático (o agendador escolhe a melhor máquina livre). Com as duas marcadas, o job roda na que estiver livre.

@@ -12,7 +12,7 @@ drop images and/or archives ──▶ chunked upload ──▶ safe import ─�
 
 1. **Drop files.** Loose images are packed in the browser into an uncompressed zip; archives go as they are.
    Accepted by content, not extension: `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`. `.7z` and `.rar` are refused with a clear message.
-2. **Choose the vision AI** that reads the images (list from `GET /shipments/vision`: GPU service first, CPU service as fallback).
+2. **Choose the vision AI** that reads the images (list from `GET /shipments/vision`: the LiteLLM models the AssetForge key may call, the `assetforge-vision` alias first as the default; models the gateway marks as text-only are greyed out).
 3. **Upload.** The file is sliced into 8 MiB parts, four sent in parallel, each with a SHA-256; an interrupted upload resumes where it
    stopped. Limit: 5 GB per file (`ASSETFORGE_MAX_ARCHIVE_GB`), no limit on the number of files.
 4. **Import.** Nothing is extracted to disk. Each image is read in memory and validated (PNG/JPEG/WEBP, 64–4096 px, up to 10 MB), then

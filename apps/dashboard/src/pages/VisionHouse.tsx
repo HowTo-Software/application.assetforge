@@ -100,7 +100,7 @@ export function VisionHouse({ onCreated }: { onCreated: (ids: string[], preview?
     }
     if (a.status === "succeeded" && a.valid && a.description) {
       setDesc({ ...DEFAULT_DESCRIPTION, ...a.description });
-      setAiNote(t("Lido pelo Qwen2.5-VL em {0} s. Confira os campos: o modelo costuma errar janelas, volumes e o tipo de telhado.", Math.round(a.seconds ?? 0)));
+      setAiNote(t("Lido pela IA do LiteLLM em {0} s. Confira os campos: o modelo costuma errar janelas, volumes e o tipo de telhado.", Math.round(a.seconds ?? 0)));
     } else {
       setDesc({ ...DEFAULT_DESCRIPTION });
       setAiNote(a.status === "failed" ? t("A análise falhou ({0}). Preencha à mão.", a.error ?? "—") : t("A resposta do modelo não passou na validação ({0}). Preencha à mão.", a.error ?? t("inválida")));
@@ -215,7 +215,7 @@ export function VisionHouse({ onCreated }: { onCreated: (ids: string[], preview?
       <div className="st-title">
         <Eye size={16} /> {t("Imagem → casa (IA)")}
       </div>
-      <div className="st-hint">{t("O Qwen2.5-VL (local, em CPU) lê a imagem e descreve a casa. Você confere, corrige, e o kit procedural monta o modelo e os 6 estados de obra.")}</div>
+      <div className="st-hint">{t("Um modelo de visão do LiteLLM (apelido assetforge-vision) lê a imagem e descreve a casa. Você confere, corrige, e o kit procedural monta o modelo e os 6 estados de obra.")}</div>
       {off && <div className="st-warn">{t("Serviço de visão indisponível:")}{" "}{status.data?.reason ?? t("desligado")}{t(". Você ainda pode preencher a descrição à mão.")}</div>}
 
       <div

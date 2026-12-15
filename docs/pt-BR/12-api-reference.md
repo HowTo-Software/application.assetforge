@@ -82,7 +82,7 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 |---|---|---|---|
 | `GET` | `/shipments` | viewer | list shipments |
 | `GET` | `/shipments/engines` | viewer | engines |
-| `GET` | `/shipments/vision` | viewer | The vision AIs that can read the images (only the LiteLLM gateway) |
+| `GET` | `/shipments/vision` | viewer | The LiteLLM models that can read the images: the ones the AssetForge key lists, the default alias first |
 | `GET` | `/shipments/{shipment_id}` | viewer | get shipment detail |
 | `PATCH` | `/shipments/{shipment_id}` | operator | patch shipment |
 | `PATCH` | `/shipments/{shipment_id}/items/{item_id}` | operator | patch item |

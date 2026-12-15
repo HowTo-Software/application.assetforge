@@ -26,6 +26,7 @@ SEEN: list[dict] = []
 
 class FakeLiteLLM(BaseHTTPRequestHandler):
     models = ["assetforge-vision", "assetforge"]
+    info = None  # GET /v1/model/info payload; None = the gateway does not offer it (404)
     answer = IDENT
     status = 200
 
@@ -42,6 +43,8 @@ class FakeLiteLLM(BaseHTTPRequestHandler):
             return self._json(401, {"error": "bad key"})
         if self.path == "/v1/models":
             return self._json(200, {"data": [{"id": m} for m in self.models]})
+        if self.path == "/v1/model/info" and type(self).info is not None:
+            return self._json(200, {"data": type(self).info})
         self._json(404, {})
 
     def do_POST(self):  # noqa: N802
@@ -61,7 +64,7 @@ class FakeLiteLLM(BaseHTTPRequestHandler):
 @pytest.fixture
 def server():
     SEEN.clear()
-    FakeLiteLLM.models, FakeLiteLLM.answer, FakeLiteLLM.status = ["assetforge-vision", "assetforge"], IDENT, 200
+    FakeLiteLLM.models, FakeLiteLLM.info, FakeLiteLLM.answer, FakeLiteLLM.status = ["assetforge-vision", "assetforge"], None, IDENT, 200
     srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeLiteLLM)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_port}"
@@ -90,7 +93,39 @@ def test_the_gateway_is_the_only_vision_backend_and_reports_its_aliases(gw_clien
     h = _login(gw_client)
     s = gw_client.get(f"{API}/vision/status", headers=h).json()
     assert s["enabled"] and s["ready"] and s["device"] == "gateway" and s["model"] == "assetforge-vision" and "assetforge" not in json.dumps(s).replace("assetforge-vision", "")
-    assert [x["device"] for x in gw_client.get(f"{API}/shipments/vision", headers=h).json()["items"]] == ["gateway"]
+    v = gw_client.get(f"{API}/shipments/vision", headers=h).json()
+    assert v["ready"] and v["default"] == "assetforge-vision" and [m["model"] for m in v["items"]] == ["assetforge-vision", "assetforge"]
+
+
+def test_image_readers_are_the_chat_models_the_key_lists(gw_client):
+    h = _login(gw_client)
+    FakeLiteLLM.models = ["coder", "embed", "gpt-image-2", "gpt-4o-mini-tts", "rerank", "vision", "assetforge-vision", "gpt-5.5"]
+    v = gw_client.get(f"{API}/shipments/vision", headers=h).json()  # no /model/info: non-chat names are left out
+    assert [m["model"] for m in v["items"]] == ["assetforge-vision", "coder", "vision", "gpt-5.5"] and v["items"][0]["default"]
+    FakeLiteLLM.info = [{"model_name": "coder", "model_info": {"mode": "chat", "supports_vision": False}},
+                        {"model_name": "vision", "model_info": {"mode": "chat", "supports_vision": True}},
+                        {"model_name": "gpt-5.5", "model_info": {"mode": "embedding"}}]
+    items = {m["model"]: m["vision"] for m in gw_client.get(f"{API}/shipments/vision", headers=h).json()["items"]}
+    assert items == {"assetforge-vision": None, "coder": False, "vision": True}  # the gateway's own word wins over the name
+    FakeLiteLLM.models = ["vision"]
+    v = gw_client.get(f"{API}/shipments/vision", headers=h).json()
+    assert not v["ready"] and "assetforge-vision" in v["reason"] and [m["model"] for m in v["items"]] == ["vision"]
+
+
+def test_a_shipment_reads_with_the_chosen_litellm_model_only(gw_client):
+    from assetforge_api.routers.shipments import read_with_vision
+
+    h = _login(gw_client)
+    FakeLiteLLM.models = ["assetforge-vision", "vision"]
+    assert gw_client.post(f"{API}/shipments", headers=h, json={"name": "x", "upload_id": "upl_000000000000", "vision": "bad model!"}).status_code == 422
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "white").save(buf, "PNG")
+    read_with_vision(gw_client.app.state.settings, buf.getvalue(), (64, 64), model="vision")
+    assert SEEN[-1]["model"] == "vision"
+    with pytest.raises(Exception, match="not-offered"):
+        from assetforge_api.routers.shipments import check_vision_model
+
+        check_vision_model(gw_client.app.state.settings, "not-offered")
 
 
 def test_missing_alias_is_reported_not_silently_used(gw_client):
@@ -131,11 +166,11 @@ def test_gateway_failure_becomes_a_readable_error(gw_client):
 
 
 def test_read_with_the_shipment_pipeline_uses_the_gateway(gw_client):
-    from assetforge_api.routers.shipments import read_with_local_vlm
+    from assetforge_api.routers.shipments import read_with_vision
 
     buf = io.BytesIO()
     Image.new("RGB", (64, 64), "white").save(buf, "PNG")
-    res = read_with_local_vlm(gw_client.app.state.settings, buf.getvalue(), (64, 64))
+    res = read_with_vision(gw_client.app.state.settings, buf.getvalue(), (64, 64))
     assert res["valid"] and res["open"] and res["subject"] == "bolt-action rifle" and res["model"] == "real-model-behind"
 
 
