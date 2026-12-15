@@ -908,3 +908,21 @@ Pedido do dono: enviar arquivos compactados de até 5 GB com imagens (assets do 
 * Capacidade `engine.polygon-budget`: só workers com as três bibliotecas a anunciam e todo job de reconstrução a exige. **O worker da Spark ainda é antigo e não recebe jobs** até ser atualizado (precisa de autorização do dono). Imagem do worker: `deployment/Dockerfile.engine-worker` + `requirements-lowpoly.txt` (compila o xatlas: precisa de build-essential/cmake no build).
 * 206: API em `assetforge-central:lowpoly-fbd05e3` (camada fina em `~/assetforge-phase3/overlay-lp`); rollback = recompor sem `lowpoly.override.yml`. Backup: `backups/pre-lowpoly-202612052240.sql.gz`.
 * 203: imagem `assetforge-engine-worker:lowpoly` (a anterior segue como `:local` para rollback).
+
+## Gateway LiteLLM como única porta da IA (2026-12-12)
+* O AI Stream Clipper já usava o LiteLLM da 201 (ADR-0008 dele); o AssetForge agora segue o mesmo padrão: `apps/api/assetforge_api/ai/gateway.py`
+  (cliente OpenAI-compatível, apelidos `assetforge-vision` e `assetforge`, 1 nova tentativa em 429/5xx, tokens de raciocínio somados).
+* Com `ASSETFORGE_LLM_GATEWAY_URL` + `_KEY`: leitura de imagens (`/vision/*`, remessas), planejador de texto (`/plan`) e o pool de chaves
+  (provedor `litellm`, linha gerenciada "LiteLLM (gateway)" criada e cifrada no startup por `ensure_gateway_key`) passam pelo gateway.
+  `ASSETFORGE_LLM_GATEWAY_ONLY=true` (padrão) bloqueia as chaves diretas e os serviços `ASSETFORGE_VLM_URL`.
+* O gateway entra na lista de IAs de visão como o pseudo-serviço `litellm` (índice 0), então o seletor de IA e `reanalyze` continuam iguais.
+* Falta no gateway (operador): criar a chave do time **AssetForge** e os apelidos `assetforge-vision` / `assetforge` em `litellm.yaml`
+  (`model_group_alias`); sem isso `/vision/status` mostra `ready: false` e o motivo. Testes: `tests/integration/test_litellm_gateway.py`.
+* Fora do gateway ainda: `reference.generate` (Z-Image) e a reconstrução nos workers de GPU.
+
+## Servidor MCP para agentes de IA (2026-12-12)
+* `integrations/mcp/assetforge_mcp` (SDK `mcp` 2.x, `MCPServer`): ferramentas `find_assets`, `generate_3d`, `generate_3d_batch`, `job_status`, `get_model`, `queue`, `cancel_job`, `assetforge_status`. Cliente fino da API (login próprio, usuário operador `mcp-agent`).
+* Poupança: reaproveita por nome (ativo pronto ou job ativo), respostas compactas, espera dentro da chamada (`wait_seconds`, progresso), lote, motor escolhido por `/engines/recommend`, `.glb` fora do contexto (stdio: pasta do projeto; HTTP: link assinado).
+* Produção na 206: container `assetforge-mcp-1` (imagem `assetforge-mcp:local`, porta 8765, 0,25 CPU, 256 MB) via `~/assetforge-phase3/mcp.override.yml`; segredos em `~/assetforge-phase3/mcp.env` (600). Token também em `~/.assetforge/mcp.env` no PC do usuário (fora do Git).
+* Doc completa: `docs/pt-BR/14-mcp.md`. Testes: `tests/integration/test_mcp_server.py`. Requisitos: `requirements-mcp.txt`.
+* Estado ao fechar: os dois workers de GPU (4090 e Spark) estavam **desativados** no painel; pedidos ficam na fila com `waiting_because: desativado`.

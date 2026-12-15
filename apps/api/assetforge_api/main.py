@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, select
 
+from .ai.router import ensure_gateway_key
 from .config import Settings, get_settings
 from .db import Database, utcnow
 from .models import ArtProfile, EnrollmentToken, Event, User
@@ -88,6 +89,8 @@ def create_app(settings: Settings | None = None, *, start_reaper: bool = True) -
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(reaper_loop(app)) if start_reaper else None
+        with db.session() as session:  # the gateway in the environment becomes the managed "litellm" key of the pool
+            ensure_gateway_key(session, settings, secret)
         shipments.resume_interrupted(app)
         yield
         if task:

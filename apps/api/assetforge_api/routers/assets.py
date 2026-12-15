@@ -206,7 +206,7 @@ def evaluate(asset_id: str, version: int, body: EvaluationIn, request: Request,
     names = [f"captura {i}" for i in range(1, len(body.renders) + 1)]
     model_label = f"{asset_id} v{version}"
     try:
-        ans = AiRouter(db, settings.resolved_secret()).generate_json(
+        ans = AiRouter(db, settings.resolved_secret(), gateway_only=bool(settings.llm_gateway_configured and settings.llm_gateway_only)).generate_json(
             "asset.visual_review", compare.SYSTEM, compare.compare_prompt(
                 names, model_label, reference_names=reference_names), images,
             compare.COMPARE_SCHEMA, compare.PROMPT_VERSION, selected.job_id or "", provider="gemini",

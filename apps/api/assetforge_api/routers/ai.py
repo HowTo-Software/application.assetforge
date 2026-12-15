@@ -33,7 +33,7 @@ from .workers import _lease_job
 
 router = APIRouter(prefix="/ai", tags=["cloud-ai"])
 worker_router = APIRouter(prefix="/worker", tags=["worker-protocol"])
-Provider = Literal["gemini", "grok"]
+Provider = Literal["gemini", "grok", "litellm"]
 _URL = re.compile(r"^https?://[\w.\-:\[\]]+(/[\w.\-/]*)?$")
 MAX_IMAGES = 10
 
@@ -47,8 +47,12 @@ def _key_out(r: AiRouter, k: AiKey) -> dict[str, Any]:
             "last_error": k.last_error, "custom_endpoint": bool(k.base_url), "usage": u, "created_at": k.created_at.isoformat()}
 
 
+def _gateway_only(settings) -> bool:
+    return bool(settings.llm_gateway_configured and settings.llm_gateway_only)
+
+
 def _router(request: Request, db: Session) -> AiRouter:
-    return AiRouter(db, request.app.state.secret)
+    return AiRouter(db, request.app.state.secret, gateway_only=_gateway_only(request.app.state.settings))
 
 
 class KeyIn(BaseModel):

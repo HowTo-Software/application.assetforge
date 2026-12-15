@@ -17,6 +17,7 @@ English version: [../en/README.md](../en/README.md)
 | 11 | [Solução de problemas](11-solucao-de-problemas.md) | Sintomas e correções |
 | 12 | [Referência da API](12-api-reference.md) | Cada endpoint e seu nível de acesso (gerado) |
 | 13 | [Referência de configuração](13-configuration.md) | Cada variável de ambiente (gerado) |
+| 14 | [MCP para agentes de IA](14-mcp.md) | Pedir modelos 3D de dentro do Claude, Codex e outros |
 
 Os arquivos 12 e 13 são gerados por `scripts/docs/generate_reference.py`; não os edite à mão.
 Os arquivos diretamente em `docs/` são um diário técnico histórico; esta pasta é a documentação vigente.

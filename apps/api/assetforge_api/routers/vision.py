@@ -17,6 +17,7 @@ from assetforge_vision.schema import DescriptionError, HouseDescription, extract
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ..ai import gateway
 from ..models import User
 from ..security import require_operator, require_viewer
 from .references import reference_path
@@ -36,10 +37,14 @@ def _ref_size(request: Request, job: dict[str, Any]) -> tuple[int, int] | None:
 
 
 def _services(request: Request) -> list[str]:
-    urls = [u.strip().rstrip("/") for u in request.app.state.settings.vlm_url.split(",") if u.strip()]
+    urls = gateway.vision_backends(request.app.state.settings)
     if not urls:
-        raise HTTPException(503, "the vision service is not enabled on this server (ASSETFORGE_VLM_URL is empty)")
+        raise HTTPException(503, "the vision service is not enabled on this server (ASSETFORGE_LLM_GATEWAY_URL and ASSETFORGE_VLM_URL are empty)")
     return urls
+
+
+def _gateway_jobs(request: Request) -> gateway.GatewayJobs:
+    return request.app.state.__dict__.setdefault("gateway_jobs", gateway.GatewayJobs())
 
 
 def _auth(request: Request) -> dict[str, str]:
@@ -50,13 +55,17 @@ def _auth(request: Request) -> dict[str, str]:
 def _pick(request: Request) -> tuple[int, str]:
     """First service (in the configured order) that answers /health with ready=true; the order lets a GPU box go first with the CPU one as backup."""
     for i, u in enumerate(_services(request)):
+        if u == gateway.BACKEND:
+            if gateway.status(request.app.state.settings)["ready"]:
+                return i, u
+            continue
         try:
             h = httpx.get(f"{u}/health", timeout=3).json()
             if h.get("ready"):
                 return i, u
         except (httpx.HTTPError, ValueError):
             continue
-    raise HTTPException(503, "no vision service is ready (check the GPU box and the CPU container)")
+    raise HTTPException(503, "no vision service is ready (check the LiteLLM gateway, the GPU box and the CPU container)")
 
 
 def _describe_result(answer: str, image_size: tuple[int, int] | None = None) -> dict[str, Any]:
@@ -87,10 +96,14 @@ class PreviewIn(BaseModel):
 
 @router.get("/status", dependencies=[Depends(require_viewer)])
 def status(request: Request) -> dict[str, Any]:
-    if not request.app.state.settings.vlm_url:
+    if not gateway.vision_backends(request.app.state.settings):
         return dict(enabled=False, reason="serviço de visão não habilitado neste servidor")
     services = []
     for i, u in enumerate(_services(request)):
+        if u == gateway.BACKEND:
+            g = gateway.status(request.app.state.settings)
+            services.append(dict(index=i, ready=bool(g["ready"]), device="gateway", model=g.get("vision_model"), loaded=bool(g["ready"]), pending=0, error=g.get("reason")))
+            continue
         try:
             h = httpx.get(f"{u}/health", timeout=3).json()
             services.append(dict(index=i, ready=bool(h.get("ready")), device=h.get("device", "cpu"), model=h.get("model"), loaded=bool(h.get("loaded")), pending=h.get("pending", 0)))
@@ -106,6 +119,15 @@ def status(request: Request) -> dict[str, Any]:
 def describe(body: DescribeIn, request: Request, user: User = Depends(require_operator)) -> dict[str, Any]:
     idx, url = _pick(request)
     png = reference_path(request, body.reference_id).read_bytes()
+    if url == gateway.BACKEND:
+        from PIL import Image
+
+        with Image.open(reference_path(request, body.reference_id)) as im:
+            sizes = request.app.state.__dict__.setdefault("vision_sizes", {})
+            jid = _gateway_jobs(request).submit(request.app.state.settings, png, "analysis")
+            sizes[f"{idx}.{jid}"] = im.size
+        log.info("vision analysis (gateway) started by %s for %s", user.username, body.reference_id)
+        return {"id": f"{idx}.{jid}", "status": "queued"}
     try:
         r = httpx.post(f"{url}/describe?task=analysis", content=png, headers={"Content-Type": "application/octet-stream", **_auth(request)}, timeout=30)
     except httpx.HTTPError as exc:
@@ -132,13 +154,19 @@ def describe_status(job_id: str, request: Request) -> dict[str, Any]:
     if int(m.group(1)) >= len(services):
         raise HTTPException(404, "analysis not found")
     url, svc_id = services[int(m.group(1))], m.group(2)
-    try:
-        r = httpx.get(f"{url}/jobs/{svc_id}", headers=_auth(request), timeout=10)
-    except httpx.HTTPError as exc:
-        raise HTTPException(503, f"vision service unreachable: {type(exc).__name__}") from exc
-    if r.status_code == 404:
-        raise HTTPException(404, "analysis not found (the vision service may have restarted)")
-    j = r.json()
+    if url == gateway.BACKEND:
+        j = _gateway_jobs(request).get(svc_id)
+        if j is None:
+            raise HTTPException(404, "analysis not found (the API may have restarted)")
+        j = dict(j)
+    else:
+        try:
+            r = httpx.get(f"{url}/jobs/{svc_id}", headers=_auth(request), timeout=10)
+        except httpx.HTTPError as exc:
+            raise HTTPException(503, f"vision service unreachable: {type(exc).__name__}") from exc
+        if r.status_code == 404:
+            raise HTTPException(404, "analysis not found (the vision service may have restarted)")
+        j = r.json()
     j["id"] = job_id  # the service knows its own id; the API id also carries the service index
     out: dict[str, Any] = dict(id=job_id, status=j["status"], started=j.get("started"), finished=j.get("finished"), error=j.get("error"))
     if j["status"] == "succeeded":

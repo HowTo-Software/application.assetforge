@@ -1,0 +1,11 @@
+# CODEOWNERS
+# ---------------------------------------------------------------------------
+# Code owners are automatically requested for review when someone opens a pull
+# request that changes files they own. Order matters: the LAST matching pattern
+# takes precedence.
+#
+# Docs: https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+# ---------------------------------------------------------------------------
+
+# Default owners for everything in the repository.
+*                   @Henry-Cahill

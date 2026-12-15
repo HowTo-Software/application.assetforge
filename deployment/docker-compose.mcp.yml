@@ -1,0 +1,23 @@
+# Servidor MCP: deixa agentes de IA (Claude Code, Codex, ...) pedirem modelos 3D ao AssetForge.
+# Use junto do compose da API:  docker compose -f docker-compose.yml -f docker-compose.mcp.yml up -d mcp
+# Precisa de um usuario operador proprio no AssetForge e de um token de acesso (veja docs/pt-BR/14-mcp.md). Nada disso vai para o Git.
+services:
+  mcp:
+    build: { context: .., dockerfile: deployment/Dockerfile.mcp }
+    image: assetforge-mcp:local
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      ASSETFORGE_URL: http://api:8000
+      ASSETFORGE_PUBLIC_URL: ${ASSETFORGE_MCP_PUBLIC_URL:?defina ASSETFORGE_MCP_PUBLIC_URL (como o agente alcanca a API, ex.: http://IP_DA_API:8000)}
+      ASSETFORGE_USERNAME: ${ASSETFORGE_MCP_USERNAME:-mcp-agent}
+      ASSETFORGE_PASSWORD: ${ASSETFORGE_MCP_PASSWORD:?defina ASSETFORGE_MCP_PASSWORD (senha do usuario operador do MCP)}
+      ASSETFORGE_MCP_TOKEN: ${ASSETFORGE_MCP_TOKEN:?defina ASSETFORGE_MCP_TOKEN (minimo 24 caracteres)}
+    ports: ["${ASSETFORGE_MCP_BIND:-0.0.0.0}:${ASSETFORGE_MCP_PORT:-8765}:8765"]
+    networks: [internal]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.25
+    mem_limit: 256m
