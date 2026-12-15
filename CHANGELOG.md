@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Hank Assets: items in pages (5/10/25/50/100/All, default 5) with search on the server, checkboxes and bulk *Read with AI*
+  (fills in *what it is*), *Exclude*, *Include* and *Delete*, for the selection or every item of the tab.
 - Hank Assets: a **List** view of the items (table with thumbnails, the default) next to the grid; the grid no longer lets tall
   pictures stretch and overlap the cards.
 - Delete finished jobs (one by one or *Clear failures and cancelled*) and Hank Assets shipments; Library models stay. A cancel the

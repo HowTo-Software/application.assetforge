@@ -49,6 +49,13 @@ ASSETFORGE_PASSWORD=... python scripts/upload_archive.py batch.zip --url http://
 python scripts/upload_archive.py batch.zip --url ... --resume upl_xxxxxxxxxxxx     # resume an interrupted upload
 ```
 
+## Working with many items
+Items load one page at a time (**Show** 5, 10, 25, 50, 100 or All; 5 by default, remembered by the browser) in a **List** or a grid.
+Tick items, or *Select this page* and then *Select all N in this tab*, and apply one action to all of them: **Read with AI** (the chosen
+LiteLLM vision model reads them again and fills in *what it is*; it never queues 3D jobs by itself), **Exclude**, **Include** or
+**Delete** (their pictures go too, unless a 3D job still uses them). API: `GET /shipments/{id}?status=&q=&limit=&offset=` (with
+`items_total`) and `POST /shipments/{id}/items/bulk {action, ids | all + status/q}`.
+
 ## Import from a NAS folder
 When the server has a read-only source (`ASSETFORGE_IMPORT_SOURCES`, set up by `scripts\ops\add-nas-source.ps1` →
 `scripts/ops/nas_source.sh`), Hank Assets shows **Import from a NAS folder**. Browse to a folder and import it, at any depth:

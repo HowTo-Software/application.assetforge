@@ -88,7 +88,7 @@ Access: **public** = no login; **viewer / operator / admin** = minimum role of t
 | `GET` | `/shipments/sources` | viewer | Read-only folders this server can import from (ASSETFORGE_IMPORT_SOURCES) |
 | `GET` | `/shipments/sources/{source}` | viewer | Sub-folders of a source folder with how many images and meshes each one holds |
 | `GET` | `/shipments/vision` | viewer | The LiteLLM models that can read the images: the ones the AssetForge key lists, the default alias first |
-| `GET` | `/shipments/{shipment_id}` | viewer | get shipment detail |
+| `GET` | `/shipments/{shipment_id}` | viewer | The shipment with one page of its items (filtered by status/category/text); ``items_total`` counts every match |
 | `PATCH` | `/shipments/{shipment_id}` | operator | patch shipment |
 | `PATCH` | `/shipments/{shipment_id}/items/{item_id}` | operator | patch item |
 | `POST` | `/shipments` | operator | create shipment |
@@ -96,6 +96,7 @@ Access: **public** = no login; **viewer / operator / admin** = minimum role of t
 | `POST` | `/shipments/{shipment_id}/cancel` | operator | cancel |
 | `POST` | `/shipments/{shipment_id}/enqueue` | operator | enqueue |
 | `POST` | `/shipments/{shipment_id}/items/assign` | operator | bulk assign |
+| `POST` | `/shipments/{shipment_id}/items/bulk` | operator | Read with the AI again (fills "what it is"), exclude, include or delete many items at once |
 | `POST` | `/shipments/{shipment_id}/reanalyze` | operator | Read the images again, optionally with another vision AI. Items edited by hand keep what the person wrote |
 | `POST` | `/shipments/{shipment_id}/resume` | operator | resume |
 

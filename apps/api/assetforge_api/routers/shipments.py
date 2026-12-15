@@ -23,7 +23,7 @@ from assetforge_contract import JobCreate
 from assetforge_contract.engines import CATEGORIES, ENGINES, RECONSTRUCT
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import AfterValidator, BaseModel, Field, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import String, func, select
 from sqlalchemy.orm import Session
 
 from .. import folder_import
@@ -203,7 +203,7 @@ def _unique_names(groups, manifest: dict[str, dict[str, str]]) -> dict[str, str]
     return out
 
 
-def run_pipeline(app, shipment_id: str) -> None:
+def run_pipeline(app, shipment_id: str, enqueue: bool = True) -> None:
     """Extraction (resumable: groups already turned into items are skipped), analysis and optional auto-enqueue. Runs in a low-priority pool thread."""
     settings = app.state.settings
     _low_priority(settings)
@@ -218,7 +218,7 @@ def run_pipeline(app, shipment_id: str) -> None:
             if shipment.status == "analyzing":
                 _analyze(app, db, shipment)
             db.refresh(shipment)
-            if shipment.status == "ready" and shipment.options.get("auto_enqueue"):
+            if enqueue and shipment.status == "ready" and shipment.options.get("auto_enqueue"):
                 enqueue_items(app, db, shipment, shipment.created_by, int(shipment.options.get("priority", 0)))
     except Exception as exc:  # noqa: BLE001 - a crash must leave a readable failed state, never a silent hang
         log.exception("shipment %s failed", shipment_id)
@@ -378,7 +378,8 @@ def _analyze(app, db: Session, shipment: Shipment) -> None:
     settings = app.state.settings
     refs_dir = app.state.storage.root / "references"
     items = list(db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == shipment.id, ShipmentItem.status == "ready").order_by(ShipmentItem.name)))
-    todo = [i for i in items if not i.analysis]
+    only = set(shipment.options.get("analyze_ids") or [])  # a bulk "read with the AI" reads just the chosen items
+    todo = [i for i in items if not i.analysis and (not only or i.id in only)]
     done, failed, note = len(items) - len(todo), 0, ""
     for n, item in enumerate(todo, 1):
         front = refs_dir / f"{item.views.get('front', '')}.png"
@@ -405,6 +406,8 @@ def _analyze(app, db: Session, shipment: Shipment) -> None:
             db.refresh(shipment)
             if shipment.status == "cancelled":
                 return
+    if only:
+        shipment.options = {k: v for k, v in shipment.options.items() if k != "analyze_ids"}
     shipment.status = "ready"
     _set_progress(db, shipment, analysis=note or f"{done}/{len(items)} lidos pela IA", analysis_invalid=failed)
 
@@ -623,15 +626,86 @@ def list_shipments(db: Session = Depends(get_db), limit: int = Query(50, ge=1, l
 
 @router.get("/{shipment_id}", dependencies=[Depends(require_viewer)])
 def get_shipment_detail(shipment_id: str, db: Session = Depends(get_db), status: str | None = None, category: str | None = None,
-                        limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)) -> dict:
+                        q: str | None = Query(None, max_length=120), limit: int = Query(100, ge=1, le=100_000), offset: int = Query(0, ge=0)) -> dict:
+    """The shipment with one page of its items (filtered by status/category/text); ``items_total`` counts every match."""
     s = get_shipment(db, shipment_id)
-    q = select(ShipmentItem).where(ShipmentItem.shipment_id == s.id)
+    stmt = _items_query(s, status, category, q)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    items = list(db.scalars(stmt.order_by(ShipmentItem.name).limit(limit).offset(offset)))
+    return shipment_out(db, s) | {"items": [item_out(i, s) for i in items], "items_total": total}
+
+
+def _items_query(s: Shipment, status: str | None = None, category: str | None = None, text: str | None = None):
+    stmt = select(ShipmentItem).where(ShipmentItem.shipment_id == s.id)
     if status:
-        q = q.where(ShipmentItem.status == status)
+        stmt = stmt.where(ShipmentItem.status == status)
     if category:
-        q = q.where(ShipmentItem.category == ("" if category == "none" else category))
-    items = list(db.scalars(q.order_by(ShipmentItem.name).limit(limit).offset(offset)))
-    return shipment_out(db, s) | {"items": [item_out(i, s) for i in items]}
+        stmt = stmt.where(ShipmentItem.category == ("" if category == "none" else category))
+    if text and text.strip():
+        like = f"%{text.strip()}%"  # the name, or what the AI called it (inside the JSON analysis)
+        stmt = stmt.where(ShipmentItem.name.ilike(like) | func.cast(ShipmentItem.analysis, String).ilike(like))
+    return stmt
+
+
+class ItemsBulk(BaseModel):
+    """One action on several items: the chosen ``ids``, or ``all`` items matching ``status``/``q`` (what the page shows)."""
+
+    action: Literal["reanalyze", "exclude", "include", "delete"]
+    ids: list[str] = Field(default_factory=list, max_length=100_000)
+    all: bool = False
+    status: str | None = None
+    q: str | None = Field(default=None, max_length=120)
+    vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)
+
+
+@router.post("/{shipment_id}/items/bulk")
+def items_bulk(shipment_id: str, body: ItemsBulk, request: Request, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
+    """Read with the AI again (fills "what it is"), exclude, include or delete many items at once."""
+    s = get_shipment(db, shipment_id)
+    if not body.ids and not body.all:
+        raise HTTPException(422, "choose items (ids) or all")
+    if s.status in ("extracting", "analyzing"):
+        raise HTTPException(409, "wait until the shipment finishes importing/reading, or cancel it")
+    stmt = _items_query(s, body.status, None, body.q)
+    if body.ids:
+        stmt = stmt.where(ShipmentItem.id.in_(body.ids))
+    items = list(db.scalars(stmt))
+    settings = request.app.state.settings
+    changed = 0
+    if body.action == "reanalyze":
+        if not vision_services(settings):
+            raise HTTPException(409, "nenhuma IA de visão habilitada (configure o gateway LiteLLM)")
+        check_vision_model(settings, body.vision)
+        chosen = []
+        for i in items:
+            if i.status == "ready" and not (body.all and (i.analysis or {}).get("edited")):  # picked by hand: read even if edited
+                i.analysis = {}
+                chosen.append(i.id)
+        changed = len(chosen)
+        if changed:
+            s.options = {**s.options, "analyze_ids": chosen, **({"vision": body.vision} if body.vision is not None else {})}
+            s.status = "analyzing"
+    elif body.action in ("exclude", "include"):
+        frm, to = (("ready", "duplicate"), "excluded") if body.action == "exclude" else (("excluded",), "ready")
+        for i in items:
+            if i.status in frm:
+                i.status, changed = to, changed + 1
+    else:  # delete: the pictures go with them, unless a 3D job still uses them
+        storage = request.app.state.storage
+        for i in items:
+            if i.status == "queued":
+                continue
+            if not i.job_id:
+                for r in (i.views or {}).values():
+                    if r.startswith("ref_"):
+                        (storage.root / "references" / f"{r}.png").unlink(missing_ok=True)
+            db.delete(i)
+            changed += 1
+    audit(db, user.username, f"shipment.items.{body.action}", "shipment", s.id, items=changed, all=body.all)
+    db.commit()
+    if body.action == "reanalyze" and changed:
+        request.app.state.import_pool.submit(run_pipeline, request.app, s.id, False)
+    return {"action": body.action, "changed": changed, "skipped": len(items) - changed}
 
 
 @router.patch("/{shipment_id}")
