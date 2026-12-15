@@ -38,6 +38,11 @@ const STATUS_LABEL: Record<string, string> = {
 };
 const TABS = [["ready", "Prontos"], ["queued", "Na fila"], ["duplicate", "Duplicados"], ["rejected", "Recusados"], ["excluded", "Excluídos"], ["", "Todos"]] as const;
 
+/** The LiteLLM model a shipment reads its images with (older shipments stored a service index: they use the default alias). */
+function shipmentModel(s: { options?: { vision?: string | number | null } }, fallback: string) {
+  return typeof s.options?.vision === "string" && s.options.vision ? s.options.vision : fallback;
+}
+
 /** A LiteLLM model the AssetForge key lists; the gateway may say it cannot take images. */
 function visionLabel(v: VisionModel, t: (m: string) => string) {
   return `${v.model}${v.default ? ` · ${t("padrão")}` : ""}${v.vision === false ? ` · ${t("sem imagens")}` : ""}`;
@@ -127,6 +132,7 @@ export function HankAssets() {
     return (s?.items ?? []).filter((i) => (!tab || i.status === tab) && (!text || `${i.name} ${i.analysis?.subject ?? ""} ${i.analysis?.subject_pt ?? ""}`.toLowerCase().includes(text)));
   }, [s?.items, tab, query]);
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  const defaultModel = visions.data?.default ?? "assetforge-vision";
 
   return (
     <div className="hank">
@@ -196,6 +202,7 @@ export function HankAssets() {
                 <strong>{r.name}</strong>
                 <span className={`hank-state ${r.status}`}>{t(STATUS_LABEL[r.status] ?? r.status)}</span>
                 <span className="muted">{r.progress.assets_done ?? 0}/{r.progress.assets_total ?? "?"} {t("assets")} · {timeAgo(r.created_at, Date.now(), t)}</span>
+                <span className="muted hank-ai"><Eye size={12} /> {shipmentModel(r, defaultModel)} · {t("Render")}: {machinesLabel(r.options?.machines, t)}</span>
                 {r.batch && <Progress value={r.batch.progress} />}
               </button>
             ))}
@@ -235,6 +242,7 @@ export function HankAssets() {
           {!!s.progress.notes?.length && <details><summary>{t("Avisos da importação")}</summary><ul>{s.progress.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></details>}
 
           <div className="hank-bulk">
+            <span className="field hank-ai"><span><Eye size={13} /> {t("IA que lê as imagens")}</span><strong>{shipmentModel(s, defaultModel)}</strong></span>
             <MachinePicker value={s.options?.machines ?? []} available={engines.data?.machines} onChange={(next) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { machines: next } })} />
             <PolygonBudget value={s.options?.polygon_budget ?? 10000} label={t("Polígonos para todos")}
               onChange={(next) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { polygon_budget: next } })} />
@@ -303,6 +311,7 @@ function ItemCard({ item, shipment, engines, machinesAvailable, onPatch }: {
               {[...(a?.colors ?? []), ...(a?.materials ?? [])].map((c, n) => <span className="hank-tag" key={`${c}${n}`}>{c}</span>)}
               {(a?.parts ?? []).slice(0, 4).map((c, n) => <span className="hank-tag part" key={`p${c}${n}`}>{c}</span>)}
             </div>
+            {a?.model && <span className="muted hank-ai">{t("Lido por {0}", a.model)}</span>}
             {a?.valid && a.open && <div className="hank-conf" title={`${t("Confiança")}: ${Math.round(confidence * 100)}%`}><i style={{ width: `${Math.round(confidence * 100)}%` }} /></div>}
           </>
         )}

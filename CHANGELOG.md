@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hosts .206 and .203 are reached as `htsadmin`; the `afforge` login is retired.
 - Hank Assets: "AI that reads the images" lists the LiteLLM models the AssetForge key may call (default `assetforge-vision`); a shipment
   stores the model name (`vision`) instead of a vision-service index, and an unknown model is refused with 422.
+- Hank Assets shows the LiteLLM model next to the render machine on each shipment, and "Read by <model>" on each item.
 
 ### Removed
 - Direct Gemini and Grok providers (and the `google-genai` dependency), free-only mode and "allow paid usage". Old Gemini/Grok keys stay in the

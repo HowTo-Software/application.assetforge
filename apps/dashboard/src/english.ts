@@ -934,6 +934,8 @@ export const english: Readonly<Record<string, string>> = {
   "IA que lê as imagens": "AI that reads the images",
   "IA que gera o 3D": "AI that builds the 3D",
   "Padrão do LiteLLM ({0})": "LiteLLM default ({0})",
+  "Render": "Render",
+  "Lido por {0}": "Read by {0}",
   "padrão": "default",
   "sem imagens": "no images",
   "Automática (escolhe pelo que a imagem é)": "Automatic (chosen by what the image is)",
