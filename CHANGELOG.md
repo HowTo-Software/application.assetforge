@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Assets on a NAS: `deployment/docker-compose.nas.yml` (API-only external CIFS volume) and `scripts/ops/nas_storage.sh`, which moves
   a running node's assets onto the share with automatic fallback and schedules nightly `scripts/backup_db_to_volume.sh` dumps.
 - `scripts/ops/retire_user.sh`: moves a retired login's folders, containers and keys to another user and removes it.
+- `scripts/ops/deploy_api.sh` + `deployment/Dockerfile.central-update`: updates only the running API to new code with a thin image,
+  a health and database-column check, and automatic rollback.
 
 ### Changed
 - All AI now goes through the LiteLLM gateway (`ASSETFORGE_LLM_GATEWAY_URL` / `ASSETFORGE_LLM_GATEWAY_KEY`, aliases `assetforge-vision` and `assetforge`).
