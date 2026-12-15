@@ -109,7 +109,7 @@ for k in "$OLD"/.ssh/*; do b=${k##*/}; case $b in authorized_keys|known_hosts*|\
 ls /etc/sudoers.d/*$U* 2>/dev/null | sed 's/^/== sudoers file to remove: /' || true
 vols=$(ls -d /var/lib/docker/volumes/*/_data 2>/dev/null | while read -r d; do [ -n "$(find "$d" -maxdepth 2 -user "$U" -print -quit 2>/dev/null)" ] && echo "$d"; done || true)
 say "docker volumes with $U-owned files (re-owned to $N): ${vols:-none}"
-envf=""; [ -n "$(docker ps -q -f name=^assetforge-api-1$)" ] && envf=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.environment_file"}}' assetforge-api-1)
+envf=""; [ -n "$(docker ps -q -f name=^assetforge-api-1$)" ] && envf=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.environment_file"}}' assetforge-api-1 | cut -d, -f1)
 [ -n "$envf" ] && say "AssetForge .env: $envf -> ${envf/#$OLD/$NEW} (gateway URL/key set if /tmp/af_key is present)"
 
 [ "$MODE" = apply ] || { say "plan only; nothing changed"; exit 0; }
