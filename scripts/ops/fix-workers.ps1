@@ -8,12 +8,21 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-# 1. Spark: show the AssetForge containers and start the worker if it exited (old "-before-" copies stay stopped)
+# 1. Spark: start ONLY the live worker and its pixal3d-python sidecar if they exited, and make them come back after a reboot.
+#    Older copies (-prev, -before-*, *-stage) share the worker identity or point elsewhere: they are left stopped on purpose.
 $sparkSh = @'
+live="assetforge-spark-worker assetforge-spark-python-worker"
 docker ps -a --filter name=assetforge --format '{{.Names}} | {{.Status}} | {{.Image}}'
-for c in $(docker ps -a --filter name=assetforge --filter status=exited --filter status=created --format '{{.Names}}' | grep -v before); do
-  echo "== starting $c"; docker start "$c" >/dev/null && sleep 10 && docker ps --filter "name=^$c$" --format '{{.Names}} | {{.Status}}'
-  docker logs --tail 15 "$c" 2>&1
+for c in $live; do
+  docker inspect "$c" >/dev/null 2>&1 || { echo "!! $c does not exist"; continue; }
+  docker update --restart unless-stopped "$c" >/dev/null
+  if [ "$(docker inspect -f '{{.State.Running}}' "$c")" != true ]; then
+    echo "== starting $c"; docker start "$c" >/dev/null && sleep 10 && docker ps --filter "name=^$c$" --format '{{.Names}} | {{.Status}}'
+    docker logs --tail 8 "$c" 2>&1
+  fi
+done
+for c in $(docker ps --filter name=assetforge --format '{{.Names}}'); do  # anything else running is a leftover copy
+  case " $live " in *" $c "*) ;; *) echo "== stopping leftover $c"; docker update --restart no "$c" >/dev/null; docker stop "$c" >/dev/null;; esac
 done
 '@
 Write-Host "### Spark ($Spark)" -ForegroundColor Cyan
