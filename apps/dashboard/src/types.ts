@@ -1,4 +1,5 @@
 export interface Job {
+  wait_reason?: string | null;
   id: string;
   batch_id: string | null;
   asset_id: string;

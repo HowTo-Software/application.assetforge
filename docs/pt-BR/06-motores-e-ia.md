@@ -38,7 +38,7 @@ objeto ainda tem de ser reconhecível; por isso, depois do motor, o worker roda 
 | `bake_normals` | `true` | Assa o detalhe do master em um mapa de normais. |
 | `keep_master` | `false` | Guarda também a malha densa como `master.glb` (grande). |
 
-Predefinições no painel: **Low poly** 3.000 · **Mid poly** 10.000 (padrão) · **Detalhado** 30.000 · **Sem redução**.
+Predefinições no painel: **Low poly** 3.000 · **Mid poly** 10.000 (padrão) · **Detalhado** 30.000 · **Alta qualidade** 100.000 / 500.000 · **Sem redução** (malha densa do motor). Em **Outro valor…** você digita qualquer orçamento de 200 a 2.000.000 de triângulos. Com orçamento definido dá para escolher também a textura final (512–8192 px), desligar o mapa de normais assado e guardar a malha densa como `master.glb`. Orçamento acima da malha do motor só remapeia e retextura.
 Medido em um modelo sintético texturizado de 287 mil triângulos: 10.000 triângulos, GLB de 1 MB, desvio médio de 0,04 % da diagonal, 10 s em CPU de notebook.
 O estágio precisa de `fast-simplification`, `xatlas` e `scipy` (`requirements-lowpoly.txt`, instalados na imagem do worker de motor). O worker só anuncia
 a capacidade `engine.polygon-budget` quando eles importam, e o scheduler só entrega jobs desta versão em diante — então um worker
@@ -63,6 +63,30 @@ Um modelo de visão-linguagem local (**Qwen2.5-VL**) roda como um pequeno servi�
 `Dockerfile.vlm-gpu` para GPU). Ele responde a duas tarefas: a antiga *describe*, estruturada, e a **identify**, de vocabulário aberto
 (assunto, descrição, faixa). A API tenta as URLs de `ASSETFORGE_VLM_URL` em ordem (GPU primeiro, CPU como reserva), autenticadas por
 `ASSETFORGE_VLM_TOKEN`. O serviço em CPU é lento; use-o apenas como rede de segurança.
+
+## Gateway LiteLLM (toda consulta de IA passa por ele)
+Com `ASSETFORGE_LLM_GATEWAY_URL` e `ASSETFORGE_LLM_GATEWAY_KEY` definidos, **toda** consulta de IA da API vai para o gateway LiteLLM
+(protocolo OpenAI, `/v1/chat/completions`), o mesmo padrão do AI Stream Clipper:
+
+* **Leitura de imagens** (Hank Assets, `/vision/*`): o gateway é a IA de visão (`device: gateway` em `/vision/status`). A mesma validação estrita
+  de esquema vale; o que o modelo escreve nunca é executado.
+* **Planejador de texto** (`/plan`) e o **pool de chaves** (especificação por IA, revisão visual): o gateway vira uma chave gerenciada do tipo
+  `litellm`, criada e cifrada a partir do ambiente, com a maior prioridade e sem limite local (o gateway aplica os próprios orçamentos).
+* **Apelidos próprios**: o AssetForge só conhece `assetforge-vision` (imagens) e `assetforge` (texto). Quem opera o gateway troca o modelo real
+  sem mexer no AssetForge (`model_group_alias` no `litellm.yaml`). Cada chamada reserva `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` (padrão 3072)
+  além da resposta, porque modelos de raciocínio pensam antes.
+* **`ASSETFORGE_LLM_GATEWAY_ONLY=true`** (padrão): com o gateway configurado, os serviços de visão locais (`ASSETFORGE_VLM_URL`) e as chaves
+  diretas do Gemini/Grok não são usados; um pedido que exigia "gemini" é atendido pelo apelido do gateway. Com `false`, os locais viram reserva.
+* **Falha do gateway** nunca entrega dado sem validação: a leitura de imagem informa o erro, o planejador cai nas regras determinísticas.
+* A chave do gateway é segredo (nunca no Git nem em logs). `/vision/status` mostra se o gateway responde com a chave e se oferece os dois apelidos.
+* **Fora do gateway** (por enquanto): a geração de imagem por texto (`reference.generate`, Z-Image) e a reconstrução 3D rodam nos workers de GPU.
+
+## Paralelismo adaptativo na GPU
+Um worker NVIDIA pode rodar **vários jobs ao mesmo tempo**; quantos, quem decide é o servidor, sem número fixo por máquina:
+* **Admissão por memória:** um job só entra se a VRAM/RAM livre (telemetria) menos o que os jobs em execução reservaram, menos uma margem, comporta o novo. A reserva vem do histórico de execuções **sozinhas** (percentil 80, não o pior caso). Falhas recentes aumentam a reserva e travam o motor por um tempo.
+* **Governador de vazão:** o servidor mede, por GPU, os jobs/hora reais em cada nível de paralelismo (últimas 24 h). Sobe para o nível seguinte para explorar; se com mais jobs juntos a vazão não subiu pelo menos 5%, mantém o nível anterior (uma GPU saturada não ganha com mais jobs). Com dados novos ele volta a explorar.
+* **Teto:** `ASSETFORGE_GPU_MAX_PARALLEL` (padrão 4). `GET /queue/state` mostra, por GPU, quantos jobs rodam e a vazão medida por nível (`gpus[].by_parallelism`), e a fila explica quando um job espera por isso.
+* Na prática: a Spark (memória unificada de 128 GB) tende a rodar vários; a 4090 (24 GB) roda mais de um só quando os jobs são pequenos.
 
 ## Outros providers
 * Os geradores **procedurais** não usam IA.

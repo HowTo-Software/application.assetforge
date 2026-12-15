@@ -68,9 +68,9 @@ class ReconstructionParams(BaseModel):
     mesh_scale: float = Field(default=1.0, gt=0, le=10)
     three_quarter_angle: float = Field(default=45, gt=0, lt=360)
     skip_decimation: bool = False  # True keeps the engine's own full-resolution mesh (8M+ faces): only for debugging, never for a game asset
-    polygon_budget: int = Field(default=10_000, ge=0, le=500_000)  # triangles of the delivered model.glb; 0 = deliver the engine mesh as it is
+    polygon_budget: int = Field(default=10_000, ge=0, le=2_000_000)  # triangles of the delivered model.glb; 0 = deliver the engine mesh as it is
     keep_master: bool = False  # also keep the dense engine mesh as master.glb (large; off by default)
-    lowpoly_texture_size: Literal[512, 1024, 2048, 4096] = 2048  # base-colour (and normal) texture of the light model
+    lowpoly_texture_size: Literal[512, 1024, 2048, 4096, 8192] = 2048  # base-colour (and normal) texture of the light model
     bake_normals: bool = True  # bake the master's surface detail into a tangent-space normal map
     prepared_inputs: bool = False
     archived_projection: ArchivedProjection | None = None

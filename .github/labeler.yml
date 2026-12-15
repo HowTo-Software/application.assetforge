@@ -1,0 +1,48 @@
+# Configuration for actions/labeler (see .github/workflows/labeler.yml).
+# Automatically applies labels to pull requests based on changed file paths.
+# Docs: https://github.com/actions/labeler
+#
+# TODO: create these labels in your repo (or change them to labels you already
+#       have). Labels are NOT created automatically.
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.md"
+          - "docs/**"
+
+github:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/workflows/**"
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/package.json"
+          - "**/package-lock.json"
+          - "**/yarn.lock"
+          - "**/pnpm-lock.yaml"
+          - "**/requirements*.txt"
+          - "**/Pipfile*"
+          - "**/poetry.lock"
+          - "**/go.mod"
+          - "**/go.sum"
+          - "**/*.csproj"
+          - "**/pom.xml"
+          - "**/Cargo.toml"
+          - "**/Cargo.lock"
+
+tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.test.*"
+          - "**/*.spec.*"
+          - "**/test/**"
+          - "**/tests/**"
+          - "**/__tests__/**"
