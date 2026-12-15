@@ -44,7 +44,7 @@ quando há folga. Trate máquinas compartilhadas de acordo: use reservas e janel
 Em um nó central com orçamento de CPU rígido, não reconstrua as imagens grandes nele. Gere o `dist` do painel em uma estação de trabalho
 e crie uma **imagem fina**: `FROM` a imagem existente, `COPY` do código novo. Suba com um arquivo de override do compose; o rollback é
 recompor sem o override. Mantenha a tag anterior até validar a nova.
-`scripts/ops/deploy_api.sh plan|apply <pasta-do-código>` faz isso para a API: `deployment/Dockerfile.central-update` parte da imagem
+No Windows, `scripts\ops\deploy-api.ps1` envia o master commitado e o executa. `scripts/ops/deploy_api.sh plan|apply <pasta-do-código>` faz isso para a API: `deployment/Dockerfile.central-update` parte da imagem
 em uso (só o build do painel e os pacotes pip que faltarem gastam CPU), `api-image.override.yml` a seleciona, só a API é recriada e
 ela precisa ficar saudável e com todas as colunas do banco que o código novo espera; senão a imagem anterior volta.
 

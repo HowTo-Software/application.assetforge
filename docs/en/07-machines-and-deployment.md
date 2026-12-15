@@ -44,7 +44,7 @@ there is headroom. Treat shared machines accordingly: set conservative reservati
 On a central node with a strict CPU budget, do not rebuild the large images there. Build the dashboard `dist` on a workstation and
 create a **thin image**: `FROM` the existing image, `COPY` the new code. Bring it up with a compose override file; the rollback is
 to recompose without the override. Keep the previous image tag until the new one is verified.
-`scripts/ops/deploy_api.sh plan|apply <source-dir>` does exactly that for the API: `deployment/Dockerfile.central-update` builds on
+From Windows, `scripts\ops\deploy-api.ps1` sends the committed master and runs it. `scripts/ops/deploy_api.sh plan|apply <source-dir>` does exactly that for the API: `deployment/Dockerfile.central-update` builds on
 top of the running image (only the dashboard build and missing pip packages cost CPU), `api-image.override.yml` selects it, only the
 API is recreated, and it must be healthy with every database column the new code expects, otherwise the previous image comes back.
 
