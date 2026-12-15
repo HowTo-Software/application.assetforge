@@ -47,7 +47,7 @@ export function FolderImport({ options, onCreated }: {
   return (
     <section className="hank-folder">
       <h2><FolderInput size={16} /> {t("Importar de uma pasta do NAS")}</h2>
-      <p className="muted">{t("Cada subpasta vira um item: as imagens entram aqui no Hank Assets e as malhas prontas (.glb, .obj, .fbx) vão direto para a Biblioteca. A pasta só é lida, nunca alterada.")}</p>
+      <p className="muted">{t("Cada imagem vira um item próprio no Hank Assets (mapas de textura são pulados) e as malhas prontas (.glb, .obj, .fbx) vão direto para a Biblioteca. A pasta só é lida, nunca alterada.")}</p>
       <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
         <select value={source} aria-label={t("Origem")} onChange={(e) => { setSource(e.target.value); setPath(""); }}>
           {sources.data.map((s) => <option key={s.name} value={s.name} disabled={!s.available}>{s.name}{s.available ? "" : ` (${t("indisponível")})`}</option>)}
@@ -73,7 +73,7 @@ export function FolderImport({ options, onCreated }: {
       <div className="row wrap" style={{ gap: 14, alignItems: "center" }}>
         <span className="muted">
           {!l ? "" : counted ? t("{0} subpastas · {1} imagens e {2} malhas", l.folders_total, inside.images + l.images, inside.meshes + l.meshes)
-            : t("{0} subpastas (muitas para contar; cada uma vira um item, buscando em todas as subpastas)", l.folders_total)}
+            : t("{0} subpastas (muitas para contar; todas as imagens e malhas, em qualquer profundidade, serão importadas)", l.folders_total)}
         </span>
         <label><input type="checkbox" checked={images} onChange={(e) => setImages(e.target.checked)} /> {t("Imagens → Hank Assets")}</label>
         <label><input type="checkbox" checked={meshes} onChange={(e) => setMeshes(e.target.checked)} /> {t("Malhas → Biblioteca")}</label>

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hank Assets → **Import from a NAS folder**: a read-only source folder (`ASSETFORGE_IMPORT_SOURCES`, mounted by
   `scripts/ops/nas_source.sh`) imports each sub-folder as one item: images → Hank Assets, `.glb/.gltf/.obj/.fbx` meshes → Library
   (converted to GLB; FBX with assimp, now in the central image). Re-imports skip unchanged meshes.
+  Every picture (texture maps excluded) becomes its own Hank Assets item and can be queued for 3D on its own.
 - Assets on a NAS: `deployment/docker-compose.nas.yml` (API-only external CIFS volume) and `scripts/ops/nas_storage.sh`, which moves
   a running node's assets onto the share with automatic fallback and schedules nightly `scripts/backup_db_to_volume.sh` dumps.
 - `scripts/ops/retire_user.sh`: moves a retired login's folders, containers and keys to another user and removes it.
