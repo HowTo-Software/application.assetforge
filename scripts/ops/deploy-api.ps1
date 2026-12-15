@@ -21,7 +21,7 @@ scp -q $tar "${Central}:assetforge-src.tar"; Native "scp source"; Remove-Item $t
 ssh $Central "rm -rf ~/assetforge-src && mkdir ~/assetforge-src && tar -xf ~/assetforge-src.tar -C ~/assetforge-src && rm ~/assetforge-src.tar"; Native "unpack"
 
 ssh $Central "bash ~/assetforge-src/scripts/ops/deploy_api.sh plan ~/assetforge-src"; Native "plan"
-$ans = Read-Host "`nUpdate the AssetForge API to master $rev? It restarts the API (about a minute). Type YES"
+$ans = Read-Host "`nUpdate the AssetForge API to master ${rev}? It restarts the API (about a minute). Type YES"
 if ($ans -cne "YES") { Write-Host "stopped; nothing changed" -ForegroundColor Yellow; exit 1 }
 ssh -t $Central "AF_TAG=master-$rev bash ~/assetforge-src/scripts/ops/deploy_api.sh apply ~/assetforge-src"; Native "deploy"
 Write-Host "OK  AssetForge API on master $rev" -ForegroundColor Green
