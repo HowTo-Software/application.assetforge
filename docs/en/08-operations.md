@@ -28,6 +28,16 @@ Model weights are excluded by default (tens of GB, re-downloadable with SHA-256)
 Assets live under `assets/<id>/v<n>/`. Upload sessions that never complete are removed after 72 h. Monitor free disk: imports check
 `ASSETFORGE_IMPORT_MIN_FREE_GB` (default 10), and engine outputs can be hundreds of MB each when decimation is off.
 
+### Assets on a NAS
+The API can keep its assets on an SMB/CIFS share (`deployment/docker-compose.nas.yml`). Only the API mounts it: if the NAS is
+down, only the API stops. `scripts/ops/nas_storage.sh plan|apply //<nas>/<share>/<folder>` does the move on a running node: it
+creates `<folder>/assets` and `<folder>/backups` and the volumes `assetforge-nas-assets` / `assetforge-nas-backups` (the SMB
+password stays in the volume options, never in `.env`). It stops only the API, copies and compares the assets, and restarts the API
+on the NAS, falling back to the untouched local volume on any failure. It also schedules
+`scripts/backup_db_to_volume.sh` nightly (03:15, 30 dumps kept in `<folder>/backups/db`, only kept if `pg_dump` finished and `pg_restore` reads it back completely).
+`backup.sh` and `restore.sh` follow whichever volume the API really mounts. To restore one of those dumps:
+`docker run --rm -v assetforge-nas-backups:/b:ro alpine cat /b/db/<file>.dump | docker exec -i assetforge-postgres-1 pg_restore -U assetforge -d assetforge --clean --if-exists --no-owner`.
+
 ## Logging and diagnostics
 `docker logs <container>` for each service. Job logs and stage events are in the dashboard. The audit log records sign-ins and
 administrative actions. For hardware questions, `scripts/diagnose_hardware.py` collects a report.

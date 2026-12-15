@@ -16,9 +16,14 @@ else
   export AF_DB_URL="${ASSETFORGE_DATABASE_URL:?ASSETFORGE_DATABASE_URL não definido}"   # herdado do ambiente: não aparece na linha de comando
   docker run --rm -e AF_DB_URL postgres:16-alpine sh -c 'pg_dump --format=custom "$AF_DB_URL"' > "${dest}/assetforge.dump"
 fi
+# the volume the API really mounts at /data/storage (the local "assets" volume, or a NAS volume via docker-compose.nas.yml)
+assets_vol=$(docker ps -aq -f label=com.docker.compose.project=assetforge -f label=com.docker.compose.service=api | head -1 |
+  xargs -r docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/storage"}}{{.Name}}{{end}}{{end}}')
+assets_vol="${assets_vol:-assetforge_assets}"
 for v in assets worker-cpu-state worker-gpu-state; do
-  docker volume inspect "assetforge_${v}" >/dev/null 2>&1 || continue
-  docker run --rm -v "assetforge_${v}:/data:ro" -v "$PWD/${dest}:/backup" alpine:3.20 tar -C /data -czf "/backup/${v}.tar.gz" .
+  vol="assetforge_${v}"; [[ "$v" == assets ]] && vol="$assets_vol"
+  docker volume inspect "$vol" >/dev/null 2>&1 || continue
+  docker run --rm -v "${vol}:/data:ro" -v "$PWD/${dest}:/backup" alpine:3.20 tar -C /data -czf "/backup/${v}.tar.gz" .
 done
 (( with_models )) && docker run --rm -v assetforge_ai-models:/data:ro -v "$PWD/${dest}:/backup" alpine:3.20 tar -C /data -czf /backup/ai-models.tar.gz .
 cp .env "${dest}/env.copy"; chmod 600 "${dest}/env.copy"

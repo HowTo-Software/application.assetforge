@@ -64,7 +64,7 @@ fetch_host() (
 
 hosts=("$@")
 if (( ${#hosts[@]} == 0 )); then
-  hosts=(afforge@192.168.1.203 henrylawrencecahill@192.168.1.252)
+  hosts=(htsadmin@192.168.1.203 henrylawrencecahill@192.168.1.252)
 fi
 for host in "${hosts[@]}"; do
   fetch_host "$host"

@@ -128,3 +128,10 @@ def test_triposr_gpu_image_and_script_exist_with_cuda_and_a_token():
     assert "nvidia/cuda" in d and "devel" in d and "PROVIDER_DEVICE=cuda:0" in d and "torchmcubes" in d
     sh = (ROOT / "scripts" / "vlm" / "gpu_box.sh").read_text(encoding="utf-8")
     assert "PROVIDER_TOKEN" in sh and "--gpus all" in sh and "--cap-drop ALL" in sh
+
+
+def test_nas_override_only_moves_the_api_assets_to_an_external_volume():
+    nas = yaml.safe_load((DEP / "docker-compose.nas.yml").read_text(encoding="utf-8"))
+    assert set(nas["services"]) == {"api"} and nas["services"]["api"] == {"volumes": ["nas-assets:/data/storage"]}
+    assert SERVICES["api"]["volumes"] == ["assets:/data/storage"]  # same target: the override replaces it
+    assert nas["volumes"]["nas-assets"]["external"] is True and "driver_opts" not in nas["volumes"]["nas-assets"]  # no credentials here

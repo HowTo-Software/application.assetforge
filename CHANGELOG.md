@@ -7,11 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Assets on a NAS: `deployment/docker-compose.nas.yml` (API-only external CIFS volume) and `scripts/ops/nas_storage.sh`, which moves
+  a running node's assets onto the share with automatic fallback and schedules nightly `scripts/backup_db_to_volume.sh` dumps.
+- `scripts/ops/retire_user.sh`: moves a retired login's folders, containers and keys to another user and removes it.
+
 ### Changed
 - All AI now goes through the LiteLLM gateway (`ASSETFORGE_LLM_GATEWAY_URL` / `ASSETFORGE_LLM_GATEWAY_KEY`, aliases `assetforge-vision` and `assetforge`).
   Without it the AI features are off and the text planner uses its rules.
 - Cloud AI panel: keys are LiteLLM gateway keys (gateway URL + key); per-key limits default to 0 (the gateway enforces its own). A 429 or a
   spent LiteLLM budget cools the key and fails over to the next one.
+- `backup.sh` / `restore.sh` use the volume the API really mounts at `/data/storage` (local or NAS).
+- Hosts .206 and .203 are reached as `htsadmin`; the `afforge` login is retired.
 
 ### Removed
 - Direct Gemini and Grok providers (and the `google-genai` dependency), free-only mode and "allow paid usage". Old Gemini/Grok keys stay in the
