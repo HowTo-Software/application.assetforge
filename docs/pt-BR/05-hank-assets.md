@@ -46,3 +46,12 @@ e memória e a sugestão provisória do modo *auto* (prédios e objetos → TREL
 ASSETFORGE_PASSWORD=... python scripts/upload_archive.py lote.zip --url http://servidor:8000 --name "Lote do Hank" --engine auto --enqueue
 python scripts/upload_archive.py lote.zip --url ... --resume upl_xxxxxxxxxxxx     # continua um envio interrompido
 ```
+
+## Importar de uma pasta do NAS
+Quando o servidor tem uma origem só de leitura (`ASSETFORGE_IMPORT_SOURCES`, configurada por `scripts\ops\add-nas-source.ps1` →
+`scripts/ops/nas_source.sh`), o Hank Assets mostra **Importar de uma pasta do NAS**. Navegue até a pasta e importe: cada subpasta é
+um item. As imagens viram um item do Hank Assets (a imagem com o nome da pasta, senão uma com `front`, senão a primeira), lido pelo
+modelo do LiteLLM escolhido e gerado em 3D pela fila; as malhas prontas (`.glb`, `.gltf`, `.obj`, `.fbx`) vão direto para a
+**Biblioteca**, convertidas para GLB (OBJ/glTF com trimesh, FBX com assimp; o FBX original continua disponível), com a tag
+`imported` e a imagem da pasta como miniatura. A origem nunca é alterada. Importar de novo pula as malhas iguais e cria uma nova
+versão quando o arquivo mudou. API: `GET /shipments/sources`, `GET /shipments/sources/{nome}?path=...`, `POST /shipments/from-folder`.

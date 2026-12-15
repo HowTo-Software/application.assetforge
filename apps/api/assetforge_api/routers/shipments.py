@@ -26,6 +26,7 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import folder_import
 from ..ai import gateway
 from ..archives import VIEWS, ArchiveError, Limits, group_images, iter_images, scan_archive
 from ..db import utcnow
@@ -228,10 +229,22 @@ def run_pipeline(app, shipment_id: str) -> None:
                 db.commit()
 
 
+def source_path(settings, shipment: Shipment) -> Path | None:
+    """The read-only source folder of a folder import (None for an uploaded archive). Raises SourceError."""
+    src = shipment.options.get("source")
+    return folder_import.resolve(settings, src["source"], src.get("path", "")) if src else None
+
+
 def _extract(app, db: Session, shipment: Shipment) -> None:
     settings = app.state.settings
     storage = app.state.storage
-    path = data_path_for(storage.root, shipment.upload_id)
+    try:
+        folder = source_path(settings, shipment)
+    except folder_import.SourceError as exc:
+        shipment.status, shipment.error = "failed", str(exc)
+        db.commit()
+        return
+    path = folder or data_path_for(storage.root, shipment.upload_id)
     free = storage.free_bytes()[1]
     if free < int(settings.import_min_free_gb * 1024 * MIB):
         shipment.status, shipment.error = "failed", "pouco espaço livre em disco para importar"
@@ -246,7 +259,7 @@ def _extract(app, db: Session, shipment: Shipment) -> None:
         shipment.progress = {**(shipment.progress or {}), "refused": True}
         db.commit()
         return
-    groups = group_images(scan.images)
+    groups = group_images(scan.images, one_per_folder=folder is not None) if shipment.options.get("images", True) else []
     names = _unique_names(groups, scan.manifest)
     existing = {i.name: i for i in db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == shipment.id))}
     seen_sha = {i.sha256: i.name for i in existing.values() if i.sha256 and i.status != "rejected"}
@@ -334,7 +347,13 @@ def _extract(app, db: Session, shipment: Shipment) -> None:
         finish(key)
     progress["notes"] = notes[:30]
     progress["phase"] = "extracted"
-    if not shipment.options.get("keep_archive") and not pending and shipment.status != "cancelled":
+    if folder is not None and shipment.options.get("meshes", True) and shipment.status != "cancelled":
+        progress["phase"] = "meshes"
+        _set_progress(db, shipment, **progress)
+        folder_import.import_meshes(db, storage, settings, shipment.options["source"]["source"], shipment.options["source"].get("path", ""),
+                                    folder, progress, on_progress=lambda p: _set_progress(db, shipment, **p))
+        progress["phase"] = "extracted"
+    if folder is None and not shipment.options.get("keep_archive") and not pending and shipment.status != "cancelled":
         import shutil
 
         shutil.rmtree(storage.root / "uploads" / shipment.upload_id, ignore_errors=True)
@@ -432,6 +451,24 @@ class ItemPatch(BaseModel):
     description: str | None = Field(default=None, max_length=900)
 
 
+class FolderImport(BaseModel):
+    """Import a folder of a read-only source (GET /shipments/sources): each sub-folder is one item."""
+
+    source: str = Field(min_length=1, max_length=64)
+    path: str = Field(default="", max_length=1024)
+    name: str | None = Field(default=None, max_length=160)
+    images: bool = True  # images -> Hank Assets items (read by the vision model, then queued for 3D)
+    meshes: bool = True  # .glb/.gltf/.obj/.fbx -> Library assets (converted to GLB)
+    engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] = "auto"
+    analyze: bool = True
+    vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)
+    auto_enqueue: bool = False
+    machines: Machines = Field(default_factory=list, max_length=2)
+    resolution: Literal[512, 1024, 1536] = 1024
+    polygon_budget: PolygonBudget = 10_000
+    priority: int = Field(default=0, ge=-100, le=100)
+
+
 class ReanalyzeIn(BaseModel):
     vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)
     only_unreadable: bool = False  # True: read again only the items the AI could not read before
@@ -510,6 +547,50 @@ def vision_models(request: Request) -> dict[str, Any]:
     ready = any(m["default"] for m in items)
     return {"enabled": True, "ready": ready, "default": default, "items": items,
             "reason": None if ready else f"a chave não oferece o apelido {default}; escolha um modelo da lista"}
+
+
+@router.get("/sources", dependencies=[Depends(require_viewer)])
+def import_sources(request: Request) -> list[dict[str, Any]]:
+    """Read-only folders this server can import from (ASSETFORGE_IMPORT_SOURCES)."""
+    return [{"name": n, "available": p.is_dir()} for n, p in folder_import.sources(request.app.state.settings).items()]
+
+
+@router.get("/sources/{source}", dependencies=[Depends(require_viewer)])
+def browse_source(source: str, request: Request, path: str = Query("", max_length=1024)) -> dict[str, Any]:
+    """Sub-folders of a source folder with how many images and meshes each one holds."""
+    try:
+        return folder_import.browse(request.app.state.settings, source, path)
+    except folder_import.SourceError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/from-folder", status_code=202)
+def import_folder(body: FolderImport, request: Request, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
+    """A shipment from a source folder: images -> items, meshes -> Library. The source is only read."""
+    settings = request.app.state.settings
+    if not (body.images or body.meshes):
+        raise HTTPException(422, "choose images, meshes or both")
+    try:
+        folder = folder_import.resolve(settings, body.source, body.path)
+    except folder_import.SourceError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    root = folder_import.sources(settings)[body.source].resolve()
+    rel = "" if folder == root else folder.relative_to(root).as_posix()
+    for other in db.scalars(select(Shipment).where(Shipment.status.in_(("extracting", "analyzing")), Shipment.upload_id == "")):
+        if other.options.get("source") == {"source": body.source, "path": rel}:
+            raise HTTPException(409, f"this folder is already being imported ({other.id})")
+    check_vision_model(settings, body.vision)
+    s = Shipment(id=new_id("shp_"), name=body.name or folder.name or body.source, upload_id="", engine=body.engine, default_category="",
+                 created_by=user.username,
+                 options={"source": {"source": body.source, "path": rel}, "images": body.images, "meshes": body.meshes, "analyze": body.analyze,
+                          "auto_enqueue": body.auto_enqueue, "machines": sorted(set(body.machines)), "resolution": body.resolution,
+                          "priority": body.priority, "polygon_budget": body.polygon_budget, "vision": body.vision},
+                 progress={"phase": "queued"})
+    db.add(s)
+    audit(db, user.username, "shipment.import_folder", "shipment", s.id, source=body.source, path=rel)
+    db.commit()
+    request.app.state.import_pool.submit(run_pipeline, request.app, s.id)
+    return shipment_out(db, s)
 
 
 @router.post("", status_code=202)

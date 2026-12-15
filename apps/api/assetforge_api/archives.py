@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import re
 import stat
 import tarfile
@@ -61,6 +62,8 @@ class Scan:
 
 
 def detect_kind(path: Path) -> str:
+    if path.is_dir():
+        return "dir"  # a read-only folder (e.g. a NAS share mounted into the API), walked without following links
     with path.open("rb") as f:
         head = f.read(8)
     if head[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
@@ -118,10 +121,31 @@ def _account(scan: Scan, size: int, limits: Limits) -> None:
         raise ArchiveError(f"conteúdo descompactado maior que {limits.max_uncompressed // (1024 ** 3)} GB (proteção contra zip bomb)")
 
 
+def walk_dir(root: Path) -> Iterator[tuple[str, Path]]:
+    """``(relative POSIX name, path)`` of every regular file under ``root``, sorted, never following a link out of it."""
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames.sort()
+        base = Path(dirpath)
+        for f in sorted(filenames):
+            p = base / f
+            if p.is_symlink() or not p.is_file():
+                continue
+            yield p.relative_to(root).as_posix(), p
+
+
 def scan_archive(path: Path, limits: Limits) -> Scan:
     kind = detect_kind(path)
     scan = Scan(kind)
-    if kind == "zip":
+    if kind == "dir":
+        for name, p in walk_dir(path):
+            if _is_junk(name):
+                scan.ignored += 1
+                continue
+            size = p.stat().st_size
+            if PurePosixPath(name).suffix.lower() in IMAGE_EXT:  # meshes and other big files do not count against the image limits
+                _account(scan, size, limits)
+            _classify(name, size, scan, limits)
+    elif kind == "zip":
         try:
             zf = zipfile.ZipFile(path)
         except zipfile.BadZipFile as exc:
@@ -166,7 +190,7 @@ def scan_archive(path: Path, limits: Limits) -> Scan:
         except (tarfile.TarError, EOFError, OSError) as exc:
             raise ArchiveError(f"arquivo tar corrompido: {exc}") from exc
     scan.manifest = read_manifest(path, kind)
-    if not scan.images:
+    if not scan.images and kind != "dir":  # a source folder may hold only meshes (they go to the Library)
         raise ArchiveError("nenhuma imagem (.png, .jpg, .jpeg, .webp) encontrada no arquivo")
     return scan
 
@@ -174,7 +198,11 @@ def scan_archive(path: Path, limits: Limits) -> Scan:
 def read_manifest(path: Path, kind: str) -> dict[str, dict[str, str]]:
     raw = None
     try:
-        if kind == "zip":
+        if kind == "dir":
+            m = path / "manifest.csv"
+            if m.is_file() and m.stat().st_size < 5 * 1024 * 1024:
+                raw = m.read_bytes()
+        elif kind == "zip":
             with zipfile.ZipFile(path) as zf:
                 for info in zf.infolist():
                     if (safe_name(info.filename) or "").lower() == "manifest.csv" and info.file_size < 5 * 1024 * 1024:
@@ -200,7 +228,18 @@ def read_manifest(path: Path, kind: str) -> dict[str, dict[str, str]]:
 
 def iter_images(path: Path, kind: str, wanted: set[str], max_member: int) -> Iterator[tuple[str, bytes | None, str]]:
     """Yield ``(name, data, error)`` for every wanted image in archive order. ``data`` is None when the member could not be read safely."""
-    if kind == "zip":
+    if kind == "dir":
+        for name, p in walk_dir(path):
+            if name not in wanted:
+                continue
+            try:
+                with p.open("rb") as f:
+                    data = f.read(max_member + 1)
+            except OSError as exc:
+                yield name, None, f"leitura falhou: {type(exc).__name__}"
+                continue
+            yield (name, None, "imagem maior que o limite") if len(data) > max_member else (name, data, "")
+    elif kind == "zip":
         with zipfile.ZipFile(path) as zf:
             for info in zf.infolist():
                 name = safe_name(info.filename)
@@ -257,7 +296,17 @@ class Group:
         return [*self.views.values(), *[m for m, _ in self.problems]]
 
 
-def group_images(names: list[str]) -> list[Group]:
+def _folder_front(directory: str, files: list[str]) -> str:
+    """The image that stands for a whole folder: one named after the folder, else one that says front, else the first."""
+    folder = PurePosixPath(directory).name.lower()
+    for f in files:
+        if PurePosixPath(f).stem.lower() == folder:
+            return f
+    return next((f for f in files if "front" in PurePosixPath(f).stem.lower()), files[0])
+
+
+def group_images(names: list[str], one_per_folder: bool = False) -> list[Group]:
+    """Images -> assets. ``one_per_folder`` (folder imports): a folder of untagged images is ONE asset, not one per image."""
     by_dir: dict[str, list[str]] = {}
     for n in sorted(names):
         by_dir.setdefault(str(PurePosixPath(n).parent) if "/" in n else "", []).append(n)
@@ -275,6 +324,11 @@ def group_images(names: list[str]) -> list[Group]:
                 g = single.setdefault(base or PurePosixPath(f).stem, Group(base or PurePosixPath(f).stem))
                 _place(g, view, f)
             groups.extend(single.values())
+            continue
+        if not any(view for _, view, _ in parsed) and one_per_folder:
+            g = Group(directory)
+            g.views["front"] = _folder_front(directory, files)
+            groups.append(g)
             continue
         if not any(view for _, view, _ in parsed):  # no tokens anywhere: one asset per image
             for f, _, _ in parsed:
