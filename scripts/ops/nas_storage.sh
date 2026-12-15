@@ -2,7 +2,7 @@
 # Moves the live AssetForge assets of a running single-node install onto an SMB/CIFS share and sets up nightly database backups
 # into the same share. Runs as a user in the docker group on the AssetForge host.
 #   bash scripts/ops/nas_storage.sh plan|apply //<nas>/<share>/<folder> [credentials-file] [overrides-dir]
-# credentials-file: "username=..." and "password=..." lines (default /tmp/af_nas; shredded after use). The password stays only
+# credentials-file: "username=..." and "password=..." lines (optional "domain="; DOMAIN\user and user@domain also work) (default /tmp/af_nas; shredded after use). The password stays only
 # in the Docker volume options and must not contain ",". overrides-dir (default ~/assetforge-phase3) receives nas.override.yml.
 #
 # apply:
@@ -39,13 +39,16 @@ fi
 
 # ---------------------------------------------------------------- apply
 [[ -f "$CRED" ]] || { echo "no credentials file $CRED" >&2; exit 1; }
-user=$(sed -n 's/^username=//p' "$CRED" | tr -d '\r'); pass=$(sed -n 's/^password=//p' "$CRED" | tr -d '\r'); shred -u "$CRED"
-[[ -n "$user" && -n "$pass" && "$user$pass" != *,* ]] || { echo "username/password missing, or contain ','" >&2; exit 1; }
+user=$(sed -n 's/^username=//p' "$CRED" | tr -d '\r'); pass=$(sed -n 's/^password=//p' "$CRED" | tr -d '\r')
+domain=$(sed -n 's/^domain=//p' "$CRED" | tr -d '\r'); shred -u "$CRED"
+if [[ "$user" == *\\* ]]; then domain=${user%%\\*}; user=${user#*\\}; fi   # DOMAIN\user: the kernel wants domain= separately
+if [[ "$user" == *@* && -z "$domain" ]]; then domain=${user#*@}; user=${user%%@*}; fi   # user@domain
+[[ -n "$user" && -n "$pass" && "$user$pass$domain" != *,* ]] || { echo "username/password missing, or contain ','" >&2; exit 1; }
 mkvol() {  # name device uid gid fmode dmode
   docker volume inspect "$1" >/dev/null 2>&1 && { echo "  volume $1 exists"; return; }
   if [[ -n "${AF_NAS_TEST_LOCAL:-}" ]]; then docker volume create "$1" >/dev/null; else
   docker volume create --driver local --opt type=cifs --opt "device=$2" \
-    --opt "o=addr=$HOST,username=$user,password=$pass,vers=3.0,uid=$3,gid=$4,file_mode=$5,dir_mode=$6,mfsymlinks" "$1" >/dev/null; fi
+    --opt "o=addr=$HOST,username=$user,password=$pass${domain:+,domain=$domain},vers=3.0,uid=$3,gid=$4,file_mode=$5,dir_mode=$6,mfsymlinks" "$1" >/dev/null; fi
   echo "  volume $1 -> $2"
 }
 mkvol af-nas-root-tmp "$SHARE_ROOT" 0 0 0600 0700
