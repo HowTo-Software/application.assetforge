@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a health and database-column check, and automatic rollback.
 
 ### Changed
+- The dashboard uses the whole window: page width caps are gone and every card grid sizes its tiles from the window width
+  (`--tile`, `--tile-sm` in `styles.css`), so tiles grow on large/4K screens and shrink on laptops, on every page.
 - All AI now goes through the LiteLLM gateway (`ASSETFORGE_LLM_GATEWAY_URL` / `ASSETFORGE_LLM_GATEWAY_KEY`, aliases `assetforge-vision` and `assetforge`).
   Without it the AI features are off and the text planner uses its rules.
 - Cloud AI panel: keys are LiteLLM gateway keys (gateway URL + key); per-key limits default to 0 (the gateway enforces its own). A 429 or a
