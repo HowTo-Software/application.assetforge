@@ -21,10 +21,15 @@ else
   export AF_DB_URL="${ASSETFORGE_DATABASE_URL:?}"
   docker run --rm -i -e AF_DB_URL postgres:16-alpine sh -c 'pg_restore --clean --if-exists --no-owner -d "$AF_DB_URL"' < "${src}/assetforge.dump"
 fi
+# the volume the API really mounts at /data/storage (the local "assets" volume, or a NAS volume via docker-compose.nas.yml)
+assets_vol=$(docker ps -aq -f label=com.docker.compose.project=assetforge -f label=com.docker.compose.service=api | head -1 |
+  xargs -r docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/storage"}}{{.Name}}{{end}}{{end}}')
+assets_vol="${assets_vol:-assetforge_assets}"
 for v in assets worker-cpu-state worker-gpu-state ai-models; do
   [[ -f "${src}/${v}.tar.gz" ]] || continue
-  docker volume create "assetforge_${v}" >/dev/null
-  docker run --rm -v "assetforge_${v}:/data" -v "$PWD/${src}:/backup:ro" alpine:3.20 sh -c "rm -rf /data/* /data/.[!.]* 2>/dev/null; tar -C /data -xzf /backup/${v}.tar.gz"
+  vol="assetforge_${v}"; [[ "$v" == assets ]] && vol="$assets_vol"
+  docker volume create "$vol" >/dev/null
+  docker run --rm -v "${vol}:/data" -v "$PWD/${src}:/backup:ro" alpine:3.20 sh -c "rm -rf /data/* /data/.[!.]* 2>/dev/null; tar -C /data -xzf /backup/${v}.tar.gz"
 done
 "${C[@]}" up -d
 echo restaurado

@@ -1,0 +1,16 @@
+# Opt-in: the API keeps its assets on a NAS share instead of the local "assets" volume. Only the API mounts it, so if the NAS is
+# down only the API stops; other containers on the host are unaffected.
+#
+# 1. Create the volume once (the SMB password stays in the volume options, never in .env or this file; it must not contain ","):
+#      docker volume create --driver local --opt type=cifs --opt device=//<nas>/<share>/assetforge/assets \
+#        --opt o=addr=<nas>,username=<user>,password=<pass>,vers=3.0,uid=10001,gid=10001,file_mode=0640,dir_mode=0750 \
+#        assetforge-nas-assets
+# 2. Copy the existing assets into it with the API stopped (see docs/en/08-operations.md), then:
+#      docker compose --env-file .env -f deployment/docker-compose.yml -f deployment/docker-compose.nas.yml up -d api
+services:
+  api:
+    volumes: ["nas-assets:/data/storage"]   # same target as the base file, so it replaces the local "assets" volume
+volumes:
+  nas-assets:
+    external: true
+    name: ${ASSETFORGE_ASSETS_VOLUME:-assetforge-nas-assets}
