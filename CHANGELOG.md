@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Delete finished jobs (one by one or *Clear failures and cancelled*) and Hank Assets shipments; Library models stay. A cancel the
+  worker does not acknowledge within `ASSETFORGE_CANCEL_GRACE_SECONDS` (300) is closed by the server.
 - Hank Assets → **Import from a NAS folder**: a read-only source folder (`ASSETFORGE_IMPORT_SOURCES`, mounted by
   `scripts/ops/nas_source.sh`) imports each sub-folder as one item: images → Hank Assets, `.glb/.gltf/.obj/.fbx` meshes → Library
   (converted to GLB; FBX with assimp, now in the central image). Re-imports skip unchanged meshes.

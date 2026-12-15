@@ -1,6 +1,6 @@
 import { portuguese, useLocale, type Translate } from "../i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, RotateCcw, X, XCircle } from "lucide-react";
+import { ArrowDown, ArrowUp, RotateCcw, Trash2, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, useDownloadToken } from "../api";
@@ -16,6 +16,8 @@ const FILTERS: [string, string][] = [
   ["failed", "Falhas"],
   ["cancelled", "Cancelados"],
 ];
+
+const STATUS_WORD: Record<string, string> = { failed: "com falha", cancelled: "cancelados", succeeded: "concluídos" };
 
 const KIND: Record<string, string> = { "experimental.reconstruct": "Reconstrução 3D", "reference.generate": "Referência por descrição",
   "asset.prepare": "Preparação de assets", "ai.image_to_3d": "Imagem → 3D", "ai.text_to_3d": "Texto → 3D", "procedural.building": "Procedural" };
@@ -54,6 +56,12 @@ export function QueueManager() {
   const inv = () => qc.invalidateQueries({ queryKey: ["jobs"] });
   const cancel = useMutation({ mutationFn: (id: string) => api(`/jobs/${id}/cancel`, { method: "POST" }), onSuccess: inv });
   const retry = useMutation({ mutationFn: (id: string) => api(`/jobs/${id}/retry`, { method: "POST" }), onSuccess: inv });
+  const remove = useMutation({ mutationFn: (id: string) => api(`/jobs/${id}`, { method: "DELETE" }), onSuccess: inv });
+  const clear = useMutation({
+    mutationFn: (statuses: string[]) => api<{ deleted: number }>("/jobs/delete", { method: "POST", json: { statuses } }),
+    onSuccess: inv,
+  });
+  const clearStatuses = status === "failed" || status === "cancelled" || status === "succeeded" ? [status] : ["failed", "cancelled"];
   const patch = useMutation({ mutationFn: ({ id, ...b }: { id: string; priority?: number; clear_schedule?: boolean }) => api(`/jobs/${id}`, { method: "PATCH", json: b }), onSuccess: inv });
   const items = jobs.data?.items ?? [];
   return (
@@ -72,8 +80,13 @@ export function QueueManager() {
         )}
         <div className="spacer" />
         <span className="muted">{jobs.data?.total ?? 0} jobs</span>
+        <button className="danger" disabled={clear.isPending} title={t("Apaga do histórico; os modelos da Biblioteca ficam")}
+          onClick={() => { if (window.confirm(t("Apagar todos os pedidos {0}? Os modelos da Biblioteca ficam.", clearStatuses.map((s) => t(STATUS_WORD[s])).join(" / ")))) clear.mutate(clearStatuses); }}>
+          <Trash2 size={14} /> {status === "succeeded" ? t("Limpar concluídos") : status === "failed" ? t("Limpar falhas") : status === "cancelled" ? t("Limpar cancelados") : t("Limpar falhas e cancelados")}
+        </button>
       </div>
-      <ErrorNote error={cancel.error ?? retry.error ?? patch.error} />
+      {clear.data && <div className="muted">{t("{0} pedidos apagados.", clear.data.deleted)}</div>}
+      <ErrorNote error={cancel.error ?? retry.error ?? patch.error ?? remove.error ?? clear.error} />
       <div className="q-list">
         {items.length === 0 ? (
           <Empty>{t("Nenhum pedido neste filtro.")}</Empty>
@@ -109,6 +122,9 @@ export function QueueManager() {
                 )}
                 {(j.status === "failed" || j.status === "cancelled") && (
                   <button title={t("Tentar de novo (cria um novo pedido)")} onClick={() => retry.mutate(j.id)}><RotateCcw size={14} />{" "}{t("Tentar de novo")}</button>
+                )}
+                {(j.status === "failed" || j.status === "cancelled" || j.status === "succeeded") && (
+                  <button className="icon danger" title={t("Apagar do histórico (o modelo da Biblioteca fica)")} onClick={() => remove.mutate(j.id)}><Trash2 size={14} /></button>
                 )}
               </div>
             </div>

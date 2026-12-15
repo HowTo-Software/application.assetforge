@@ -379,7 +379,22 @@ def cancel_job(db: Session, job: Job, now: datetime | None = None) -> str:
 def reap(db: Session, settings: Settings, now: datetime | None = None, *, allow_abandon: bool = True) -> dict[str, int]:
     """Recover expired leases and propagate dependency failures. Safe to call from many processes."""
     now = now or utcnow()
-    stats = {"abandoned": 0, "dependency_failed": 0}
+    stats = {"abandoned": 0, "dependency_failed": 0, "cancel_forced": 0}
+    grace = now - timedelta(seconds=settings.cancel_grace_seconds)
+    for job in db.scalars(select(Job).where(Job.status == "running", Job.cancel_requested.is_(True))).all():
+        asked = db.scalar(select(JobLog.ts).where(JobLog.job_id == job.id, JobLog.source == "server",
+                                                  JobLog.message.like("cancellation requested%")).order_by(JobLog.ts.desc()).limit(1))
+        if asked is not None and asked.replace(tzinfo=asked.tzinfo or now.tzinfo) < grace:
+            # the worker did not stop in time (e.g. stuck inside a long engine step): the server closes the job; when the worker
+            # comes back, its heartbeat lists the job as lost and it stops, and its late result is refused (no lease any more)
+            _close_attempt(db, job, "cancelled", "cancel forced by the server", now)
+            job.status, job.finished_at, job.lease_token, job.lease_expires_at = "cancelled", now, None, None
+            job.error = f"cancelled: the worker did not stop within {settings.cancel_grace_seconds} s"
+            server_log(db, job, job.error, "warning")
+            emit_event(db, "job.cancelled", job.id)
+            stats["cancel_forced"] += 1
+    if stats["cancel_forced"]:
+        db.flush()  # the session does not autoflush: the lease check below must see these jobs as cancelled
     if allow_abandon:
         expired = db.scalars(select(Job).where(Job.status == "running", Job.lease_expires_at < now)).all()
         for job in expired:

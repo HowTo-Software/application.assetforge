@@ -67,6 +67,8 @@ DESCRIPTIONS = {
     "IMPORT_MAX_UNCOMPRESSED_GB": ("Sum of declared sizes of an archive's members; guards against zip bombs.", "Soma dos tamanhos declarados dos itens de um arquivo; protege contra zip bombs."),
     "IMPORT_WORKERS": ("Threads that extract and validate archives inside the API process.", "Threads que extraem e validam arquivos dentro do processo da API."),
     "IMPORT_NICE": ("Operating-system niceness of those threads (Linux). 19 = lowest priority.", "Prioridade do sistema operacional dessas threads (Linux). 19 = a mais baixa."),
+    "CANCEL_GRACE_SECONDS": ("A running job asked to cancel that its worker has not stopped by then is closed by the server.",
+                             "Um job em execução com cancelamento pedido que o worker não parou até lá é fechado pelo servidor."),
     "IMPORT_SOURCES": ("Read-only folders to import from, `name=/path` comma separated (a NAS share mounted by `scripts/ops/nas_source.sh`); empty = off.",
                        "Pastas só de leitura para importar, `nome=/caminho` separados por vírgula (um compartilhamento do NAS montado por `scripts/ops/nas_source.sh`); vazio = desligado."),
     "IMPORT_MAX_MESH_MB": ("Mesh files bigger than this in a source folder are skipped.", "Arquivos de malha maiores que isso numa pasta de origem são pulados."),
