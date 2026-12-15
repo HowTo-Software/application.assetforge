@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Hank Assets: a **List** view of the items (table with thumbnails, the default) next to the grid; the grid no longer lets tall
+  pictures stretch and overlap the cards.
 - Delete finished jobs (one by one or *Clear failures and cancelled*) and Hank Assets shipments; Library models stay. A cancel the
   worker does not acknowledge within `ASSETFORGE_CANCEL_GRACE_SECONDS` (300) is closed by the server.
 - Hank Assets → **Import from a NAS folder**: a read-only source folder (`ASSETFORGE_IMPORT_SOURCES`, mounted by
