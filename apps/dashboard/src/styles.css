@@ -1846,6 +1846,8 @@ tr.selected td {
 .hank-detail-head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: start; }
 .hank-detail-head h2 { display: flex; gap: 10px; align-items: center; margin: 0; }
 .hank-bulk { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; padding: 10px 12px; border-radius: 10px; background: var(--bg-2); }
+.hank-ai { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; overflow-wrap: anywhere; }
+.hank-bulk .hank-ai { display: grid; font-size: inherit; }
 .hank-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
 .hank-tabs button { padding: 5px 12px; border-radius: 999px; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; }
 .hank-tabs button.active { background: var(--panel-3); color: var(--text); border-color: var(--border); }
