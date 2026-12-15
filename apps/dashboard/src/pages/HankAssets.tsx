@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Eye, ImagePlus, LayoutGrid, List, ListPlus, RefreshCw, Sparkles, Trash2, Upload, X } from "lucide-react";
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { Ban, ChevronLeft, ChevronRight, Eye, EyeOff, ImagePlus, LayoutGrid, List, ListPlus, RefreshCw, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, getToken } from "../api";
 import { uploadInChunks } from "../chunkUpload";
@@ -31,6 +31,7 @@ interface Shipment {
   item_counts: Record<string, number>;
   batch?: { total: number; finished: number; progress: number; counts: Record<string, number> };
   items?: Item[];
+  items_total?: number;
 }
 
 const ARCHIVE = /\.(zip|tar|gz|tgz|bz2|xz)$/i;
@@ -74,9 +75,20 @@ export function HankAssets() {
   const engines = useQuery({ queryKey: ["shipment-engines"], queryFn: () => api<EnginesResponse>("/shipments/engines"), refetchInterval: 15000 });
   const visions = useQuery({ queryKey: ["shipment-vision"], queryFn: () => api<VisionModels>("/shipments/vision"), refetchInterval: 20000 });
   const list = useQuery({ queryKey: ["shipments"], queryFn: () => api<Shipment[]>("/shipments"), refetchInterval: 3000 });
+  const [pageSize, setPageSize] = useState<number>(() => Number(localStorage.getItem("assetforge.hank.pageSize") ?? 5));
+  const [page, setPage] = useState(0);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [allMatching, setAllMatching] = useState(false);
+  const [search, setSearch] = useState("");
+  useEffect(() => { const h = setTimeout(() => setSearch(query.trim()), 300); return () => clearTimeout(h); }, [query]);
+  useEffect(() => { setPage(0); setPicked(new Set()); setAllMatching(false); }, [selected, tab, search, pageSize]);
   const detail = useQuery({
-    queryKey: ["shipment", selected], enabled: !!selected, refetchInterval: 3000,
-    queryFn: () => api<Shipment>(`/shipments/${selected}?limit=500`),
+    queryKey: ["shipment", selected, tab, search, page, pageSize], enabled: !!selected, refetchInterval: 3000,
+    queryFn: () => api<Shipment>(`/shipments/${selected}?${new URLSearchParams({
+      ...(tab ? { status: tab } : {}), ...(search ? { q: search } : {}),
+      limit: String(pageSize || 100000), offset: String(page * (pageSize || 0)),
+    })}`),
+    placeholderData: (prev) => prev,
   });
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["shipments"] });
@@ -136,10 +148,26 @@ export function HankAssets() {
   });
 
   const s = detail.data;
-  const shown = useMemo(() => {
-    const text = query.trim().toLowerCase();
-    return (s?.items ?? []).filter((i) => (!tab || i.status === tab) && (!text || `${i.name} ${i.analysis?.subject ?? ""} ${i.analysis?.subject_pt ?? ""}`.toLowerCase().includes(text)));
-  }, [s?.items, tab, query]);
+  const shown = s?.items ?? [];
+  const matching = s?.items_total ?? shown.length;
+  const pages = pageSize ? Math.max(1, Math.ceil(matching / pageSize)) : 1;
+  const pageIds = shown.map((i) => i.id);
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => picked.has(id));
+  const togglePick = (id: string) => {
+    setAllMatching(false);
+    setPicked((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  };
+  const togglePage = () => { setAllMatching(false); setPicked(allOnPage ? new Set() : new Set(pageIds)); };
+  const selectedCount = allMatching ? matching : picked.size;
+  const bulk = useMutation({
+    mutationFn: (action: "reanalyze" | "exclude" | "include" | "delete") => api<{ changed: number; skipped: number }>(`/shipments/${s?.id}/items/bulk`, {
+      method: "POST",
+      json: { action, ...(allMatching ? { all: true, ...(tab ? { status: tab } : {}), ...(search ? { q: search } : {}) } : { ids: [...picked] }),
+              ...(action === "reanalyze" && rereadVision ? { vision: rereadVision } : {}) },
+    }),
+    onSuccess: () => { setPicked(new Set()); setAllMatching(false); refresh(); },
+    onError: setError,
+  });
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
   const defaultModel = visions.data?.default ?? "assetforge-vision";
 
@@ -278,10 +306,38 @@ export function HankAssets() {
               </button>
             ))}
             <input className="hank-search" value={query} placeholder={t("Buscar por nome ou assunto")} onChange={(e) => setQuery(e.target.value)} />
+            <label className="hank-pagesize">{t("Mostrar")}
+              <select value={pageSize} aria-label={t("Itens por página")} onChange={(e) => { setPageSize(Number(e.target.value)); localStorage.setItem("assetforge.hank.pageSize", e.target.value); }}>
+                {[5, 10, 25, 50, 100, 0].map((n) => <option key={n} value={n}>{n || t("Todos")}</option>)}
+              </select>
+            </label>
             <div className="hank-view" role="group" aria-label={t("Visualização")}>
               <button className={view === "list" ? "active" : ""} title={t("Lista")} aria-label={t("Lista")} onClick={() => chooseView("list")}><List size={14} /></button>
               <button className={view === "grid" ? "active" : ""} title={t("Grade")} aria-label={t("Grade")} onClick={() => chooseView("grid")}><LayoutGrid size={14} /></button>
             </div>
+          </div>
+
+          <div className="hank-bulkbar">
+            <label><input type="checkbox" checked={allOnPage} onChange={togglePage} aria-label={t("Selecionar a página")} /> {t("Selecionar a página")}</label>
+            {allOnPage && !allMatching && matching > pageIds.length && (
+              <button className="ghost" onClick={() => setAllMatching(true)}>{t("Selecionar todos os {0} desta aba", matching)}</button>
+            )}
+            {selectedCount > 0 && <>
+              <strong>{t("{0} selecionados", selectedCount)}</strong>
+              <button disabled={bulk.isPending} title={t("A IA de visão lê de novo e preenche \"o que é\"")} onClick={() => bulk.mutate("reanalyze")}><RefreshCw size={14} /> {t("Ler com a IA")}</button>
+              <button disabled={bulk.isPending} onClick={() => bulk.mutate("exclude")}><EyeOff size={14} /> {t("Excluir")}</button>
+              <button disabled={bulk.isPending} onClick={() => bulk.mutate("include")}><Eye size={14} /> {t("Incluir")}</button>
+              <button className="danger" disabled={bulk.isPending} onClick={() => { if (window.confirm(t("Apagar {0} itens? As imagens deles também saem.", selectedCount))) bulk.mutate("delete"); }}><Trash2 size={14} /> {t("Apagar")}</button>
+              <button className="ghost" onClick={() => { setPicked(new Set()); setAllMatching(false); }}>{t("Limpar seleção")}</button>
+            </>}
+            {bulk.data && !bulk.isPending && <span className="muted">{t("{0} alterados", bulk.data.changed)}{bulk.data.skipped ? ` · ${t("{0} ignorados", bulk.data.skipped)}` : ""}</span>}
+            <span className="spacer" />
+            <span className="muted">{matching ? t("{0}–{1} de {2}", pageSize ? page * pageSize + 1 : 1, pageSize ? Math.min(matching, (page + 1) * pageSize) : matching, matching) : ""}</span>
+            {pageSize > 0 && pages > 1 && <>
+              <button className="icon" disabled={page === 0} aria-label={t("Página anterior")} onClick={() => setPage(page - 1)}><ChevronLeft size={14} /></button>
+              <span className="muted">{page + 1}/{pages}</span>
+              <button className="icon" disabled={page + 1 >= pages} aria-label={t("Próxima página")} onClick={() => setPage(page + 1)}><ChevronRight size={14} /></button>
+            </>}
           </div>
 
           {view === "list" ? (
@@ -289,6 +345,7 @@ export function HankAssets() {
               <table className="hank-table">
                 <thead>
                   <tr>
+                    <th><input type="checkbox" checked={allOnPage} onChange={togglePage} aria-label={t("Selecionar a página")} /></th>
                     <th aria-label={t("Imagem")} />
                     <th>{t("Nome")}</th>
                     <th>{t("O que é")}</th>
@@ -299,14 +356,14 @@ export function HankAssets() {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map((i) => <ItemCard key={i.id} layout="row" item={i} shipment={s} engines={engines.data?.items ?? []} machinesAvailable={engines.data?.machines}
+                  {shown.map((i) => <ItemCard key={i.id} layout="row" picked={allMatching || picked.has(i.id)} onPick={() => togglePick(i.id)} item={i} shipment={s} engines={engines.data?.items ?? []} machinesAvailable={engines.data?.machines}
                     onPatch={(body) => act.mutate({ path: `/shipments/${s.id}/items/${i.id}`, method: "PATCH", body })} />)}
                 </tbody>
               </table>
             </div>
           ) : (
             <div className="hank-grid">
-              {shown.map((i) => <ItemCard key={i.id} item={i} shipment={s} engines={engines.data?.items ?? []} machinesAvailable={engines.data?.machines}
+              {shown.map((i) => <ItemCard key={i.id} picked={allMatching || picked.has(i.id)} onPick={() => togglePick(i.id)} item={i} shipment={s} engines={engines.data?.items ?? []} machinesAvailable={engines.data?.machines}
                 onPatch={(body) => act.mutate({ path: `/shipments/${s.id}/items/${i.id}`, method: "PATCH", body })} />)}
             </div>
           )}
@@ -317,9 +374,9 @@ export function HankAssets() {
   );
 }
 
-function ItemCard({ item, shipment, engines, machinesAvailable, onPatch, layout = "card" }: {
+function ItemCard({ item, shipment, engines, machinesAvailable, onPatch, layout = "card", picked = false, onPick }: {
   item: Item; shipment: Shipment; engines: EngineOption[]; machinesAvailable?: Partial<Record<Machine, number>>; onPatch: (body: Record<string, unknown>) => void;
-  layout?: "card" | "row";
+  layout?: "card" | "row"; picked?: boolean; onPick?: () => void;
 }) {
   const { t } = useLocale();
   const [editing, setEditing] = useState(false);
@@ -366,7 +423,8 @@ function ItemCard({ item, shipment, engines, machinesAvailable, onPatch, layout 
 
   if (layout === "row") {
     return (
-      <tr className={`hank-row ${item.status}`}>
+      <tr className={`hank-row ${item.status}${picked ? " picked" : ""}`}>
+        <td><input type="checkbox" checked={picked} onChange={onPick} aria-label={t("Selecionar {0}", title)} /></td>
         <td className="hank-row-thumb">{src ? <a href={src} target="_blank" rel="noreferrer"><img loading="lazy" alt={title} src={src} /></a> : <span className="muted">—</span>}</td>
         <td className="hank-row-name"><strong title={item.name}>{title}</strong>{a?.edited && <span className="muted"> ✎</span>}
           {a?.subject && a.subject_pt && <div className="muted hank-en">{a.subject}</div>}</td>
@@ -381,8 +439,9 @@ function ItemCard({ item, shipment, engines, machinesAvailable, onPatch, layout 
     );
   }
   return (
-    <article className={`hank-card ${item.status}`}>
+    <article className={`hank-card ${item.status}${picked ? " picked" : ""}`}>
       <div className="hank-thumb">
+        <input type="checkbox" className="hank-card-pick" checked={picked} onChange={onPick} aria-label={t("Selecionar {0}", title)} />
         {src ? <img loading="lazy" alt={title} src={src} /> : <span className="muted">—</span>}
         <span className={`hank-state ${item.status}`}>{t(STATUS_LABEL[item.status] ?? item.status)}</span>
       </div>

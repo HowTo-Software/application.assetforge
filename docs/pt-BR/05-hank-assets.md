@@ -47,6 +47,13 @@ ASSETFORGE_PASSWORD=... python scripts/upload_archive.py lote.zip --url http://s
 python scripts/upload_archive.py lote.zip --url ... --resume upl_xxxxxxxxxxxx     # continua um envio interrompido
 ```
 
+## Trabalhando com muitos itens
+Os itens carregam uma página por vez (**Mostrar** 5, 10, 25, 50, 100 ou Todos; 5 por padrão, lembrado pelo navegador), em **Lista** ou
+grade. Marque itens, ou *Selecionar a página* e depois *Selecionar todos os N desta aba*, e aplique uma ação a todos: **Ler com a IA**
+(o modelo de visão do LiteLLM escolhido lê de novo e preenche *o que é*; nunca enfileira jobs 3D sozinho), **Excluir**, **Incluir**
+ou **Apagar** (as imagens saem junto, a não ser que um job 3D ainda as use). API: `GET /shipments/{id}?status=&q=&limit=&offset=`
+(com `items_total`) e `POST /shipments/{id}/items/bulk {action, ids | all + status/q}`.
+
 ## Importar de uma pasta do NAS
 Quando o servidor tem uma origem só de leitura (`ASSETFORGE_IMPORT_SOURCES`, configurada por `scripts\ops\add-nas-source.ps1` →
 `scripts/ops/nas_source.sh`), o Hank Assets mostra **Importar de uma pasta do NAS**. Navegue até a pasta e importe, em qualquer
