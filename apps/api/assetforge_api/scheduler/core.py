@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import String, and_, cast, or_, select, update
+from sqlalchemy import String, and_, case, cast, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 from assetforge_contract.engines import RECONSTRUCT, TEXT_REFERENCE
 
@@ -33,6 +33,7 @@ from .engines import admission, estimate, estimate_reference
 TERMINAL = ("succeeded", "failed", "cancelled")
 ADAPTIVE_JOBS = {RECONSTRUCT, TEXT_REFERENCE}
 LEASE_PAGE = 2000  # queued rows (light shape columns, not whole jobs) read per query while looking for one this worker can take
+LOAD_CHUNK = 50  # jobs loaded together from such a page when they still need the per-job checks
 
 
 # ------------------------------------------------------------------------------ requirements
@@ -307,27 +308,37 @@ def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | N
                                               or_(Job.created_at > last.created_at,
                                                   and_(Job.created_at == last.created_at, Job.id > last.id)))))
         page = db.execute(page_query.limit(LEASE_PAGE)).all()
-        for row in page:
-            shape = tuple(row[3:])
-            if shape in refused:
+        i = 0
+        while i < len(page):
+            chunk = []  # load the jobs still worth checking a few at a time: shapes refused meanwhile are never loaded at all
+            while i < len(page) and len(chunk) < LOAD_CHUNK:
+                if tuple(page[i][3:]) not in refused:
+                    chunk.append(page[i])
+                i += 1
+            if not chunk:
                 continue
-            job = db.get(Job, row.id)
-            if job is None or job.status != "queued":
-                continue
-            if (leased := _claim(db, job, worker, res, settings, now, adaptive, workers, running, ranked_by_kind)) is not None:
-                return leased
-            if _refused_by_shape(job, worker, res, adaptive, ranked_by_kind):
-                refused.add(shape)
+            loaded = {j.id: j for j in db.scalars(select(Job).where(Job.id.in_([r.id for r in chunk])))}
+            for row in chunk:
+                shape = tuple(row[3:])
+                job = loaded.get(row.id)
+                if shape in refused or job is None or job.status != "queued":
+                    continue
+                if (leased := _claim(db, job, worker, res, settings, now, adaptive, workers, running, ranked_by_kind)) is not None:
+                    return leased
+                if _refused_by_shape(job, worker, res, adaptive, ranked_by_kind):
+                    refused.add(shape)
         if len(page) < LEASE_PAGE:
             return None
         last = page[-1]
 
 
 def _shape_columns() -> list:
-    """SQL columns covering every job field that ``incompatibility`` and the GPU ranking (``admission_key``) read, at least as finely."""
+    """SQL columns covering every job field that ``incompatibility`` and the GPU ranking (``admission_key``) read, at least as finely.
+    Admission only asks whether there is a prompt; the contract makes it a non-empty string or absent, so presence is exactly that."""
     p = Job.params
+    has_prompt = case((func.coalesce(p["prompt"].as_string(), "") == "", "0"), else_="1")
     return [Job.job_type, Job.category, Job.pinned_worker_id, cast(Job.requirements, String), p["engine"].as_string(), p["category"].as_string(),
-            p["resolution"].as_string(), p["prompt"].as_string(), p["skip_decimation"].as_string(), p["max_tokens"].as_string(),
+            p["resolution"].as_string(), has_prompt, p["skip_decimation"].as_string(), p["max_tokens"].as_string(),
             p["texture_size"].as_string()]
 
 

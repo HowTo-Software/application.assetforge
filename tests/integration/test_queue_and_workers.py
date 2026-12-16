@@ -3,6 +3,7 @@ from io import BytesIO
 
 import pytest
 from PIL import Image
+from sqlalchemy import event
 
 from assetforge_api.db import utcnow
 from assetforge_api.models import Job
@@ -145,20 +146,23 @@ def test_a_large_gpu_backlog_is_ranked_once_per_shape_and_skipped_by_cpu_leases(
     with app.state.db.session() as s:  # an imported batch: thousands of identical GPU jobs ahead of everything else
         for i in range(2 * LEASE_PAGE + 5):
             s.add(Job(asset_id=f"ast_gpu{i:05d}", name=f"gpu{i}", job_type="experimental.reconstruct", category="prop",
-                      params=params, formats=["glb"], priority=5,
+                      params={**params, "prompt": f"wooden crate {i}"}, formats=["glb"], priority=5,
                       requirements={"features": ["engine.trellis2-gguf", "engine.polygon-budget"]}))
         s.commit()
     plain = _job(client, admin, job_body("plain", priority=0))
     calls = []
     rank = core.rank_workers
     monkeypatch.setattr(core, "rank_workers", lambda *a, **k: calls.append(1) or rank(*a, **k))
-    checked = []
-    check = core.incompatibility
-    monkeypatch.setattr(core, "incompatibility", lambda job, *a: checked.append(job.id) or check(job, *a))
+    loads = []
+    record = lambda job, _ctx: loads.append(job.id)  # noqa: E731
     gpu = make_worker(kind="nvidia", features=("engine.trellis2-gguf", "engine.polygon-budget"))
-    assert gpu.lease() is None  # no telemetry yet: none admitted, and the ranking ran for one job, not for every queued one
+    event.listen(Job, "load", record)
+    try:
+        assert gpu.lease() is None  # no telemetry yet: none admitted, and the ranking ran for one job, not for every queued one
+    finally:
+        event.remove(Job, "load", record)
     assert len(calls) == 1
-    assert len(set(checked)) <= 2  # the rest of the identical backlog is skipped by shape, without loading each job
+    assert len(set(loads)) <= core.LOAD_CHUNK + 1  # one chunk of the identical backlog plus the plain job; the rest is skipped by shape, never loaded
     assert make_worker(features=("procedural.building", "trimesh")).lease()["job_id"] == plain["id"]
 
 
