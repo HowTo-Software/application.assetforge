@@ -63,3 +63,9 @@ LiteLLM escolhido e gerado em 3D pela fila (marque "Enfileirar tudo ao terminar 
 **Biblioteca** (a mesma malha em vários formatos: GLB, depois glTF, FBX, OBJ), convertidas para GLB (OBJ/glTF com trimesh, FBX com assimp; o FBX original continua disponível), com a tag
 `imported` e a imagem da pasta como miniatura. A origem nunca é alterada. Importar de novo pula as malhas iguais e cria uma nova
 versão quando o arquivo mudou. API: `GET /shipments/sources`, `GET /shipments/sources/{nome}?path=...`, `POST /shipments/from-folder`.
+
+**Os workers de CPU fazem as conversões.** Enquanto houver um worker de CPU online que ofereça `import.mesh` (todos a partir do 0.6.0; FBX
+precisa de um com assimp, `import.mesh-fbx`), a API só lê, calcula o hash e compara cada malha, e põe as alteradas na fila como jobs
+`import.mesh`, um lote por importação. Os workers baixam cada malha com as texturas pela API, convertem e validam, e o resultado vira a
+versão da Biblioteca, igual a uma importação local. A remessa mostra quantas malhas foram para os workers, os jobs aparecem em **Jobs** e
+cancelar a remessa cancela os jobs. Sem um worker assim online, ou com `ASSETFORGE_IMPORT_OFFLOAD=off`, a própria API converte, uma por vez.

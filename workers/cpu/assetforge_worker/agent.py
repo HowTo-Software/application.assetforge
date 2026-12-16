@@ -31,7 +31,7 @@ from .policy import lease_gate, parse_active_hours
 from .resources import capabilities, detect_gpus, telemetry
 
 log = logging.getLogger("assetforge.worker")
-WORKER_VERSION = "0.5.0"
+WORKER_VERSION = "0.6.0"
 UPLOAD_PARALLEL = 4
 
 
@@ -250,6 +250,8 @@ class Agent:
                     self.client.download_reference(ref, workdir / f"{view}.png")
             if job["job_type"] == "asset.prepare":
                 self.client.download_master(job_id, token, workdir / "master.glb")
+            if job["job_type"] == "import.mesh":
+                self.client.download_input(job_id, token, workdir / "input.tar")
             (workdir / "job.json").write_text(json.dumps(job), encoding="utf-8")
             threading.Thread(target=flusher, daemon=True).start()
             log.info("job %s started: %s", job_id, job["name"])

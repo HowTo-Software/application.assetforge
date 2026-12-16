@@ -68,6 +68,34 @@ def preparation_master(job_id: str, request: Request, x_lease_token: str = Heade
     return FileResponse(master, media_type="model/gltf-binary")
 
 
+@worker_router.get("/jobs/{job_id}/input")
+def import_input(job_id: str, request: Request, x_lease_token: str = Header(),
+                 worker: Worker = Depends(current_worker), db: Session = Depends(get_db)):
+    """The source mesh of an ``import.mesh`` job (read from the read-only import source) with its sidecar files and thumbnail candidates,
+    as one uncompressed tar."""
+    import tarfile
+    import uuid
+
+    from starlette.background import BackgroundTask
+
+    from .. import folder_import
+
+    job = _lease_job(db, job_id, worker, x_lease_token)
+    if job.job_type != folder_import.JOB_TYPE:
+        raise HTTPException(404, "this job has no import input")
+    try:
+        _, members = folder_import.job_input_files(request.app.state.settings, job.params)
+    except folder_import.SourceError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    storage = request.app.state.storage
+    storage.staging.mkdir(parents=True, exist_ok=True)
+    tar_path = storage.staging / f"input-{job.id}-{uuid.uuid4().hex[:8]}.tar"
+    with tarfile.open(tar_path, "w") as tar:
+        for arcname, path in members:
+            tar.add(path, arcname=arcname, recursive=False)
+    return FileResponse(tar_path, media_type="application/x-tar", background=BackgroundTask(tar_path.unlink, missing_ok=True))
+
+
 # =============================================================================== admin
 @admin_router.get("", dependencies=[Depends(require_viewer)])
 def list_workers(request: Request, db: Session = Depends(get_db)) -> list[dict]:
@@ -378,7 +406,8 @@ def complete(job_id: str, body: CompleteIn, request: Request, worker: Worker = D
         missing = REQUIRED_FILES - names
         if missing:
             raise ValueError(f"missing required files: {sorted(missing)}")
-        if not (result.get("validation") or {}).get("passed"):
+        if not (result.get("validation") or {}).get("passed") and job.job_type != "import.mesh":
+            # an imported mesh is the user's own file: like a local import it only needs a readable GLB (checked by the worker and below)
             raise ValueError("worker reported failed validation")
         read_glb_json(staging / "model.glb")
         manifest = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
@@ -423,7 +452,9 @@ def complete(job_id: str, body: CompleteIn, request: Request, worker: Worker = D
     db.add(AssetVersion(
         asset_id=asset.id, version=job.asset_version, job_id=job.id, files=files, manifest=manifest,
         validation=result.get("validation", {}), triangle_count=int(manifest.get("triangle_count", 0)),
-        engine=result.get("engine", ""), note=f"job {job.id} attempt {job.attempts}"))
+        engine=result.get("engine", ""),
+        note=(f"imported from {job.params.get('source')}:{job.params.get('rel')} by job {job.id}" if job.job_type == "import.mesh"
+              else f"job {job.id} attempt {job.attempts}")))
     mark_succeeded(db, job)
     job.result = {"asset_id": asset.id, "version": job.asset_version, "files": len(files),
                   "triangles": manifest.get("triangle_count"), "engine": result.get("engine")}

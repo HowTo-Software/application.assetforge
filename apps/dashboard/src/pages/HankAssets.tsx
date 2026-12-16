@@ -27,7 +27,7 @@ interface Item {
 interface Shipment {
   id: string; name: string; status: string; engine: string; options?: { machines?: Machine[]; vision?: string | number | null; polygon_budget?: number }; error: string | null; created_at: string | null;
   progress: { phase?: string; assets_done?: number; assets_total?: number; images?: number; ignored?: number; rejected_members?: number; duplicates?: number; analysis?: string; notes?: string[]; archive_deleted?: boolean;
-    meshes_total?: number; meshes_done?: number; meshes_created?: number; meshes_updated?: number; meshes_unchanged?: number; meshes_failed?: number };
+    meshes_total?: number; meshes_done?: number; meshes_created?: number; meshes_updated?: number; meshes_unchanged?: number; meshes_failed?: number; meshes_queued?: number };
   item_counts: Record<string, number>;
   batch?: { total: number; finished: number; progress: number; counts: Record<string, number> };
   items?: Item[];
@@ -259,7 +259,7 @@ export function HankAssets() {
                 {s.progress.images ?? 0} {t("imagens")} · {s.progress.duplicates ?? 0} {t("duplicadas")} · {s.progress.rejected_members ?? 0} {t("recusadas")}
                 {s.progress.analysis ? ` · ${t("leitura")}: ${s.progress.analysis}` : ""}
                 {s.progress.archive_deleted ? ` · ${t("arquivo removido do servidor")}` : ""}
-                {s.progress.meshes_total ? ` · ${t("malhas para a Biblioteca")}: ${s.progress.meshes_done ?? 0}/${s.progress.meshes_total} (${t("{0} novas, {1} atualizadas, {2} iguais, {3} com erro", s.progress.meshes_created ?? 0, s.progress.meshes_updated ?? 0, s.progress.meshes_unchanged ?? 0, s.progress.meshes_failed ?? 0)})` : ""}
+                {s.progress.meshes_total ? ` · ${t("malhas para a Biblioteca")}: ${s.progress.meshes_done ?? 0}/${s.progress.meshes_total} (${t("{0} novas, {1} atualizadas, {2} iguais, {3} com erro", s.progress.meshes_created ?? 0, s.progress.meshes_updated ?? 0, s.progress.meshes_unchanged ?? 0, s.progress.meshes_failed ?? 0)}${s.progress.meshes_queued ? `, ${t("{0} enviadas aos workers (veja Jobs)", s.progress.meshes_queued)}` : ""})` : ""}
               </p>
             </div>
             <div className="row wrap" style={{ gap: 8 }}>

@@ -978,6 +978,7 @@ export const english: Readonly<Record<string, string>> = {
   "Importar esta pasta": "Import this folder",
   "malhas para a Biblioteca": "meshes to the Library",
   "{0} novas, {1} atualizadas, {2} iguais, {3} com erro": "{0} new, {1} updated, {2} unchanged, {3} failed",
+  "{0} enviadas aos workers (veja Jobs)": "{0} sent to the workers (see Jobs)",
   "Lido por {0}": "Read by {0}",
   "padrão": "default",
   "sem imagens": "no images",

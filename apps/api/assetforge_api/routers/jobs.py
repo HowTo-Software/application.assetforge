@@ -394,6 +394,17 @@ def post_retry(job_id: str, request: Request, user: User = Depends(require_opera
         raise HTTPException(404, "job not found")
     if src.status in ("queued", "running"):
         raise HTTPException(409, "job is still active")
+    if src.job_type == "import.mesh":  # not a JobCreate type: the same source file is queued again as it is
+        from .. import folder_import
+
+        p = src.params
+        job = folder_import.queue_mesh_job(db, request.app.state.settings, source=p["source"], rel=p["rel"], base_rel=p["base_rel"],
+                                           member=p["member"], recursive=bool(p.get("recursive")), name=src.name, category=src.category,
+                                           sha=p.get("sha256", ""), batch_id=src.batch_id, created_by=user.username, priority=src.priority,
+                                           retry_of=src.id)
+        audit(db, user.username, "job.retry", "job", src.id, new_job=job.id)
+        db.commit()
+        return job_out(db, job, detail=True)
     spec = JobCreate(
         name=src.name, job_type=src.job_type, params=src.params, quality_profile=src.quality_profile,  # type: ignore[arg-type]
         triangle_limit=src.triangle_limit, formats=list(src.formats), priority=src.priority, tags=list(src.tags),

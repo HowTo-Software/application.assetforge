@@ -10,7 +10,6 @@ adds a new version when it did.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import shutil
 import subprocess
@@ -18,17 +17,16 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from assetforge_export.mesh_import import (  # noqa: F401 - to_glb is re-exported for callers of this module
+    GENERATOR_ID, JOB_TYPE, MESH_EXT, SIDECAR_EXT, build_version, sha256_of, to_glb, write_thumbnail)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .archives import _PREFERRED, IMAGE_EXT, _is_junk, is_texture, walk_dir
-from .models import Asset, AssetVersion
+from .models import Asset, AssetVersion, Batch, Job, Worker
 from .services import emit_event
 
 log = logging.getLogger("assetforge.folder_import")
-
-MESH_EXT = {".glb", ".gltf", ".obj", ".fbx"}
-GENERATOR_ID = "import.folder"
 
 
 class SourceError(ValueError):
@@ -99,94 +97,30 @@ def asset_id_for(source: str, rel: str) -> str:
     return "imp_" + hashlib.sha1(f"{source}:{rel}".encode()).hexdigest()[:20]
 
 
-def _sha(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def to_glb(src: Path, out: Path, timeout_s: int = 600) -> None:
-    """Any supported mesh -> a self-contained GLB. OBJ/glTF through trimesh (materials and textures next to the file are kept),
-    FBX through the assimp command line (installed in the central image). Raises ValueError with a readable reason."""
-    ext = src.suffix.lower()
-    if ext == ".glb":
-        shutil.copyfile(src, out)
-        return
-    if ext in (".obj", ".gltf"):
-        import trimesh
-
-        try:
-            scene = trimesh.load(str(src), force="scene")
-            data = scene.export(file_type="glb")
-        except Exception as exc:  # noqa: BLE001 - any loader error means "cannot convert this file"
-            raise ValueError(f"could not convert {src.name}: {type(exc).__name__}: {str(exc)[:160]}") from exc
-        out.write_bytes(data)
-        return
-    if ext == ".fbx":
-        if shutil.which("assimp") is None:
-            raise ValueError("FBX needs the assimp command (assimp-utils) in the API image")
-        proc = subprocess.run(["assimp", "export", str(src), str(out), "-fglb2"], capture_output=True, text=True, timeout=timeout_s)
-        if proc.returncode != 0 or not out.is_file():
-            raise ValueError(f"assimp could not convert {src.name}: {(proc.stderr or proc.stdout).strip()[-200:]}")
-        return
-    raise ValueError(f"unsupported mesh format {ext}")
-
-
-def _thumbnail(folder: Path, out: Path) -> None:
-    """The item's own picture (any depth, never a texture map) as the Library thumbnail; a neutral square otherwise."""
-    from PIL import Image
-
+def thumbnail_candidates(folder: Path) -> list[Path]:
+    """The item's own pictures (any depth, never a texture map), best first: named like the folder, then a preferred word, then shallow."""
     key = folder.name.lower()
     pics = [(n, p) for n, p in walk_dir(folder) if PurePosixPath(n).suffix.lower() in IMAGE_EXT and not is_texture(n)]
     pics.sort(key=lambda np_: (0 if PurePosixPath(np_[0]).stem.lower() == key else 1 if any(w in PurePosixPath(np_[0]).stem.lower() for w in _PREFERRED) else 2,
                                np_[0].count("/"), np_[0]))
-    for _, p in pics[:5]:
-        try:
-            with Image.open(p) as im:
-                im = im.convert("RGBA")
-                im.thumbnail((512, 512))
-                im.save(out, "PNG")
-                return
-        except Exception:  # noqa: BLE001 - an unreadable picture just means "try the next one"
-            continue
-    Image.new("RGBA", (256, 256), (40, 42, 48, 255)).save(out, "PNG")
+    return [p for _, p in pics[:5]]
 
 
 def import_mesh(db: Session, storage, settings, source: str, rel: str, src: Path, name: str, category: str = "", item_dir: Path | None = None) -> str:
-    """One mesh file -> a Library asset version. Returns "created", "updated" or "unchanged". Raises ValueError when the file
-    cannot be used (too big, cannot be converted, broken GLB)."""
-    from assetforge_validation.glb_checks import validate_glb
-
+    """One mesh file -> a Library asset version, in this process. Returns "created", "updated" or "unchanged". Raises ValueError when the
+    file cannot be used (too big, cannot be converted, broken GLB)."""
     if src.stat().st_size > settings.import_max_mesh_mb * 1024 * 1024:
         raise ValueError(f"larger than {settings.import_max_mesh_mb} MB")
-    sha = _sha(src)
+    sha = sha256_of(src)
     asset_id = asset_id_for(source, rel)
     asset = db.get(Asset, asset_id)
-    if asset is not None:
-        current = db.scalar(select(AssetVersion).where(AssetVersion.asset_id == asset_id, AssetVersion.version == asset.current_version))
-        if current is not None and (current.manifest.get("source") or {}).get("sha256") == sha:
-            return "unchanged"
+    if _unchanged(db, asset, sha):
+        return "unchanged"
     version = (asset.current_version if asset else 0) + 1
     work = storage.staging / f"import-{uuid.uuid4().hex[:12]}"
-    work.mkdir(parents=True)
     try:
-        model = work / "model.glb"
-        to_glb(src, model)
-        report = validate_glb(model, require_bottom_center=False)
-        if not any(c.name == "reload_trimesh" and c.status == "pass" for c in report.checks):
-            raise ValueError("the converted GLB has no readable geometry")
-        _thumbnail(item_dir or src.parent, work / "thumbnail.png")
-        if src.suffix.lower() == ".fbx":
-            shutil.copyfile(src, work / f"source{src.suffix.lower()}")  # the original FBX stays downloadable next to the GLB
-        manifest = {"asset_id": asset_id, "version": version, "name": name, "category": category, "generator_id": GENERATOR_ID,
-                    "triangle_count": int(report.metrics.get("glb_triangles", 0) or 0),
-                    "source": {"source": source, "path": rel, "file": src.name, "format": src.suffix.lower().lstrip("."), "sha256": sha}}
-        (work / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        validation = report.model_dump()
-        (work / "validation.json").write_text(json.dumps(validation, indent=2), encoding="utf-8")
-        files = [{"name": p.name, "size": p.stat().st_size, "sha256": _sha(p)} for p in sorted(work.iterdir())]
+        manifest, validation, files = build_version(src, work, asset_id=asset_id, version=version, name=name, category=category,
+                                                    source=source, rel=rel, sha=sha, thumbnails=thumbnail_candidates(item_dir or src.parent))
         dest = storage.asset_dir(asset_id, version)
         if dest.exists():
             shutil.rmtree(dest)  # leftover of an import that crashed before its database row: the row is what counts
@@ -211,6 +145,74 @@ def import_mesh(db: Session, storage, settings, source: str, rel: str, src: Path
     return result
 
 
+def _unchanged(db: Session, asset: Asset | None, sha: str) -> bool:
+    if asset is None:
+        return False
+    current = db.scalar(select(AssetVersion).where(AssetVersion.asset_id == asset.id, AssetVersion.version == asset.current_version))
+    return current is not None and (current.manifest.get("source") or {}).get("sha256") == sha
+
+
+# ----------------------------------------------------------------------------- offloading to CPU workers
+def offload_features(db: Session, settings) -> set[str]:
+    """The import capabilities of the CPU workers that can take jobs now (empty = convert in this process)."""
+    if getattr(settings, "import_offload", "auto") == "off":
+        return set()
+    from .scheduler.core import worker_online
+
+    feats: set[str] = set()
+    for w in db.scalars(select(Worker).where(Worker.state == "enabled", Worker.kind != "nvidia")):
+        if worker_online(w, settings):
+            feats |= {f for f in (w.capabilities or {}).get("features", []) if f.startswith(JOB_TYPE)}
+    return feats
+
+
+def requirements_for_import(fmt: str) -> dict[str, Any]:
+    features = [JOB_TYPE] + ([f"{JOB_TYPE}-fbx"] if fmt == "fbx" else [])
+    return {"features": features, "cpu_cores": 1, "ram_mb": 3072, "vram_mb": 0}
+
+
+def queue_mesh_job(db: Session, settings, *, source: str, rel: str, base_rel: str, member: str, recursive: bool, name: str, category: str,
+                   sha: str, batch_id: str | None, created_by: str, priority: int = 0, retry_of: str | None = None) -> Job:
+    """One ``import.mesh`` job: a CPU worker downloads the mesh (with its sidecars) through the API, converts and validates it, and the
+    normal completion path adds the Library version. ``base_rel`` is the folder shipped to the worker (relative to the source root)."""
+    fmt = PurePosixPath(member).suffix.lower().lstrip(".")
+    job = Job(batch_id=batch_id, asset_id=asset_id_for(source, rel), name=name[:120], job_type=JOB_TYPE, category=category,
+              params={"source": source, "rel": rel, "base_rel": base_rel, "member": member, "recursive": recursive, "format": fmt,
+                      "sha256": sha, "category": category},
+              formats=["glb"], tags=["imported", source], priority=priority, requirements=requirements_for_import(fmt),
+              max_attempts=settings.default_max_attempts, created_by=created_by, retry_of=retry_of)
+    db.add(job)
+    db.flush()
+    emit_event(db, "job.created", job.id, name=job.name, batch_id=batch_id)
+    return job
+
+
+def job_input_files(settings, params: dict[str, Any]) -> tuple[Path, list[tuple[str, Path]]]:
+    """What an ``import.mesh`` worker receives: ``(mesh path, [(tar member, path)])`` with ``mesh/<member>``, the sidecar files next to it
+    (materials, buffers, textures: the item folder at any depth, or only the mesh's own folder for a mesh at the top of the import) and
+    up to five thumbnail candidates as ``thumbs/NN.ext``. Raises SourceError when the job points outside its source."""
+    base = resolve(settings, params["source"], params["base_rel"])
+    src = (base / params["member"]).resolve()
+    if base not in src.parents or not src.is_file() or src.is_symlink():
+        raise SourceError("mesh not found in its source")
+    out = [(f"mesh/{params['member']}", src)]
+    if src.suffix.lower() != ".glb":
+        budget = settings.import_max_mesh_mb * 4 * 1024 * 1024
+        entries = walk_dir(base) if params.get("recursive") else [(p.name, p) for p in sorted(base.iterdir()) if p.is_file()]
+        for n, p in entries:
+            if PurePosixPath(n).suffix.lower() not in SIDECAR_EXT or _is_junk(n) or p.is_symlink():
+                continue
+            size = p.stat().st_size
+            if size > budget:
+                continue
+            budget -= size
+            out.append((f"mesh/{n}", p))
+    thumbs_from = base if params.get("recursive") else src.parent
+    for i, p in enumerate(thumbnail_candidates(thumbs_from)):
+        out.append((f"thumbs/{i:02d}{p.suffix.lower()}", p))
+    return src, out
+
+
 FORMAT_RANK = {".glb": 0, ".gltf": 1, ".fbx": 2, ".obj": 3}  # the same mesh in several formats: import the best one only
 
 
@@ -226,20 +228,51 @@ def pick_meshes(meshes: list[tuple[str, Path]]) -> list[tuple[str, str, Path]]:
     return sorted(((item, n, p) for (item, _), (n, p) in best.items()), key=lambda x: x[1])
 
 
-def import_meshes(db: Session, storage, settings, source: str, rel_root: str, folder: Path, progress: dict[str, Any], on_progress=None) -> None:
-    """Every mesh under ``folder`` -> Library, named after its item (``Item``, or ``Item/file`` when an item has several meshes)."""
+def import_meshes(db: Session, storage, settings, source: str, rel_root: str, folder: Path, progress: dict[str, Any], on_progress=None,
+                  created_by: str = "", priority: int = 0) -> None:
+    """Every mesh under ``folder`` -> Library, named after its item (``Item``, or ``Item/file`` when an item has several meshes).
+    When CPU workers advertise ``import.mesh`` the conversions become jobs spread over them (one batch, ``progress["import_batch"]``);
+    otherwise, and for FBX when no online worker has assimp, they run here one after the other."""
     meshes = pick_meshes(mesh_files(folder))
     per_item: dict[str, int] = {}
     for item, _, _ in meshes:
         per_item[item] = per_item.get(item, 0) + 1
-    progress.update(meshes_total=len(meshes), meshes_done=0, meshes_created=0, meshes_updated=0, meshes_unchanged=0, meshes_failed=0)
+    progress.update(meshes_total=len(meshes), meshes_done=0, meshes_created=0, meshes_updated=0, meshes_unchanged=0, meshes_failed=0,
+                    meshes_queued=0)
     notes = progress.setdefault("notes", [])
+    feats = offload_features(db, settings) if meshes else set()
+    batch_id: str | None = progress.get("import_batch")
     for i, (item, n, p) in enumerate(meshes, 1):
         label = item or folder.name or PurePosixPath(n).stem
         name = label if per_item[item] == 1 else f"{label}/{PurePosixPath(n).stem}"
         rel = str(PurePosixPath(rel_root) / n) if rel_root else n
+        fmt = p.suffix.lower()
         try:
-            progress[f"meshes_{import_mesh(db, storage, settings, source, rel, p, name[:160], item_dir=folder / item if item else folder)}"] += 1
+            if JOB_TYPE in feats and (fmt != ".fbx" or f"{JOB_TYPE}-fbx" in feats):
+                if p.stat().st_size > settings.import_max_mesh_mb * 1024 * 1024:
+                    raise ValueError(f"larger than {settings.import_max_mesh_mb} MB")
+                sha = sha256_of(p)
+                asset_id = asset_id_for(source, rel)
+                if _unchanged(db, db.get(Asset, asset_id), sha):
+                    progress["meshes_unchanged"] += 1
+                elif db.scalar(select(Job.id).where(Job.asset_id == asset_id, Job.job_type == JOB_TYPE,
+                                                    Job.status.in_(("queued", "running"))).limit(1)) is None:
+                    if batch_id is None:
+                        batch = Batch(name=f"Importação: {folder.name or source}"[:160], spec={"kind": JOB_TYPE, "source": source, "path": rel_root},
+                                      created_by=created_by)
+                        db.add(batch)
+                        db.flush()
+                        batch_id = progress["import_batch"] = batch.id
+                    base_rel = str(PurePosixPath(rel_root) / item) if item and rel_root else (item or rel_root)
+                    queue_mesh_job(db, settings, source=source, rel=rel, base_rel=base_rel, member=n.split("/", 1)[1] if item else n,
+                                   recursive=bool(item), name=name, category="", sha=sha, batch_id=batch_id, created_by=created_by,
+                                   priority=priority)
+                    db.commit()
+                    progress["meshes_queued"] += 1
+                else:
+                    progress["meshes_queued"] += 1  # the same file is already waiting for (or inside) a worker
+            else:
+                progress[f"meshes_{import_mesh(db, storage, settings, source, rel, p, name[:160], item_dir=folder / item if item else folder)}"] += 1
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             db.rollback()
             progress["meshes_failed"] += 1

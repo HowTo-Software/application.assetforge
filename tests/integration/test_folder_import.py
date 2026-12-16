@@ -160,3 +160,72 @@ def test_big_folders_are_listed_without_walking_every_sub_folder(tmp_path, sourc
     settings = make_settings(tmp_path, import_sources=f"clone-z={source}")
     b = folder_import.browse(settings, "clone-z", "assets/item-meshes", count_limit=2)
     assert b["folders_total"] == 6 and all(f["images"] is None and f["meshes"] is None for f in b["folders"])
+
+
+def _import_worker(c, features=("import.mesh",)):
+    enr = c.post(f"{API}/workers/enrollment-tokens", json={"label": "importer"}).json()["token"]
+    r = c.post(f"{API}/worker/register", json={"enrollment_token": enr, "name": "importer", "kind": "cpu",
+                                              "capabilities": {"features": list(features)}, "limits": {"max_concurrent_jobs": 1, "cpu_cores": 4, "ram_mb": 8192}})
+    assert r.status_code == 201, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def _run_worker_jobs(c, wh, tmp_path) -> dict[str, str]:
+    """Lease every queued job like the real agent: download the input, run the worker's import code, upload, complete/fail."""
+    import hashlib
+
+    from assetforge_export.mesh_import import run_import_job
+
+    outcome = {}
+    while (r := c.post(f"{API}/worker/lease", headers=wh)).status_code == 200:
+        lease = r.json()
+        jid, tok = lease["job_id"], lease["lease_token"]
+        work = tmp_path / jid
+        work.mkdir()
+        inp = c.get(f"{API}/worker/jobs/{jid}/input", headers={**wh, "X-Lease-Token": tok})
+        assert inp.status_code == 200, inp.text
+        (work / "input.tar").write_bytes(inp.content)
+        try:
+            result = run_import_job(lease["job"], work, lambda ev: None)
+        except ValueError as exc:
+            c.post(f"{API}/worker/jobs/{jid}/fail", headers=wh, json={"lease_token": tok, "error": str(exc), "retryable": False})
+            outcome[lease["job"]["name"]] = "failed"
+            continue
+        for f in result["files"]:
+            data = (work / "out" / f["name"]).read_bytes()
+            up = c.put(f"{API}/worker/jobs/{jid}/artifacts/{f['name']}", content=data,
+                       headers={**wh, "X-Lease-Token": tok, "X-SHA256": hashlib.sha256(data).hexdigest()})
+            assert up.status_code == 201, up.text
+        done = c.post(f"{API}/worker/jobs/{jid}/complete", headers=wh, json={"lease_token": tok, "result": result})
+        assert done.status_code == 200, done.text
+        outcome[lease["job"]["name"]] = "succeeded"
+    return outcome
+
+
+def test_with_an_import_worker_online_the_meshes_are_converted_by_the_workers(c, source, tmp_path):
+    wh = _import_worker(c)
+    s = _wait(c, c.post(f"{API}/shipments/from-folder", json={"source": "clone-z", "path": "assets/item-meshes", "images": False, "analyze": False}).json()["id"])
+    p = s["progress"]
+    assert (p["meshes_total"], p["meshes_queued"], p["meshes_created"]) == (4, 4, 0) and p["import_batch"]
+    assert not c.get(f"{API}/assets", params={"tag": "imported"}).json()["items"]  # nothing was converted in the API process
+
+    assert _run_worker_jobs(c, wh, tmp_path) == {"Acorn": "succeeded", "Bolt": "succeeded", "Broken": "failed", "Lamp": "succeeded"}
+    lib = {a["name"]: a for a in c.get(f"{API}/assets", params={"tag": "imported"}).json()["items"]}
+    assert set(lib) == {"Acorn", "Bolt", "Lamp"} and lib["Acorn"]["triangle_count"] == 12
+    acorn = c.get(f"{API}/assets/{lib['Acorn']['id']}").json()
+    assert acorn["has_thumbnail"] and acorn["manifest"]["source"]["path"] == "assets/item-meshes/Acorn/Acorn.obj"
+    thumb = Image.open(BytesIO(c.get(f"{API}/assets/{lib['Acorn']['id']}/files/thumbnail.png").content)).convert("RGB")
+    assert thumb.getpixel((5, 5)) == (255, 0, 0)  # the item's own picture (Acorn.png, red), as with a local import
+
+    # a re-import sees the worker-made versions: nothing is queued again
+    s2 = _wait(c, c.post(f"{API}/shipments/from-folder", json={"source": "clone-z", "path": "assets/item-meshes", "images": False, "analyze": False}).json()["id"])
+    assert (s2["progress"]["meshes_unchanged"], s2["progress"]["meshes_queued"]) == (3, 1)  # only Broken, which never made a version
+
+
+def test_fbx_stays_in_the_api_when_no_worker_has_assimp(c, source, tmp_path):
+    _import_worker(c)  # import.mesh only: no import.mesh-fbx
+    crate = source / "assets/item-meshes/Crate"
+    crate.mkdir()
+    (crate / "crate.fbx").write_bytes(b"; FBX 7.4.0 project file\n")
+    s = _wait(c, c.post(f"{API}/shipments/from-folder", json={"source": "clone-z", "path": "assets/item-meshes/Crate", "images": False, "analyze": False}).json()["id"])
+    assert s["progress"]["meshes_queued"] == 0 and s["progress"]["meshes_failed"] == 1  # tried locally (and this fake FBX cannot convert)

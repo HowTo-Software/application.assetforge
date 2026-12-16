@@ -38,6 +38,7 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | `ASSETFORGE_IMPORT_NICE` | `int` | `19` | Prioridade do sistema operacional dessas threads (Linux). 19 = a mais baixa. |
 | `ASSETFORGE_IMPORT_SOURCES` | `str` | (vazio) | Pastas só de leitura para importar, `nome=/caminho` separados por vírgula (um compartilhamento do NAS montado por `scripts/ops/nas_source.sh`); vazio = desligado. |
 | `ASSETFORGE_IMPORT_MAX_MESH_MB` | `int` | `1024` | Arquivos de malha maiores que isso numa pasta de origem são pulados. |
+| `ASSETFORGE_IMPORT_OFFLOAD` | `str` | `Field(default="auto", pattern="^(auto\|off)$")` | `auto`: as malhas da importação de pasta viram jobs `import.mesh` para os workers de CPU sempre que houver um online que ofereça isso; `off`: sempre convertidas no processo da API. |
 | `ASSETFORGE_IMPORT_MIN_FREE_GB` | `float` | `10.0` | A importação é recusada se o disco de armazenamento ficaria com menos espaço livre que isso. |
 | `ASSETFORGE_BOOTSTRAP_ENROLLMENT_TOKENS` | `str` | (vazio) | Tokens de registro de uso único (separados por vírgula) criados na inicialização, para que instalações em uma máquina não precisem de passo manual. 🔒 *segredo* |
 | `ASSETFORGE_GPU_MAX_PARALLEL` | `int` | `Field(default=4, ge=1, le=16)` | Máximo de jobs ao mesmo tempo em UM worker de GPU. A admissão por memória e um governador de vazão (mantém o nível só enquanto os jobs/hora medidos sobem) decidem quantos rodam de fato. |
