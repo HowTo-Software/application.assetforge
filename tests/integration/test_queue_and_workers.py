@@ -7,6 +7,7 @@ from PIL import Image
 from assetforge_api.db import utcnow
 from assetforge_api.models import Job
 from assetforge_api.scheduler import reap
+from assetforge_api.scheduler.core import LEASE_PAGE
 
 API = "/api/v1"
 
@@ -124,6 +125,23 @@ def test_pinned_worker(client, admin, make_worker, job_body):
     job = _job(client, admin, job_body(worker_id=b.id))
     assert a.lease() is None
     assert b.lease()["job_id"] == job["id"]
+
+
+def test_compatible_job_behind_a_long_run_of_incompatible_ones_is_still_leased(app, client, admin, make_worker, job_body):
+    with app.state.db.session() as s:  # more Blender-only jobs ahead of it than one page of the lease scan
+        for i in range(LEASE_PAGE + 5):
+            s.add(Job(asset_id=f"ast_fbx{i:05d}", name=f"fbx{i}", params={"category": "house", "seed": i}, formats=["glb", "fbx"],
+                      priority=5, requirements={"features": ["procedural.building", "blender"], "cpu_cores": 2, "ram_mb": 1536}))
+        s.commit()
+    plain = _job(client, admin, job_body("plain", priority=0))
+    assert make_worker(features=("procedural.building", "trimesh")).lease()["job_id"] == plain["id"]
+
+
+def test_heartbeat_updates_the_worker_version(client, admin, make_worker):
+    w = make_worker()
+    r = client.post(f"{API}/worker/heartbeat", headers=w.headers, json={"active_jobs": [], "telemetry": {}, "version": "9.9.9"})
+    assert r.status_code == 200, r.text
+    assert client.get(f"{API}/workers/{w.id}", headers=admin).json()["version"] == "9.9.9"
 
 
 def test_resource_reservation_limits_concurrency(client, admin, make_worker, job_body):

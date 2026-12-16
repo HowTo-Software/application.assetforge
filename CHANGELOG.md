@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Worker 0.5.0: the lease loop starts the next job as soon as a slot frees (it used to wait up to a poll interval), result files
+  upload four at a time with the SHA-256 the job already computed (no second read), the `ASSETFORGE_WORKER_YIELD_TO` process scan
+  is skipped while every slot is busy, and httpx no longer logs every lease poll.
+- Workers report their version in heartbeats, so the panel shows the running version after an upgrade (it kept the one from
+  the first registration).
+
+### Fixed
+- Scheduler: a worker no longer misses compatible jobs queued behind more than 200 jobs it cannot take; jobs pinned elsewhere
+  or whose asset is already running are filtered in SQL and the rest of the queue is read page by page.
+
 ### Added
+- `scripts/ops/install_native_worker.sh`: installs a CPU worker without Docker or sudo (uv Python 3.12, verified Blender 4.5.17,
+  optional gltfpack/instant-meshes) as a low-priority systemd user service; used for the `.207` image laptop (`llm-images-cpu`).
 - Hank Assets: items in pages (5/10/25/50/100/All, default 5) with search on the server, checkboxes and bulk *Read with AI*
   (fills in *what it is*), *Exclude*, *Include* and *Delete*, for the selection or every item of the tab.
 - Hank Assets: a **List** view of the items (table with thumbnails, the default) next to the grid; the grid no longer lets tall

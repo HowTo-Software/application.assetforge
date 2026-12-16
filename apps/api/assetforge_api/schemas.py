@@ -62,6 +62,7 @@ class Heartbeat(BaseModel):
     active_jobs: list[str] = Field(default_factory=list)
     capabilities: dict[str, Any] | None = None
     address: str | None = None
+    version: str | None = None  # workers restarted with saved credentials never re-register: this keeps the panel's version current
 
 
 class PlanStage(BaseModel):

@@ -176,6 +176,8 @@ def heartbeat(body: Heartbeat, request: Request, worker: Worker = Depends(curren
     worker.telemetry = body.telemetry
     if body.capabilities is not None:
         worker.capabilities = body.capabilities
+    if body.version:
+        worker.version = body.version[:32]
     worker.address = body.address or worker.address or (request.client.host if request.client else "")
     mine = {j.id: j for j in db.scalars(select(Job).where(Job.worker_id == worker.id, Job.status == "running"))}
     lost = [jid for jid in body.active_jobs if jid not in mine]

@@ -79,22 +79,26 @@ class ServerClient:
         r.raise_for_status()
         return r.json()
 
-    def upload(self, job_id: str, token: str, rel: str, path: Path, attempts: int = 3) -> None:
-        """Streamed PUT with SHA-256 header; the body generator is rebuilt for every attempt."""
+    def upload(self, job_id: str, token: str, rel: str, path: Path, attempts: int = 3, sha256: str | None = None) -> None:
+        """Streamed PUT with SHA-256 header; the body generator is rebuilt for every attempt. ``sha256``: already known digest
+        (the job's result lists one per file), which saves reading the whole file once more just to hash it."""
         for n in range(attempts):
             try:
-                self._upload_once(job_id, token, rel, path)
+                self._upload_once(job_id, token, rel, path, sha256)
                 return
             except httpx.TransportError:
                 if n == attempts - 1:
                     raise
                 time.sleep(2 ** n)
 
-    def _upload_once(self, job_id: str, token: str, rel: str, path: Path) -> None:
-        h = hashlib.sha256()
-        with path.open("rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                h.update(chunk)
+    def _upload_once(self, job_id: str, token: str, rel: str, path: Path, sha256: str | None = None) -> None:
+        digest = sha256
+        if not digest:
+            h = hashlib.sha256()
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            digest = h.hexdigest()
 
         def body():
             with path.open("rb") as fh:
@@ -102,7 +106,7 @@ class ServerClient:
                     yield chunk
 
         r = self.request("PUT", f"/worker/jobs/{job_id}/artifacts/{rel}", content=body(),
-                         headers={"X-Lease-Token": token, "X-SHA256": h.hexdigest(),
+                         headers={"X-Lease-Token": token, "X-SHA256": digest,
                                   "Content-Type": "application/octet-stream"}, retries=0)
         if r.status_code >= 400:
             raise RuntimeError(f"upload of {rel} rejected: {r.status_code} {r.text[:200]}")

@@ -31,7 +31,8 @@ from .policy import lease_gate, parse_active_hours
 from .resources import capabilities, detect_gpus, telemetry
 
 log = logging.getLogger("assetforge.worker")
-WORKER_VERSION = "0.4.0"
+WORKER_VERSION = "0.5.0"
+UPLOAD_PARALLEL = 4
 
 
 class Agent:
@@ -42,6 +43,7 @@ class Agent:
         self.blender = cfg.blender_bin or find_blender()
         self.client = ServerClient(cfg.server_url)
         self.stop = threading.Event()
+        self.wake = threading.Event()  # set when a job slot frees (or on stop) so the lease loop does not sleep a full poll interval
         self.state = "enabled"
         self.queue_paused = False
         self._lock = threading.Lock()
@@ -68,11 +70,11 @@ class Agent:
         ai = self.ai.status()
         return capabilities(self.cfg, self.blender, ai, self.ai.model_rows() if ai.get("enabled") else None, self.cpu3d.status())
 
-    def _gate(self) -> str | None:
+    def _gate(self, scan_processes: bool = True) -> str | None:
         self.cpu_samples.append(psutil.cpu_percent(interval=None))
         avg = sum(self.cpu_samples) / len(self.cpu_samples) if len(self.cpu_samples) >= 3 else None
         procs: list[str] = []
-        if self.cfg.yield_to:
+        if self.cfg.yield_to and scan_processes:  # walking every process's cmdline is costly; skipped while no slot is free
             for p in psutil.process_iter(["name", "cmdline"]):
                 try:
                     procs.append(f"{p.info['name'] or ''} {' '.join(p.info['cmdline'] or [])}")
@@ -131,6 +133,7 @@ class Agent:
                 beat += 1
                 if not caps_sent or beat % 6 == 0:  # re-publish: ComfyUI/models may come up or change
                     body["capabilities"] = self._caps()
+                    body["version"] = WORKER_VERSION
                 resp = self.client.heartbeat(body)
                 caps_sent = True
                 self.state = resp["state"]
@@ -155,9 +158,10 @@ class Agent:
         log.info("worker up: blender=%s max_jobs=%s cpu=%s ram=%sMB", self.blender or "none", self.cfg.max_jobs,
                  self.cfg.cpu_cores, self.cfg.ram_mb)
         while not self.stop.is_set():
+            self.wake.clear()
             with self._lock:
                 free = 1 if self.pool is None else self.cfg.max_jobs - len(self.active)
-            self.gate_reason = self._gate()
+            self.gate_reason = self._gate(scan_processes=free > 0)
             if free > 0 and self.state == "enabled" and not self.queue_paused and self.gate_reason is None:
                 try:
                     leased = self.client.lease()
@@ -179,7 +183,7 @@ class Agent:
                     else:
                         self.pool.submit(self.execute, leased, flag)
                     continue
-            self.stop.wait(self.cfg.poll_interval_s)
+            self.wake.wait(self.cfg.poll_interval_s)
         if self.pool is not None:
             self.pool.shutdown(wait=False, cancel_futures=True)
         else:
@@ -289,8 +293,7 @@ class Agent:
                 self._report_failure(job_id, token, error, retryable, quota_wait)
                 return
             result = json.loads((workdir / "result.json").read_text(encoding="utf-8"))
-            for f in result["files"]:
-                self.client.upload(job_id, token, f["name"], workdir / "out" / f["name"])
+            self._upload_all(job_id, token, result["files"], workdir / "out")
             resp = self.client.complete(job_id, token, result)
             log.info("job %s completed -> asset %s v%s", job_id, resp.get("asset_id"), resp.get("version"))
         except LeaseLost as exc:
@@ -302,9 +305,26 @@ class Agent:
             if (workdir / "python.request.json").is_file():
                 (workdir / "python.cancel").touch()
             done.set()
-            with self._lock:
-                self.active.pop(job_id, None)
+            self._release(job_id)
             shutil.rmtree(workdir, ignore_errors=True)
+
+    def _release(self, job_id: str) -> None:
+        with self._lock:
+            self.active.pop(job_id, None)
+        self.wake.set()
+
+    def _upload_all(self, job_id: str, token: str, files: list[dict], out: Path) -> None:
+        """Upload a result's files a few at a time; the SHA-256 the job already computed is reused instead of re-reading each file."""
+        def one(f: dict) -> None:
+            self.client.upload(job_id, token, f["name"], out / f["name"], sha256=f.get("sha256"))
+
+        if len(files) <= 1:
+            for f in files:
+                one(f)
+            return
+        with ThreadPoolExecutor(max_workers=min(UPLOAD_PARALLEL, len(files)), thread_name_prefix="upload") as ex:
+            for fut in [ex.submit(one, f) for f in files]:
+                fut.result()  # re-raises the first failure (e.g. LeaseLost) after the others finish
 
     def _report_failure(self, job_id: str, token: str, error: str, retryable: bool, quota_wait_s: float | None = None) -> None:
         try:
@@ -315,10 +335,11 @@ class Agent:
 
 def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one INFO line per lease poll (every 2 s) drowned the worker's own log
     agent = Agent(WorkerConfig.from_env())
-    signal.signal(signal.SIGINT, lambda *_: agent.stop.set())
+    signal.signal(signal.SIGINT, lambda *_: (agent.stop.set(), agent.wake.set()))
     try:
-        signal.signal(signal.SIGTERM, lambda *_: agent.stop.set())
+        signal.signal(signal.SIGTERM, lambda *_: (agent.stop.set(), agent.wake.set()))
     except (AttributeError, ValueError):
         pass
     agent.run()
