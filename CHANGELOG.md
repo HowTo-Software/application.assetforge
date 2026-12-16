@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `install_native_worker.sh` now works on hosts without Blender's X11/GL libraries and without sudo: missing ones are fetched
+  with `apt-get download` into the worker's prefix (`syslibs`, on the unit's `LD_LIBRARY_PATH`), and linger is enabled when allowed.
+  Used for `.208` (`hts-malamio-cpu`) and `.209` (`htsmalaio-cpu`).
 - Worker 0.5.0: the lease loop starts the next job as soon as a slot frees (it used to wait up to a poll interval), result files
   upload four at a time with the SHA-256 the job already computed (no second read), the `ASSETFORGE_WORKER_YIELD_TO` process scan
   is skipped while every slot is busy, and httpx no longer logs every lease poll.

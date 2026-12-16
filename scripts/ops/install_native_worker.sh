@@ -40,7 +40,39 @@ if [[ ! -x "$PREFIX/blender/blender" ]]; then
   echo "${BLENDER_SHA256}  $tmp/blender.tar.xz" | sha256sum -c -
   mkdir -p "$PREFIX/blender" && tar -xJf "$tmp/blender.tar.xz" -C "$PREFIX/blender" --strip-components=1
 fi
-"$PREFIX/blender/blender" -b --version 2>/dev/null | head -1
+"$PREFIX/blender/blender" -b --version 2>/dev/null | head -1 || true
+
+# Blender's X11/GL runtime libraries without sudo: any that are missing are fetched with `apt-get download` (no root needed) together
+# with their missing dependencies and unpacked into <prefix>/syslibs, which the unit puts on LD_LIBRARY_PATH.
+SYSLIBS=$PREFIX/syslibs
+need=()
+cache=$(ldconfig -p)
+for pair in libgl1:libGL.so.1 libegl1:libEGL.so.1 libxi6:libXi.so.6 libsm6:libSM.so.6 libxrender1:libXrender.so.1 \
+            libxxf86vm1:libXxf86vm.so.1 libxrandr2:libXrandr.so.2 libxinerama1:libXinerama.so.1 libxcursor1:libXcursor.so.1 \
+            libxfixes3:libXfixes.so.3 libxext6:libXext.so.6 libxkbcommon0:libxkbcommon.so.0 libx11-6:libX11.so.6; do
+  grep -qF "${pair#*:}" <<< "$cache" || need+=("${pair%%:*}")
+done
+if [[ ${#need[@]} -gt 0 ]]; then
+  say "fetching missing runtime libraries into $SYSLIBS: ${need[*]}"
+  command -v apt-get >/dev/null || { echo "missing ${need[*]} and no apt-get to fetch them" >&2; exit 1; }
+  pkgs=$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances "${need[@]}" \
+         | grep -E '^[a-z0-9]' | sort -u)
+  missing=()
+  for p in $pkgs; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing+=("$p"); done
+  dl=$(mktemp -d)
+  (cd "$dl" && apt-get download "${missing[@]}" >/dev/null)
+  mkdir -p "$SYSLIBS"
+  for deb in "$dl"/*.deb; do dpkg-deb -x "$deb" "$SYSLIBS"; done
+  rm -rf "$dl"
+fi
+LIBENV=""
+if [[ -d "$SYSLIBS" ]]; then
+  multi=$(gcc -print-multiarch 2>/dev/null || echo x86_64-linux-gnu)
+  LIBENV="Environment=LD_LIBRARY_PATH=$SYSLIBS/usr/lib/$multi:$SYSLIBS/lib/$multi
+Environment=LIBGL_DRIVERS_PATH=$SYSLIBS/usr/lib/$multi/dri
+Environment=__EGL_VENDOR_LIBRARY_DIRS=$SYSLIBS/usr/share/glvnd/egl_vendor.d:/usr/share/glvnd/egl_vendor.d"
+  LD_LIBRARY_PATH="$SYSLIBS/usr/lib/$multi:$SYSLIBS/lib/$multi" "$PREFIX/blender/blender" -b --version | head -1
+fi
 
 for tool in gltfpack instant-meshes; do
   [[ -x "$PREFIX/bin/$tool" ]] && say "$tool: $PREFIX/bin/$tool" || say "$tool: not installed (optional)"
@@ -62,6 +94,7 @@ Environment=PYTHONPATH=$PYPATH
 Environment=PATH=$PREFIX/bin:$PREFIX/venv/bin:/usr/local/bin:/usr/bin:/bin
 Environment=BLENDER_BIN=$PREFIX/blender/blender
 Environment=ASSETFORGE_WORKER_STATE_DIR=$PREFIX/state
+$LIBENV
 ExecStart=$PREFIX/venv/bin/python -m assetforge_worker
 Restart=always
 RestartSec=10
@@ -76,6 +109,7 @@ systemctl --user daemon-reload
 systemctl --user enable "$UNIT" >/dev/null
 systemctl --user restart "$UNIT"
 say "started $UNIT; logs: journalctl --user -u $UNIT -f"
-[[ -f /var/lib/systemd/linger/$(id -un) ]] || echo "note: linger is off, the worker stops at logout (sudo loginctl enable-linger $(id -un))"
+[[ -f /var/lib/systemd/linger/$(id -un) ]] || loginctl enable-linger "$(id -un)" 2>/dev/null || \
+  echo "note: linger is off, the worker stops at logout (sudo loginctl enable-linger $(id -un))"
 sleep 8
 systemctl --user --no-pager --lines=15 status "$UNIT" || true
