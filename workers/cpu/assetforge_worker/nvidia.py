@@ -31,9 +31,18 @@ def sample() -> dict:
         name, total, free, temp, util = rows[0]
     except (OSError, ValueError, subprocess.SubprocessError):
         return report
-    return {**report, "name": name, "unified": "GB10" in name and not total.strip().isdigit(),
-            **{k: int(v) if v.strip().isdigit() else None for k, v in
+    return {**report, "name": name, "unified": "GB10" in name and _number(total) is None,
+            **{k: _number(v) for k, v in
                (("vram_total_mb", total), ("vram_free_mb", free), ("temperature_c", temp), ("utilization_percent", util))}}
+
+
+def _number(text: str) -> int | None:
+    """nvidia-smi prints integers on some drivers and decimals ("51.05") on others; "[N/A]" means the GPU has no such value."""
+    try:
+        value = float(text.strip())
+    except ValueError:
+        return None
+    return int(value) if value == value and abs(value) != float("inf") else None
 
 
 def features(work_dir: Path) -> list[str]:
