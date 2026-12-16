@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import String, and_, case, cast, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 from assetforge_contract.engines import RECONSTRUCT, TEXT_REFERENCE
 
@@ -32,7 +32,8 @@ from .engines import admission, estimate, estimate_reference
 
 TERMINAL = ("succeeded", "failed", "cancelled")
 ADAPTIVE_JOBS = {RECONSTRUCT, TEXT_REFERENCE}
-LEASE_PAGE = 200  # queued jobs read per query while looking for one this worker can take
+LEASE_PAGE = 2000  # queued rows (light shape columns, not whole jobs) read per query while looking for one this worker can take
+LOAD_CHUNK = 50  # jobs loaded together from such a page when they still need the per-job checks
 
 
 # ------------------------------------------------------------------------------ requirements
@@ -289,14 +290,16 @@ def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | N
     # no longer hides the compatible ones behind a fixed window.
     other = aliased(Job)
     busy_assets = select(other.asset_id).join(Asset, Asset.id == other.asset_id).where(other.status == "running")
-    queue = (select(Job).where(Job.status == "queued", or_(Job.not_before.is_(None), Job.not_before <= now),
-                               or_(Job.pinned_worker_id.is_(None), Job.pinned_worker_id == worker.id),
-                               Job.asset_id.not_in(busy_assets))
+    queue = (select(Job.id, Job.priority, Job.created_at, *_shape_columns())
+             .where(Job.status == "queued", or_(Job.not_before.is_(None), Job.not_before <= now),
+                    or_(Job.pinned_worker_id.is_(None), Job.pinned_worker_id == worker.id),
+                    Job.asset_id.not_in(busy_assets))
              .order_by(Job.priority.desc(), Job.created_at.asc(), Job.id.asc()))
     if not adaptive:  # GPU engine jobs are only ever leased by NVIDIA workers: a CPU worker must not page through thousands of them on every poll
         queue = queue.where(Job.job_type.not_in(ADAPTIVE_JOBS))
     ranked_by_kind: dict[str, list] = {}  # jobs of one kind share one admission answer: ask the database once per kind, not once per queued job
-    last: Job | None = None
+    refused: set[tuple] = set()  # shapes this worker cannot take in this call: the rest of a big batch is skipped without loading each job
+    last = None
     while True:
         page_query = queue
         if last is not None:  # keyset paging: each page is an index range after the previous one, not an ever-deeper OFFSET (quadratic on a big backlog)
@@ -304,13 +307,51 @@ def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | N
                                          and_(Job.priority == last.priority,
                                               or_(Job.created_at > last.created_at,
                                                   and_(Job.created_at == last.created_at, Job.id > last.id)))))
-        page = db.scalars(page_query.limit(LEASE_PAGE)).all()
-        for job in page:
-            if (leased := _claim(db, job, worker, res, settings, now, adaptive, workers, running, ranked_by_kind)) is not None:
-                return leased
+        page = db.execute(page_query.limit(LEASE_PAGE)).all()
+        i = 0
+        while i < len(page):
+            chunk = []  # load the jobs still worth checking a few at a time: shapes refused meanwhile are never loaded at all
+            while i < len(page) and len(chunk) < LOAD_CHUNK:
+                if tuple(page[i][3:]) not in refused:
+                    chunk.append(page[i])
+                i += 1
+            if not chunk:
+                continue
+            loaded = {j.id: j for j in db.scalars(select(Job).where(Job.id.in_([r.id for r in chunk])))}
+            for row in chunk:
+                shape = tuple(row[3:])
+                job = loaded.get(row.id)
+                if shape in refused or job is None or job.status != "queued":
+                    continue
+                if (leased := _claim(db, job, worker, res, settings, now, adaptive, workers, running, ranked_by_kind)) is not None:
+                    return leased
+                if _refused_by_shape(job, worker, res, adaptive, ranked_by_kind):
+                    refused.add(shape)
         if len(page) < LEASE_PAGE:
             return None
         last = page[-1]
+
+
+def _shape_columns() -> list:
+    """SQL columns covering every job field that ``incompatibility`` and the GPU ranking (``admission_key``) read, at least as finely.
+    Admission only asks whether there is a prompt; the contract makes it a non-empty string or absent, so presence is exactly that."""
+    p = Job.params
+    has_prompt = case((func.coalesce(p["prompt"].as_string(), "") == "", "0"), else_="1")
+    return [Job.job_type, Job.category, Job.pinned_worker_id, cast(Job.requirements, String), p["engine"].as_string(), p["category"].as_string(),
+            p["resolution"].as_string(), has_prompt, p["skip_decimation"].as_string(), p["max_tokens"].as_string(),
+            p["texture_size"].as_string()]
+
+
+def _refused_by_shape(job: Job, worker: Worker, res: Reserved, adaptive: bool, ranked_by_kind: dict[str, list]) -> bool:
+    """True when ``_claim`` refused ``job`` for a reason every job of the same shape shares in this call (never for dependencies or asset locks)."""
+    if incompatibility(job, worker, res) is not None:
+        return True
+    if job.job_type not in ADAPTIVE_JOBS:
+        return False
+    if not adaptive:
+        return True
+    ranked = ranked_by_kind.get(admission_key(job))
+    return ranked is not None and (not ranked or ranked[0][1].id != worker.id)
 
 
 def _claim(db: Session, job: Job, worker: Worker, res: Reserved, settings: Settings, now: datetime, adaptive: bool,
