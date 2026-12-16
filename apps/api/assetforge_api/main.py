@@ -82,7 +82,7 @@ async def reaper_loop(app: FastAPI) -> None:
 
 def create_app(settings: Settings | None = None, *, start_reaper: bool = True) -> FastAPI:
     settings = settings or get_settings()
-    db = Database(settings.database_url)
+    db = Database(settings.database_url, settings.db_pool_size, settings.db_max_overflow, settings.db_pool_timeout)
     secret = settings.resolved_secret()
     bootstrap(db, settings)
 

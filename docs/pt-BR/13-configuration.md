@@ -7,6 +7,9 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | `ASSETFORGE_ENV` | `str` | `"development"` | `development`, `production` ou `test`. Em `production` o servidor se recusa a iniciar sem `SECRET_KEY` e, na primeira inicialização, sem `ADMIN_PASSWORD`. |
 | `ASSETFORGE_DATABASE_URL` | `str` | `"sqlite:///./data/assetforge.sqlite3"` | URL do SQLAlchemy. SQLite em desenvolvimento e testes; PostgreSQL em uso real. |
 | `ASSETFORGE_STORAGE_ROOT` | `Path` | `Path("./data/storage")` | Pasta (ou volume) onde ficam assets, referências e envios. |
+| `ASSETFORGE_DB_POOL_SIZE` | `int` | `Field(default=20, ge=1, le=200)` | PostgreSQL connections kept ready; ~10 polling workers + dashboards + uploads need more than the old 5 |
+| `ASSETFORGE_DB_MAX_OVERFLOW` | `int` | `Field(default=20, ge=0, le=200)` | extra connections allowed during a burst |
+| `ASSETFORGE_DB_POOL_TIMEOUT` | `int` | `Field(default=30, ge=1, le=300)` | seconds a request waits for a free connection before failing |
 | `ASSETFORGE_SECRET_KEY` | `str` | (vazio) | Assina os tokens de login (JWT). Mantenha privada; trocá-la desloga todo mundo. 🔒 *segredo* |
 | `ASSETFORGE_ADMIN_USERNAME` | `str` | `"admin"` | Nome do primeiro administrador, criado na inicialização. |
 | `ASSETFORGE_ADMIN_PASSWORD` | `str` | (vazio) | Senha do primeiro administrador (só vale se o usuário ainda não existir). 🔒 *segredo* |
