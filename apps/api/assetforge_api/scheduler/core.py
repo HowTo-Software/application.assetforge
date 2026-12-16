@@ -15,12 +15,12 @@ Safety properties:
 from __future__ import annotations
 
 import json
-import time
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session, aliased
 from assetforge_contract.engines import RECONSTRUCT, TEXT_REFERENCE
 
@@ -293,16 +293,24 @@ def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | N
                                or_(Job.pinned_worker_id.is_(None), Job.pinned_worker_id == worker.id),
                                Job.asset_id.not_in(busy_assets))
              .order_by(Job.priority.desc(), Job.created_at.asc(), Job.id.asc()))
+    if not adaptive:  # GPU engine jobs are only ever leased by NVIDIA workers: a CPU worker must not page through thousands of them on every poll
+        queue = queue.where(Job.job_type.not_in(ADAPTIVE_JOBS))
     ranked_by_kind: dict[str, list] = {}  # jobs of one kind share one admission answer: ask the database once per kind, not once per queued job
-    offset = 0
+    last: Job | None = None
     while True:
-        page = db.scalars(queue.offset(offset).limit(LEASE_PAGE)).all()
+        page_query = queue
+        if last is not None:  # keyset paging: each page is an index range after the previous one, not an ever-deeper OFFSET (quadratic on a big backlog)
+            page_query = queue.where(or_(Job.priority < last.priority,
+                                         and_(Job.priority == last.priority,
+                                              or_(Job.created_at > last.created_at,
+                                                  and_(Job.created_at == last.created_at, Job.id > last.id)))))
+        page = db.scalars(page_query.limit(LEASE_PAGE)).all()
         for job in page:
             if (leased := _claim(db, job, worker, res, settings, now, adaptive, workers, running, ranked_by_kind)) is not None:
                 return leased
         if len(page) < LEASE_PAGE:
             return None
-        offset += LEASE_PAGE
+        last = page[-1]
 
 
 def _claim(db: Session, job: Job, worker: Worker, res: Reserved, settings: Settings, now: datetime, adaptive: bool,

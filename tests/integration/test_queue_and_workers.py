@@ -137,6 +137,27 @@ def test_compatible_job_behind_a_long_run_of_incompatible_ones_is_still_leased(a
     assert make_worker(features=("procedural.building", "trimesh")).lease()["job_id"] == plain["id"]
 
 
+def test_a_large_gpu_backlog_is_ranked_once_per_shape_and_skipped_by_cpu_leases(app, client, admin, make_worker, job_body, monkeypatch):
+    from assetforge_api.scheduler import core
+
+    params = {"engine": "trellis2-gguf", "category": "prop", "resolution": 1024, "max_tokens": 49152, "texture_size": 4096,
+              "skip_decimation": False}
+    with app.state.db.session() as s:  # an imported batch: thousands of identical GPU jobs ahead of everything else
+        for i in range(2 * LEASE_PAGE + 5):
+            s.add(Job(asset_id=f"ast_gpu{i:05d}", name=f"gpu{i}", job_type="experimental.reconstruct", category="prop",
+                      params=params, formats=["glb"], priority=5,
+                      requirements={"features": ["engine.trellis2-gguf", "engine.polygon-budget"]}))
+        s.commit()
+    plain = _job(client, admin, job_body("plain", priority=0))
+    calls = []
+    rank = core.rank_workers
+    monkeypatch.setattr(core, "rank_workers", lambda *a, **k: calls.append(1) or rank(*a, **k))
+    gpu = make_worker(kind="nvidia", features=("engine.trellis2-gguf", "engine.polygon-budget"))
+    assert gpu.lease() is None  # no telemetry yet: none admitted, and the ranking ran for one job, not for every queued one
+    assert len(calls) == 1
+    assert make_worker(features=("procedural.building", "trimesh")).lease()["job_id"] == plain["id"]
+
+
 def test_heartbeat_updates_the_worker_version(client, admin, make_worker):
     w = make_worker()
     r = client.post(f"{API}/worker/heartbeat", headers=w.headers, json={"active_jobs": [], "telemetry": {}, "version": "9.9.9"})
