@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 from assetforge_contract.engines import RECONSTRUCT, TEXT_REFERENCE
 
@@ -32,6 +32,7 @@ from .engines import admission, estimate, estimate_reference
 
 TERMINAL = ("succeeded", "failed", "cancelled")
 ADAPTIVE_JOBS = {RECONSTRUCT, TEXT_REFERENCE}
+BATCH_WINDOW = 40  # per shipment/batch, only its first N queued jobs are looked at in one lease: a shipment of thousands is worked through in slices, never read whole
 LEASE_PAGE = 200  # queued jobs read per query while looking for one this worker can take
 
 
@@ -289,12 +290,16 @@ def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | N
     # no longer hides the compatible ones behind a fixed window.
     other = aliased(Job)
     busy_assets = select(other.asset_id).join(Asset, Asset.id == other.asset_id).where(other.status == "running")
-    queue = (select(Job).where(Job.status == "queued", or_(Job.not_before.is_(None), Job.not_before <= now),
-                               or_(Job.pinned_worker_id.is_(None), Job.pinned_worker_id == worker.id),
-                               Job.asset_id.not_in(busy_assets))
-             .order_by(Job.priority.desc(), Job.created_at.asc(), Job.id.asc()))
+    order = (Job.priority.desc(), Job.created_at.asc(), Job.id.asc())
+    eligible = [Job.status == "queued", or_(Job.not_before.is_(None), Job.not_before <= now),
+                or_(Job.pinned_worker_id.is_(None), Job.pinned_worker_id == worker.id), Job.asset_id.not_in(busy_assets)]
     if not adaptive:  # GPU engine jobs are only ever leased by NVIDIA workers: a CPU worker must not page through thousands of them on every poll
-        queue = queue.where(Job.job_type.not_in(ADAPTIVE_JOBS))
+        eligible.append(Job.job_type.not_in(ADAPTIVE_JOBS))
+    # The queue is read shipment by shipment: each batch contributes only its next BATCH_WINDOW jobs (a job without a batch counts as its own),
+    # so 17,000 queued jobs cost the same as a few hundred, and every shipment keeps moving instead of one starving the rest.
+    slot = func.row_number().over(partition_by=func.coalesce(Job.batch_id, Job.id), order_by=order).label("slot")
+    window = select(Job.id.label("id"), slot).where(*eligible).subquery()
+    queue = select(Job).join(window, window.c.id == Job.id).where(window.c.slot <= BATCH_WINDOW).order_by(*order)
     ranked_by_kind: dict[str, list] = {}  # jobs of one kind share one admission answer: ask the database once per kind, not once per queued job
     last: Job | None = None
     while True:

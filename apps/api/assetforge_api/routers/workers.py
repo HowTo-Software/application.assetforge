@@ -298,9 +298,13 @@ async def upload_artifact(job_id: str, path: str, request: Request, worker: Work
     s = request.app.state.settings
     storage = request.app.state.storage
     job = await run_in_threadpool(_lease_job, db, job_id, worker, x_lease_token)
+    staging_for = (job.id, job.attempts)
+    # The lease is checked: give the database connection back BEFORE the (slow) body is written. Holding it for the whole upload kept one pooled
+    # connection "idle in transaction" per file in flight, and four parallel uploads per job exhausted the pool.
+    await run_in_threadpool(db.close)
     try:
         validate_relative(path)
-        target = safe_join(storage.staging_dir(job.id, job.attempts), path)
+        target = safe_join(storage.staging_dir(*staging_for), path)
     except UnsafePath as exc:
         raise HTTPException(400, str(exc)) from exc
     declared = request.headers.get("content-length")
