@@ -152,9 +152,13 @@ def test_a_large_gpu_backlog_is_ranked_once_per_shape_and_skipped_by_cpu_leases(
     calls = []
     rank = core.rank_workers
     monkeypatch.setattr(core, "rank_workers", lambda *a, **k: calls.append(1) or rank(*a, **k))
+    checked = []
+    check = core.incompatibility
+    monkeypatch.setattr(core, "incompatibility", lambda job, *a: checked.append(job.id) or check(job, *a))
     gpu = make_worker(kind="nvidia", features=("engine.trellis2-gguf", "engine.polygon-budget"))
     assert gpu.lease() is None  # no telemetry yet: none admitted, and the ranking ran for one job, not for every queued one
     assert len(calls) == 1
+    assert len(set(checked)) <= 2  # the rest of the identical backlog is skipped by shape, without loading each job
     assert make_worker(features=("procedural.building", "trimesh")).lease()["job_id"] == plain["id"]
 
 
