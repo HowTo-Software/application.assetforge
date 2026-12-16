@@ -229,3 +229,33 @@ def test_fbx_stays_in_the_api_when_no_worker_has_assimp(c, source, tmp_path):
     (crate / "crate.fbx").write_bytes(b"; FBX 7.4.0 project file\n")
     s = _wait(c, c.post(f"{API}/shipments/from-folder", json={"source": "clone-z", "path": "assets/item-meshes/Crate", "images": False, "analyze": False}).json()["id"])
     assert s["progress"]["meshes_queued"] == 0 and s["progress"]["meshes_failed"] == 1  # tried locally (and this fake FBX cannot convert)
+
+def test_a_top_level_mesh_gets_the_textures_of_its_sub_folders_but_not_other_items(tmp_path):
+    from assetforge_api import folder_import
+
+    root = tmp_path / "src"
+    (root / "Crate" / "textures").mkdir(parents=True)
+    (root / "Crate" / "crate.obj").write_text("v 0 0 0\n")
+    (root / "Crate" / "crate.mtl").write_text("map_Kd textures/crate_albedo.png\n")
+    _png("red", root / "Crate" / "textures" / "crate_albedo.png")
+    (root / "Crate" / "Other").mkdir()
+    (root / "Crate" / "Other" / "other.obj").write_text("v 0 0 0\n")
+    _png("blue", root / "Crate" / "Other" / "other.png")
+    settings = make_settings(tmp_path, import_sources=f"s={root}")
+    _, members = folder_import.job_input_files(settings, {"source": "s", "base_rel": "Crate", "member": "crate.obj", "recursive": False})
+    names = {m for m, _ in members}
+    assert {"mesh/crate.obj", "mesh/crate.mtl", "mesh/textures/crate_albedo.png"} <= names
+    assert not any("other" in m for m in names)  # a sub-folder with its own mesh is another item
+    with pytest.raises(folder_import.SourceError):
+        folder_import.job_input_files(settings, {"source": "s", "base_rel": "Crate", "member": "../../etc/passwd", "recursive": False})
+
+
+def test_cancelling_the_shipment_cancels_its_queued_mesh_jobs(c, source):
+    _import_worker(c)
+    sid = c.post(f"{API}/shipments/from-folder", json={"source": "clone-z", "path": "assets/item-meshes", "images": False, "analyze": False}).json()["id"]
+    s = _wait(c, sid)
+    assert s["progress"]["meshes_queued"] == 4
+    assert c.post(f"{API}/shipments/{sid}/cancel").json()["jobs_cancelled"] == 4
+    jobs = c.get(f"{API}/jobs", params={"limit": 50}).json()
+    jobs = jobs["items"] if isinstance(jobs, dict) else jobs
+    assert {j["status"] for j in jobs if j["job_type"] == "import.mesh"} == {"cancelled"}

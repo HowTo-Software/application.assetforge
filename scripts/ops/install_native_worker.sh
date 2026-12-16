@@ -45,6 +45,18 @@ fi
 # Blender's X11/GL runtime libraries without sudo: any that are missing are fetched with `apt-get download` (no root needed) together
 # with their missing dependencies and unpacked into <prefix>/syslibs, which the unit puts on LD_LIBRARY_PATH.
 SYSLIBS=$PREFIX/syslibs
+fetch_debs() {  # packages...: download them and their not-installed dependencies (no root) and unpack into $SYSLIBS
+  local pkgs missing=() p dl deb
+  pkgs=$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances "$@" \
+         | grep -E '^[a-z0-9]' | sort -u) || return 1
+  for p in $pkgs; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing+=("$p"); done
+  [[ ${#missing[@]} -gt 0 ]] || return 0
+  dl=$(mktemp -d)
+  (cd "$dl" && apt-get download "${missing[@]}" >/dev/null) || { rm -rf "$dl"; return 1; }
+  mkdir -p "$SYSLIBS"
+  for deb in "$dl"/*.deb; do dpkg-deb -x "$deb" "$SYSLIBS" || { rm -rf "$dl"; return 1; }; done
+  rm -rf "$dl"
+}
 need=()
 cache=$(ldconfig -p)
 for pair in libgl1:libGL.so.1 libegl1:libEGL.so.1 libxi6:libXi.so.6 libsm6:libSM.so.6 libxrender1:libXrender.so.1 \
@@ -52,20 +64,19 @@ for pair in libgl1:libGL.so.1 libegl1:libEGL.so.1 libxi6:libXi.so.6 libsm6:libSM
             libxfixes3:libXfixes.so.3 libxext6:libXext.so.6 libxkbcommon0:libxkbcommon.so.0 libx11-6:libX11.so.6; do
   grep -qF "${pair#*:}" <<< "$cache" || need+=("${pair%%:*}")
 done
-# assimp converts FBX for import.mesh jobs (the worker then also offers import.mesh-fbx)
-command -v assimp >/dev/null || [[ -x "$SYSLIBS/usr/bin/assimp" ]] || need+=(assimp-utils)
 if [[ ${#need[@]} -gt 0 ]]; then
   say "fetching missing runtime libraries into $SYSLIBS: ${need[*]}"
   command -v apt-get >/dev/null || { echo "missing ${need[*]} and no apt-get to fetch them" >&2; exit 1; }
-  pkgs=$(apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances "${need[@]}" \
-         | grep -E '^[a-z0-9]' | sort -u)
-  missing=()
-  for p in $pkgs; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing+=("$p"); done
-  dl=$(mktemp -d)
-  (cd "$dl" && apt-get download "${missing[@]}" >/dev/null)
-  mkdir -p "$SYSLIBS"
-  for deb in "$dl"/*.deb; do dpkg-deb -x "$deb" "$SYSLIBS"; done
-  rm -rf "$dl"
+  fetch_debs "${need[@]}" || { echo "could not fetch ${need[*]}" >&2; exit 1; }
+fi
+# Optional: assimp converts FBX for import.mesh jobs (the worker then also offers import.mesh-fbx). Never fatal: without it FBX
+# imports simply stay on the API.
+if ! command -v assimp >/dev/null && [[ ! -x "$SYSLIBS/usr/bin/assimp" ]]; then
+  if command -v apt-get >/dev/null && fetch_debs assimp-utils; then
+    say "assimp: $SYSLIBS/usr/bin/assimp"
+  else
+    say "assimp not available: FBX imports stay on the API (OBJ/glTF/GLB still run here)"
+  fi
 fi
 LIBENV=""
 if [[ -d "$SYSLIBS" ]]; then
