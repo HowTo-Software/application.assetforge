@@ -1,0 +1,22 @@
+# Thin update of a running worker image (CPU worker from Dockerfile.worker or NVIDIA engine worker from Dockerfile.engine-worker):
+# the new worker code on top of the image that runs now. pip only adds what is missing; Blender, CUDA and the engines stay as they are.
+# Used by scripts/ops/deploy_worker.sh.
+#   docker build -f deployment/Dockerfile.worker-update --build-arg BASE=<running image> -t <image>:<tag> .
+ARG BASE
+FROM ${BASE}
+USER root
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install -q -r /tmp/requirements.txt && rm /tmp/requirements.txt \
+    && rm -rf /app/workers/cpu /app/generators/procedural /app/generators/vision /app/generators/intel_ai /app/generators/mesh \
+              /app/pipeline /app/packages
+COPY workers/cpu /app/workers/cpu
+COPY generators/procedural /app/generators/procedural
+COPY generators/vision /app/generators/vision
+COPY generators/intel_ai /app/generators/intel_ai
+COPY generators/mesh /app/generators/mesh
+COPY pipeline /app/pipeline
+COPY packages /app/packages
+COPY scripts /app/scripts
+COPY integrations/unity-export /app/integrations/unity-export
+RUN cd /app && python -c "import assetforge_worker.agent as a; print('assetforge worker', a.WORKER_VERSION)"
+USER assetforge

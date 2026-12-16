@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or whose asset is already running are filtered in SQL and the rest of the queue is read page by page.
 
 ### Added
+- `scripts/ops/deploy_worker.sh` + `deployment/Dockerfile.worker-update`: updates running worker containers (CPU or NVIDIA engine,
+  Compose or plain `docker run`) to new worker code with a thin image, a "worker up" check and automatic rollback.
 - `scripts/ops/install_native_worker.sh`: installs a CPU worker without Docker or sudo (uv Python 3.12, verified Blender 4.5.17,
   optional gltfpack/instant-meshes) as a low-priority systemd user service; used for the `.207` image laptop (`llm-images-cpu`).
 - Hank Assets: items in pages (5/10/25/50/100/All, default 5) with search on the server, checkboxes and bulk *Read with AI*
