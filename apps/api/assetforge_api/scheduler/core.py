@@ -14,6 +14,8 @@ Safety properties:
 
 from __future__ import annotations
 
+import json
+import time
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -165,6 +167,14 @@ def server_log(db: Session, job: Job, message: str, level: str = "info") -> None
     db.add(JobLog(job_id=job.id, attempt_no=job.attempts, level=level, source="server", message=message))
 
 
+def admission_key(job: Job) -> str:
+    """Everything the admission decision reads from a job: two jobs with the same key get the same answer in the same instant."""
+    p = job.params or {}
+    return json.dumps([job.job_type, job.category, job.pinned_worker_id, job.requirements or {}, p.get("engine"), p.get("resolution"),
+                       bool(p.get("prompt")), bool(p.get("skip_decimation")), p.get("max_tokens"), p.get("texture_size")],
+                      sort_keys=True, default=str)
+
+
 def rank_workers(db: Session, job: Job, workers: list[Worker], settings: Settings, now: datetime,
                  running_by_worker: dict[str, list[Job]]) -> list[tuple[float, Worker, dict]]:
     """Rank workers that can accept the exact job now, using the same admission as leasing."""
@@ -191,6 +201,10 @@ def running_by_nvidia_worker(db: Session, workers: list[Worker]) -> dict[str, li
     return grouped
 
 
+_REASON_CACHE: dict = {}
+REASON_TTL_SECONDS = 3.0
+
+
 def wait_reason(db: Session, job: Job, settings: Settings, now: datetime | None = None) -> str:
     """Plain-language reason a queued job has not started yet (diagnosis only; leasing stays in try_lease)."""
     now = now or utcnow()
@@ -207,6 +221,19 @@ def wait_reason(db: Session, job: Job, settings: Settings, now: datetime | None 
         return "Outro job do mesmo ativo está em execução"
     workers = list(db.scalars(select(Worker).order_by(Worker.name)))
     running = running_by_nvidia_worker(db, [w for w in workers if w.kind == "nvidia"])
+    # The answer below only depends on the job's kind and on the fleet state: a page of 50 queued jobs asks the database once, not 50 times.
+    cache_key = (admission_key(job), tuple((w.id, w.state, w.last_heartbeat, tuple(sorted(j.id for j in running.get(w.id, [])))) for w in workers))
+    hit = _REASON_CACHE.get(cache_key)
+    if hit and time.monotonic() - hit[0] < REASON_TTL_SECONDS:
+        return hit[1]
+    text = _worker_reasons(db, job, settings, now, workers, running)
+    if len(_REASON_CACHE) > 256:
+        _REASON_CACHE.clear()
+    _REASON_CACHE[cache_key] = (time.monotonic(), text)
+    return text
+
+
+def _worker_reasons(db: Session, job: Job, settings: Settings, now: datetime, workers: list[Worker], running: dict[str, list[Job]]) -> str:
     reasons = []
     for w in workers:
         if job.pinned_worker_id and job.pinned_worker_id != w.id:
@@ -266,11 +293,12 @@ def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | N
                                or_(Job.pinned_worker_id.is_(None), Job.pinned_worker_id == worker.id),
                                Job.asset_id.not_in(busy_assets))
              .order_by(Job.priority.desc(), Job.created_at.asc(), Job.id.asc()))
+    ranked_by_kind: dict[str, list] = {}  # jobs of one kind share one admission answer: ask the database once per kind, not once per queued job
     offset = 0
     while True:
         page = db.scalars(queue.offset(offset).limit(LEASE_PAGE)).all()
         for job in page:
-            if (leased := _claim(db, job, worker, res, settings, now, adaptive, workers, running)) is not None:
+            if (leased := _claim(db, job, worker, res, settings, now, adaptive, workers, running, ranked_by_kind)) is not None:
                 return leased
         if len(page) < LEASE_PAGE:
             return None
@@ -278,7 +306,7 @@ def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | N
 
 
 def _claim(db: Session, job: Job, worker: Worker, res: Reserved, settings: Settings, now: datetime, adaptive: bool,
-           workers: list[Worker], running: dict[str, list[Job]]) -> Job | None:
+           workers: list[Worker], running: dict[str, list[Job]], ranked_by_kind: dict[str, list]) -> Job | None:
     if incompatibility(job, worker, res) is not None:
         return None
     if dependencies_state(db, job) != "ready":
@@ -287,10 +315,13 @@ def _claim(db: Session, job: Job, worker: Worker, res: Reserved, settings: Setti
     if job.job_type in ADAPTIVE_JOBS:
         if not adaptive:
             return None
-        ranked = rank_workers(db, job, workers, settings, now, running)
+        key = admission_key(job)
+        if key not in ranked_by_kind:
+            ranked_by_kind[key] = rank_workers(db, job, workers, settings, now, running)
+        ranked = ranked_by_kind[key]
         if not ranked or ranked[0][1].id != worker.id:
             return None
-        requirements = ranked[0][2]
+        requirements = dict(ranked[0][2])
     asset_query = select(Asset.id).where(Asset.id == job.asset_id)
     if db.scalar(asset_query):
         if not db.scalar(asset_query.with_for_update(skip_locked=True)):
