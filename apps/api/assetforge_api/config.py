@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # mounted into the API container by scripts/ops/nas_source.sh). Empty = folder import off.
     import_sources: str = ""
     import_max_mesh_mb: int = 1024  # a bigger mesh file in a source folder is skipped
+    # "auto": folder-import meshes become import.mesh jobs for the CPU workers when one that offers it is online (else they are
+    # converted in the API process, as with "off")
+    import_offload: str = Field(default="auto", pattern="^(auto|off)$")
     import_min_free_gb: float = 10.0  # refuse an upload/extraction if the storage disk would drop below this
     # comma-separated one-time worker enrollment tokens created at startup (single-node installs: no manual dashboard step)
     bootstrap_enrollment_tokens: str = ""

@@ -118,10 +118,17 @@ class ServerClient:
         dest.write_bytes(r.content)
 
     def download_master(self, job_id: str, token: str, dest: Path) -> None:
+        self._download(f"/worker/jobs/{job_id}/master", token, dest, "preparation lease expired")
+
+    def download_input(self, job_id: str, token: str, dest: Path) -> None:
+        """The source mesh (+ sidecars and thumbnail candidates) of an import.mesh job, as a tar."""
+        self._download(f"/worker/jobs/{job_id}/input", token, dest, "import lease expired")
+
+    def _download(self, path: str, token: str, dest: Path, lost: str) -> None:
         headers = {**self._headers, "X-Lease-Token": token}
-        with self.http.stream("GET", f"{self.base}/worker/jobs/{job_id}/master", headers=headers) as resp:
+        with self.http.stream("GET", f"{self.base}{path}", headers=headers) as resp:
             if resp.status_code == 409:
-                raise LeaseLost("preparation lease expired")
+                raise LeaseLost(lost)
             resp.raise_for_status()
             with dest.open("wb") as stream:
                 for chunk in resp.iter_bytes(1024 * 1024):

@@ -118,7 +118,9 @@ def ai_runtimes() -> dict:
 
 def capabilities(cfg: WorkerConfig, blender_bin: str | None, ai: dict | None = None, ai_models: list[dict] | None = None,
                  cpu3d: dict | None = None) -> dict:
-    features = [GENERATOR_ID, "trimesh"]
+    features = [GENERATOR_ID, "trimesh", "import.mesh"]  # import.mesh: folder-import conversion (trimesh); FBX also needs assimp
+    if shutil.which("assimp"):
+        features.append("import.mesh-fbx")
     bver = blender_version(blender_bin)
     if bver:
         features += ["blender", "agent.building"]  # cloud-AI agent: the AI is reached through the API, the worker builds + renders
@@ -142,7 +144,7 @@ def capabilities(cfg: WorkerConfig, blender_bin: str | None, ai: dict | None = N
         features += ai["features"]
         runtimes["validated"] = ai.get("validated", [])
     return {
-        "kind": cfg.kind, "features": features, "job_types": [GENERATOR_ID] + [f for f in features if f.startswith(("ai.", "agent.", "asset."))], "blender_version": bver,
+        "kind": cfg.kind, "features": features, "job_types": [GENERATOR_ID] + [f for f in features if f.startswith(("ai.", "agent.", "asset.", "import."))], "blender_version": bver,
         "formats": ["glb"] + (["blend", "fbx"] if bver else []),
         "os": f"{platform.system()} {platform.release()}", "python": sys.version.split()[0],
         "cpu_model": platform.processor() or platform.machine(), "cpu_cores_total": psutil.cpu_count(logical=True),

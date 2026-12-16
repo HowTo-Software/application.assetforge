@@ -141,6 +141,7 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 
 | Método | Caminho | Acesso | Resumo |
 |---|---|---|---|
+| `GET` | `/worker/jobs/{job_id}/input` | worker | The source mesh of an ``import.mesh`` job (read from the read-only import source) with its sidecar files and thumbnail candidates, |
 | `GET` | `/worker/jobs/{job_id}/master` | worker | preparation master |
 | `GET` | `/worker/references/{ref_id}` | worker | worker get reference |
 | `POST` | `/worker/heartbeat` | worker | heartbeat |

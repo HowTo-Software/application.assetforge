@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Folder imports use the CPU workers: while one that offers `import.mesh` is online, the API only hashes and compares each mesh and
+  queues the changed ones as `import.mesh` jobs (one batch per import, cancelled with the shipment). Workers download the mesh and
+  its textures through `GET /worker/jobs/{id}/input`, convert and validate it with the same code as the API
+  (`assetforge_export/mesh_import.py`), and the normal completion path adds the Library version. FBX needs a worker with assimp
+  (`import.mesh-fbx`, now in the worker images and fetched by `install_native_worker.sh`). `ASSETFORGE_IMPORT_OFFLOAD=off` keeps the
+  old in-process conversion, which is also the fallback when no such worker is online. Worker 0.6.0.
+
 ### Changed
 - `install_native_worker.sh` now works on hosts without Blender's X11/GL libraries and without sudo: missing ones are fetched
   with `apt-get download` into the worker's prefix (`syslibs`, on the unit's `LD_LIBRARY_PATH`), and linger is enabled when allowed.

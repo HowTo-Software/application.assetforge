@@ -5,6 +5,9 @@
 ARG BASE
 FROM ${BASE}
 USER root
+# assimp converts FBX for import.mesh jobs (CPU worker images that predate it get it here; images without apt are left as they are)
+RUN command -v assimp >/dev/null || ! command -v apt-get >/dev/null \
+    || (apt-get update && apt-get install -y --no-install-recommends assimp-utils && rm -rf /var/lib/apt/lists/*)
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install -q -r /tmp/requirements.txt && rm /tmp/requirements.txt \
     && rm -rf /app/workers/cpu /app/generators/procedural /app/generators/vision /app/generators/intel_ai /app/generators/mesh \

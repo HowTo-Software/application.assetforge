@@ -50,6 +50,15 @@ def main() -> int:
             result = run_preparation(job, workdir, emit, threads)
             (workdir / "result.json").write_text(json.dumps(result), encoding="utf-8")
             return 0
+        if job["job_type"] == "import.mesh":
+            from assetforge_export.mesh_import import run_import_job
+
+            try:
+                result = run_import_job(job, workdir, emit)
+            except ValueError as exc:  # the file itself cannot be used: retrying elsewhere would fail the same way
+                raise PipelineError(str(exc)) from exc
+            (workdir / "result.json").write_text(json.dumps(result), encoding="utf-8")
+            return 0
         if job["job_type"] == "agent.building":
             from assetforge_export.agent_pipeline import QuotaWait, run_agent_job
 

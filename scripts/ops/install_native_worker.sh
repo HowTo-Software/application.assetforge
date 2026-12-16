@@ -52,6 +52,8 @@ for pair in libgl1:libGL.so.1 libegl1:libEGL.so.1 libxi6:libXi.so.6 libsm6:libSM
             libxfixes3:libXfixes.so.3 libxext6:libXext.so.6 libxkbcommon0:libxkbcommon.so.0 libx11-6:libX11.so.6; do
   grep -qF "${pair#*:}" <<< "$cache" || need+=("${pair%%:*}")
 done
+# assimp converts FBX for import.mesh jobs (the worker then also offers import.mesh-fbx)
+command -v assimp >/dev/null || [[ -x "$SYSLIBS/usr/bin/assimp" ]] || need+=(assimp-utils)
 if [[ ${#need[@]} -gt 0 ]]; then
   say "fetching missing runtime libraries into $SYSLIBS: ${need[*]}"
   command -v apt-get >/dev/null || { echo "missing ${need[*]} and no apt-get to fetch them" >&2; exit 1; }
@@ -91,7 +93,7 @@ WorkingDirectory=$SRC
 EnvironmentFile=$PREFIX/worker.env
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONPATH=$PYPATH
-Environment=PATH=$PREFIX/bin:$PREFIX/venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=$PREFIX/bin:$PREFIX/venv/bin:$SYSLIBS/usr/bin:/usr/local/bin:/usr/bin:/bin
 Environment=BLENDER_BIN=$PREFIX/blender/blender
 Environment=ASSETFORGE_WORKER_STATE_DIR=$PREFIX/state
 $LIBENV

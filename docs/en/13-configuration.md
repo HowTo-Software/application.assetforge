@@ -38,6 +38,7 @@ Every setting is an environment variable with the prefix `ASSETFORGE_` (or a lin
 | `ASSETFORGE_IMPORT_NICE` | `int` | `19` | Operating-system niceness of those threads (Linux). 19 = lowest priority. |
 | `ASSETFORGE_IMPORT_SOURCES` | `str` | (empty) | Read-only folders to import from, `name=/path` comma separated (a NAS share mounted by `scripts/ops/nas_source.sh`); empty = off. |
 | `ASSETFORGE_IMPORT_MAX_MESH_MB` | `int` | `1024` | Mesh files bigger than this in a source folder are skipped. |
+| `ASSETFORGE_IMPORT_OFFLOAD` | `str` | `Field(default="auto", pattern="^(auto\|off)$")` | `auto`: folder-import meshes become `import.mesh` jobs for the CPU workers whenever one that offers it is online; `off`: always converted in the API process. |
 | `ASSETFORGE_IMPORT_MIN_FREE_GB` | `float` | `10.0` | An import is refused when the storage disk would drop below this free space. |
 | `ASSETFORGE_BOOTSTRAP_ENROLLMENT_TOKENS` | `str` | (empty) | Comma-separated one-time enrollment tokens created at startup, so single-machine installs need no manual step. 🔒 *secret* |
 | `ASSETFORGE_GPU_MAX_PARALLEL` | `int` | `Field(default=4, ge=1, le=16)` | Most jobs that may run at once on ONE GPU worker. The memory admission and a throughput governor (it keeps the level only while measured jobs/hour rise) decide how many really run. |

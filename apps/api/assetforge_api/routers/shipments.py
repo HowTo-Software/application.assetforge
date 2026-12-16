@@ -351,7 +351,8 @@ def _extract(app, db: Session, shipment: Shipment) -> None:
         progress["phase"] = "meshes"
         _set_progress(db, shipment, **progress)
         folder_import.import_meshes(db, storage, settings, shipment.options["source"]["source"], shipment.options["source"].get("path", ""),
-                                    folder, progress, on_progress=lambda p: _set_progress(db, shipment, **p))
+                                    folder, progress, on_progress=lambda p: _set_progress(db, shipment, **p),
+                                    created_by=shipment.created_by, priority=int(shipment.options.get("priority", 0)))
         progress["phase"] = "extracted"
     if folder is None and not shipment.options.get("keep_archive") and not pending and shipment.status != "cancelled":
         import shutil
@@ -832,10 +833,11 @@ def resume(shipment_id: str, request: Request, user: User = Depends(require_oper
 def cancel(shipment_id: str, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
     s = get_shipment(db, shipment_id)
     cancelled = 0
-    if s.batch_id:
+    batches = [b for b in (s.batch_id, (s.progress or {}).get("import_batch")) if b]  # its 3D jobs and its mesh-import jobs
+    if batches:
         from ..models import Job
 
-        for job in db.scalars(select(Job).where(Job.batch_id == s.batch_id, Job.status.in_(("queued", "running")))):
+        for job in db.scalars(select(Job).where(Job.batch_id.in_(batches), Job.status.in_(("queued", "running")))):
             cancel_job(db, job)
             cancelled += 1
     s.status = "cancelled"

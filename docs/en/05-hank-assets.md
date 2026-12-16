@@ -65,3 +65,9 @@ model reads and the queue builds in 3D (tick "Queue everything when reading fini
 **Library** (the same mesh in several formats: GLB, then glTF, FBX, OBJ), converted to GLB (OBJ/glTF with trimesh, FBX with assimp; the original FBX stays downloadable), tagged `imported`, with
 the folder's picture as thumbnail. The source is never written to. Importing again skips unchanged meshes and adds a new version
 when a file changed. API: `GET /shipments/sources`, `GET /shipments/sources/{name}?path=...`, `POST /shipments/from-folder`.
+
+**The CPU workers do the conversions.** While an online CPU worker offers `import.mesh` (every worker from 0.6.0; FBX needs one with
+assimp, `import.mesh-fbx`), the API only reads, hashes and compares each mesh, and queues the changed ones as `import.mesh` jobs, one batch per
+import. The workers download each mesh with its textures through the API, convert and validate it, and the result becomes the Library
+version, the same as a local import. The shipment shows how many meshes went to the workers, the jobs are in **Jobs**, and cancelling
+the shipment cancels them. With no such worker online, or with `ASSETFORGE_IMPORT_OFFLOAD=off`, the API converts them itself, one at a time.
