@@ -97,6 +97,8 @@ Falhas: API/Postgres reiniciam sozinhos (`restart: unless-stopped`); worker perd
 * **Mais workers na mesma máquina**: duplique o serviço `worker-cpu` (nome e volume de estado próprios) e gere outro token em Workers → *Novo token*.
 * **Outra máquina (ex.: a 201)**: `deployment/docker-compose.worker-cpu.yml` (+ `docker-compose.worker-intel.yml`) apontando `ASSETFORGE_SERVER_URL` para a API da 206; mesmo gate de validação (rode
   `diagnose_node.sh`/`validate` lá antes). Não instalar nada em outras máquinas sem sua autorização.
+* **Máquina sem Docker/sudo (ex.: o notebook 207)**: `bash scripts/ops/install_native_worker.sh <env>` instala o worker CPU como
+  serviço systemd do usuário (Python 3.12 via uv, Blender 4.5.17 verificado, prioridade baixa); veja o cabeçalho do script.
 * Os arquivos `docker-compose.central.yml` e `docker-compose.worker-*.yml` são o modo **multi‑servidor** (legado, igualmente não testado).
 
 ## Checklist de aceitação (na 206)

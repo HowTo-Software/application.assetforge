@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from assetforge_contract.engines import RECONSTRUCT, TEXT_REFERENCE
 
 from ..config import Settings
@@ -30,6 +30,7 @@ from .engines import admission, estimate, estimate_reference
 
 TERMINAL = ("succeeded", "failed", "cancelled")
 ADAPTIVE_JOBS = {RECONSTRUCT, TEXT_REFERENCE}
+LEASE_PAGE = 200  # queued jobs read per query while looking for one this worker can take
 
 
 # ------------------------------------------------------------------------------ requirements
@@ -256,48 +257,62 @@ def try_lease(db: Session, worker: Worker, settings: Settings, now: datetime | N
         workers = list(db.scalars(select(Worker).where(Worker.kind == "nvidia", Worker.state == "enabled",
                                                       Worker.last_heartbeat >= now - timedelta(seconds=settings.worker_offline_seconds))))
         running = running_by_nvidia_worker(db, workers)
-    candidates = db.scalars(
-        select(Job).where(Job.status == "queued", or_(Job.not_before.is_(None), Job.not_before <= now))
-        .order_by(Job.priority.desc(), Job.created_at.asc()).limit(200)
-    ).all()
-    for job in candidates:
-        if job.pinned_worker_id and job.pinned_worker_id != worker.id:
-            continue
-        if incompatibility(job, worker, res) is not None:
-            continue
-        if dependencies_state(db, job) != "ready":
-            continue
-        requirements = job.requirements
-        if job.job_type in ADAPTIVE_JOBS:
-            if not adaptive:
-                continue
-            ranked = rank_workers(db, job, workers, settings, now, running)
-            if not ranked or ranked[0][1].id != worker.id:
-                continue
-            requirements = ranked[0][2]
-        asset_query = select(Asset.id).where(Asset.id == job.asset_id)
-        if db.scalar(asset_query):
-            if not db.scalar(asset_query.with_for_update(skip_locked=True)):
-                continue
-            if db.scalar(select(Job.id).where(Job.asset_id == job.asset_id, Job.status == "running").limit(1)):
-                continue
-        token = secrets.token_hex(24)
-        claimed = db.execute(
-            update(Job).where(Job.id == job.id, Job.status == "queued").values(
-                status="running", worker_id=worker.id, lease_token=token, requirements=requirements,
-                lease_expires_at=now + timedelta(seconds=settings.lease_seconds), attempts=Job.attempts + 1,
-                started_at=now, finished_at=None, progress=0.0, stages={}, plan=[], current_stage=None,
-                cancel_requested=False, error=None, asset_version=next_version(db, job.asset_id),
-            )
+    # Jobs pinned to another worker or whose asset already has a running job can never be leased now: drop them in SQL, then page
+    # through the rest so a long run of jobs this worker cannot take (e.g. hundreds of Blender jobs ahead of a plain-CPU worker)
+    # no longer hides the compatible ones behind a fixed window.
+    other = aliased(Job)
+    busy_assets = select(other.asset_id).join(Asset, Asset.id == other.asset_id).where(other.status == "running")
+    queue = (select(Job).where(Job.status == "queued", or_(Job.not_before.is_(None), Job.not_before <= now),
+                               or_(Job.pinned_worker_id.is_(None), Job.pinned_worker_id == worker.id),
+                               Job.asset_id.not_in(busy_assets))
+             .order_by(Job.priority.desc(), Job.created_at.asc(), Job.id.asc()))
+    offset = 0
+    while True:
+        page = db.scalars(queue.offset(offset).limit(LEASE_PAGE)).all()
+        for job in page:
+            if (leased := _claim(db, job, worker, res, settings, now, adaptive, workers, running)) is not None:
+                return leased
+        if len(page) < LEASE_PAGE:
+            return None
+        offset += LEASE_PAGE
+
+
+def _claim(db: Session, job: Job, worker: Worker, res: Reserved, settings: Settings, now: datetime, adaptive: bool,
+           workers: list[Worker], running: dict[str, list[Job]]) -> Job | None:
+    if incompatibility(job, worker, res) is not None:
+        return None
+    if dependencies_state(db, job) != "ready":
+        return None
+    requirements = job.requirements
+    if job.job_type in ADAPTIVE_JOBS:
+        if not adaptive:
+            return None
+        ranked = rank_workers(db, job, workers, settings, now, running)
+        if not ranked or ranked[0][1].id != worker.id:
+            return None
+        requirements = ranked[0][2]
+    asset_query = select(Asset.id).where(Asset.id == job.asset_id)
+    if db.scalar(asset_query):
+        if not db.scalar(asset_query.with_for_update(skip_locked=True)):
+            return None
+        if db.scalar(select(Job.id).where(Job.asset_id == job.asset_id, Job.status == "running").limit(1)):
+            return None
+    token = secrets.token_hex(24)
+    claimed = db.execute(
+        update(Job).where(Job.id == job.id, Job.status == "queued").values(
+            status="running", worker_id=worker.id, lease_token=token, requirements=requirements,
+            lease_expires_at=now + timedelta(seconds=settings.lease_seconds), attempts=Job.attempts + 1,
+            started_at=now, finished_at=None, progress=0.0, stages={}, plan=[], current_stage=None,
+            cancel_requested=False, error=None, asset_version=next_version(db, job.asset_id),
         )
-        if claimed.rowcount != 1:  # lost the race to another worker
-            continue
-        db.refresh(job)
-        db.add(JobAttempt(job_id=job.id, attempt_no=job.attempts, worker_id=worker.id, started_at=now))
-        server_log(db, job, f"leased to worker {worker.name} (attempt {job.attempts}/{job.max_attempts})")
-        emit_event(db, "job.started", job.id, worker_id=worker.id, attempt=job.attempts)
-        return job
-    return None
+    )
+    if claimed.rowcount != 1:  # lost the race to another worker
+        return None
+    db.refresh(job)
+    db.add(JobAttempt(job_id=job.id, attempt_no=job.attempts, worker_id=worker.id, started_at=now))
+    server_log(db, job, f"leased to worker {worker.name} (attempt {job.attempts}/{job.max_attempts})")
+    emit_event(db, "job.started", job.id, worker_id=worker.id, attempt=job.attempts)
+    return job
 
 
 # ------------------------------------------------------------------------------ completion paths

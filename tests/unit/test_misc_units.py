@@ -115,3 +115,43 @@ def test_safe_join_stays_inside(tmp_path):
         safe_join(tmp_path, "../escape.png")
     with pytest.raises(UnsafePath):
         Storage(tmp_path).asset_dir("../evil", 1)
+
+
+def test_agent_leases_again_as_soon_as_a_job_finishes(tmp_path, monkeypatch):
+    """A freed slot wakes the lease loop: with a 30 s poll interval, three short jobs in a row still start within seconds."""
+    import threading
+    import time as _time
+
+    from assetforge_worker.agent import Agent
+    from assetforge_worker.config import WorkerConfig
+
+    cfg = WorkerConfig(server_url="http://127.0.0.1:9", name="t", state_dir=tmp_path, work_dir=tmp_path / "jobs", max_jobs=1,
+                       poll_interval_s=30.0, low_priority=False)
+    agent = Agent(cfg)
+    leases = [{"job_id": f"job_{i}"} for i in range(3)]
+    started: list[str] = []
+
+    class FakeClient:
+        def lease(self):
+            return leases.pop(0) if leases else None
+
+    agent.client = FakeClient()
+    monkeypatch.setattr(agent, "ensure_registered", lambda: None)
+    monkeypatch.setattr(agent, "heartbeat_loop", lambda: None)
+
+    def execute(leased, cancel):
+        started.append(leased["job_id"])
+        _time.sleep(0.05)
+        agent._release(leased["job_id"])
+
+    monkeypatch.setattr(agent, "execute", execute)
+    runner = threading.Thread(target=agent.run, daemon=True)
+    runner.start()
+    deadline = _time.monotonic() + 5
+    while len(started) < 3 and _time.monotonic() < deadline:
+        _time.sleep(0.02)
+    agent.stop.set()
+    agent.wake.set()
+    runner.join(5)
+    assert started == ["job_0", "job_1", "job_2"]
+    assert not runner.is_alive()
