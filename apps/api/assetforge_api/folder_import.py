@@ -198,7 +198,14 @@ def job_input_files(settings, params: dict[str, Any]) -> tuple[Path, list[tuple[
     out = [(f"mesh/{params['member']}", src)]
     if src.suffix.lower() != ".glb":
         budget = settings.import_max_mesh_mb * 4 * 1024 * 1024
-        entries = walk_dir(base) if params.get("recursive") else [(p.name, p) for p in sorted(base.iterdir()) if p.is_file()]
+        if params.get("recursive"):
+            entries = walk_dir(base)
+        else:  # a mesh at the top of the import: its own folder plus sub-folders that are not items of their own (no mesh inside)
+            entries = [(p.name, p) for p in sorted(base.iterdir()) if p.is_file()]
+            for d in sorted(x for x in base.iterdir() if x.is_dir() and not x.is_symlink() and not x.name.startswith(".")):
+                inner = list(walk_dir(d))
+                if not any(PurePosixPath(n).suffix.lower() in MESH_EXT for n, _ in inner):
+                    entries += [(f"{d.name}/{n}", p) for n, p in inner]
         for n, p in entries:
             if PurePosixPath(n).suffix.lower() not in SIDECAR_EXT or _is_junk(n) or p.is_symlink():
                 continue
@@ -229,10 +236,11 @@ def pick_meshes(meshes: list[tuple[str, Path]]) -> list[tuple[str, str, Path]]:
 
 
 def import_meshes(db: Session, storage, settings, source: str, rel_root: str, folder: Path, progress: dict[str, Any], on_progress=None,
-                  created_by: str = "", priority: int = 0) -> None:
+                  created_by: str = "", priority: int = 0, cancelled=None) -> None:
     """Every mesh under ``folder`` -> Library, named after its item (``Item``, or ``Item/file`` when an item has several meshes).
-    When CPU workers advertise ``import.mesh`` the conversions become jobs spread over them (one batch, ``progress["import_batch"]``);
-    otherwise, and for FBX when no online worker has assimp, they run here one after the other."""
+    When CPU workers advertise ``import.mesh`` the conversions become jobs spread over them (one batch, ``progress["import_batch"]``,
+    saved at once so cancelling the shipment can find it); otherwise, and for FBX when no online worker has assimp, they run here one after
+    the other. ``cancelled()`` is asked every 10 meshes: True stops the loop."""
     meshes = pick_meshes(mesh_files(folder))
     per_item: dict[str, int] = {}
     for item, _, _ in meshes:
@@ -263,6 +271,8 @@ def import_meshes(db: Session, storage, settings, source: str, rel_root: str, fo
                         db.add(batch)
                         db.flush()
                         batch_id = progress["import_batch"] = batch.id
+                        if on_progress:
+                            on_progress(progress)  # commits the batch and records it on the shipment before any job is queued
                     base_rel = str(PurePosixPath(rel_root) / item) if item and rel_root else (item or rel_root)
                     queue_mesh_job(db, settings, source=source, rel=rel, base_rel=base_rel, member=n.split("/", 1)[1] if item else n,
                                    recursive=bool(item), name=name, category="", sha=sha, batch_id=batch_id, created_by=created_by,
@@ -281,3 +291,5 @@ def import_meshes(db: Session, storage, settings, source: str, rel_root: str, fo
         progress["meshes_done"] = i
         if on_progress and (i % 10 == 0 or i == len(meshes)):
             on_progress(progress)
+        if cancelled and i % 10 == 0 and cancelled():
+            return

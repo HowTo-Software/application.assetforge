@@ -349,11 +349,26 @@ def _extract(app, db: Session, shipment: Shipment) -> None:
     progress["phase"] = "extracted"
     if folder is not None and shipment.options.get("meshes", True) and shipment.status != "cancelled":
         progress["phase"] = "meshes"
+        if (earlier := (shipment.progress or {}).get("import_batch")):
+            progress["import_batch"] = earlier  # a resumed import keeps queuing into (and cancelling) the same batch
         _set_progress(db, shipment, **progress)
+
+        def cancelled() -> bool:
+            db.refresh(shipment)
+            return shipment.status == "cancelled"
+
         folder_import.import_meshes(db, storage, settings, shipment.options["source"]["source"], shipment.options["source"].get("path", ""),
                                     folder, progress, on_progress=lambda p: _set_progress(db, shipment, **p),
-                                    created_by=shipment.created_by, priority=int(shipment.options.get("priority", 0)))
+                                    created_by=shipment.created_by, priority=int(shipment.options.get("priority", 0)), cancelled=cancelled)
         progress["phase"] = "extracted"
+        if cancelled():
+            if progress.get("import_batch"):  # jobs queued between the cancel and the loop noticing it
+                from ..models import Job
+
+                for job in db.scalars(select(Job).where(Job.batch_id == progress["import_batch"], Job.status.in_(("queued", "running")))):
+                    cancel_job(db, job)
+            _set_progress(db, shipment, **progress)
+            return
     if folder is None and not shipment.options.get("keep_archive") and not pending and shipment.status != "cancelled":
         import shutil
 
