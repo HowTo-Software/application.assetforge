@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     env: str = "development"  # development | production | test
     database_url: str = "sqlite:///./data/assetforge.sqlite3"
     storage_root: Path = Path("./data/storage")
+    db_pool_size: int = Field(default=20, ge=1, le=200)  # PostgreSQL connections kept ready; ~10 polling workers + dashboards + uploads need more than the old 5
+    db_max_overflow: int = Field(default=20, ge=0, le=200)  # extra connections allowed during a burst
+    db_pool_timeout: int = Field(default=30, ge=1, le=300)  # seconds a request waits for a free connection before failing
     secret_key: str = ""
     admin_username: str = "admin"
     admin_password: str = ""

@@ -44,8 +44,9 @@ class Base(DeclarativeBase):
 
 
 class Database:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, pool_size: int = 20, max_overflow: int = 20, pool_timeout: int = 30) -> None:
         connect_args: dict = {}
+        pool: dict = {}
         if url.startswith("sqlite"):
             connect_args = {"check_same_thread": False, "timeout": 30}
             path = url.split("///", 1)[-1]
@@ -53,7 +54,9 @@ class Database:
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
         elif url.startswith("postgresql://"):
             url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-        self.engine: Engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True)
+        if not url.startswith("sqlite"):
+            pool = {"pool_size": pool_size, "max_overflow": max_overflow, "pool_timeout": pool_timeout}
+        self.engine: Engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True, **pool)
         if url.startswith("sqlite"):
             @event.listens_for(self.engine, "connect")
             def _pragmas(dbapi_conn, _):  # noqa: ANN001
