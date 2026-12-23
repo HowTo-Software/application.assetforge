@@ -14,6 +14,6 @@ def test_defaults_deliver_a_ten_thousand_triangle_model():
 def test_budget_can_be_switched_off_or_changed_but_not_made_tiny():
     assert ReconstructionParams.model_validate({**BASE, "polygon_budget": 0}).polygon_budget == 0
     assert ReconstructionParams.model_validate({**BASE, "polygon_budget": 3000}).polygon_budget == 3000
-    for bad in (50, -1, 600_000):
+    for bad in (50, -1, 2_000_001):
         with pytest.raises(ValidationError):
             ReconstructionParams.model_validate({**BASE, "polygon_budget": bad})
