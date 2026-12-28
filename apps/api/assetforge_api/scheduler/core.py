@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, aliased
 from assetforge_contract.engines import RECONSTRUCT, TEXT_REFERENCE
 
 from ..config import Settings
-from ..db import utcnow
+from ..db import chunked, utcnow
 from ..models import Asset, AssetVersion, Job, JobAttempt, JobLog, Worker, new_id
 from ..services import emit_event, get_setting
 from .engines import admission, estimate, estimate_reference
@@ -151,7 +151,7 @@ def dependencies_state(db: Session, job: Job) -> str:
     """ready | waiting | failed"""
     if not job.depends_on:
         return "ready"
-    rows = db.execute(select(Job.id, Job.status).where(Job.id.in_(job.depends_on))).all()
+    rows = [r for ids in chunked(job.depends_on) for r in db.execute(select(Job.id, Job.status).where(Job.id.in_(ids)))]
     found = {r[0]: r[1] for r in rows}
     if any(found.get(d) in ("failed", "cancelled") for d in job.depends_on) or any(d not in found for d in job.depends_on):
         return "failed"

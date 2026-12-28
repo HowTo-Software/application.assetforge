@@ -1,7 +1,7 @@
 # 2. Arquitetura
 
 ```
- Navegador ──HTTP/SSE──▶  API (FastAPI) ──SQL──▶ PostgreSQL (SQLite em dev/testes)
+ Navegador ──HTTP/SSE──▶  API (FastAPI) ──SQL──▶ SQL Server (SQLite em dev/testes)
  Agente IA ─HTTP────▶      │  scheduler + reaper (dentro do processo da API)
                            │  storage: assets/<id>/v<n>/…  (disco local ou volume)
         ▲ lease / heartbeat / eventos / upload (HTTP, um token por worker)

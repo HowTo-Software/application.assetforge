@@ -1,11 +1,19 @@
--- Banco e usuário EXCLUSIVOS do AssetForge em um PostgreSQL existente (ex.: o servidor dedicado de banco).
--- NÃO é executado por nenhum script do projeto: quem administra o servidor roda, UMA vez, como superusuário, trocando a senha.
--- Não toca em nenhum outro banco/usuário. Exemplo (adapte ao seu acesso):
---   psql -U <superusuario> -d postgres -f scripts/db/create_assetforge_db.sql
--- O AssetForge só precisa de permissão no PRÓPRIO banco (cria suas tabelas ao subir).
-
-CREATE ROLE assetforge LOGIN PASSWORD 'TROQUE-ESTA-SENHA' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 20;
-CREATE DATABASE assetforge OWNER assetforge ENCODING 'UTF8';
-REVOKE ALL ON DATABASE assetforge FROM PUBLIC;
-GRANT CONNECT ON DATABASE assetforge TO assetforge;
--- (opcional) restringir por rede em pg_hba.conf:  host assetforge assetforge <IP_DA_MAQUINA_DO_ASSETFORGE>/32 scram-sha-256
+-- AssetForge's own database and login on an existing SQL Server. Run once as an administrator, with a real password:
+--   sqlcmd -S <server> -U sa -C -b -i scripts/db/create_assetforge_db.sql
+-- It touches no other database. Safe to run again: it then only sets the password.
+-- Case-sensitive collation: names and ids can differ only by case. Row versions: readers never block writers.
+SET NOCOUNT ON;
+IF DB_ID(N'AssetForge') IS NULL
+BEGIN
+  CREATE DATABASE [AssetForge] COLLATE Latin1_General_100_CS_AS_SC;
+  ALTER DATABASE [AssetForge] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
+END
+GO
+IF SUSER_ID(N'assetforge') IS NULL CREATE LOGIN [assetforge] WITH PASSWORD = N'CHANGE-THIS-PASSWORD', DEFAULT_DATABASE = [AssetForge], CHECK_EXPIRATION = OFF;
+ELSE ALTER LOGIN [assetforge] WITH PASSWORD = N'CHANGE-THIS-PASSWORD';
+GO
+USE [AssetForge];
+GO
+IF USER_ID(N'assetforge') IS NULL CREATE USER [assetforge] FOR LOGIN [assetforge];
+ALTER ROLE [db_owner] ADD MEMBER [assetforge];
+GO

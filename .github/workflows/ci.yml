@@ -1,100 +1,95 @@
 name: CI
 
 on:
-  push:
-    branches: [ master ]
   pull_request:
+  workflow_call:  # deploy.yml runs it on every push to master
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # Language-agnostic starter job so CI is green the moment you drop this
-  # template into a repository. Replace it with the real build/test steps for
-  # your stack — uncomment one of the example jobs at the bottom to get going.
-  # ---------------------------------------------------------------------------
-  validate:
-    name: Validate
-    runs-on: ubuntu-latest
+  tests:
+    name: Backend (SQLite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Repository info
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Check the release scripts
         run: |
-          echo "Repository : ${{ github.repository }}"
-          echo "Ref        : ${{ github.ref }}"
-          echo "SHA        : ${{ github.sha }}"
-          echo "Event      : ${{ github.event_name }}"
+          for f in deployment/release/assetforge-deploy deployment/release/*.sh scripts/*.sh scripts/ops/*.sh; do bash -n "$f"; done
+      - run: python -m pytest -q -p no:cacheprovider
+        env:
+          PYTHONPATH: tests
 
-      - name: TODO
-        run: echo "TODO - replace the validate job with your build and test steps."
+  mssql:
+    # The production database engine: the whole suite plus the concurrency tests on a disposable SQL Server.
+    name: Backend (SQL Server)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: tests
+      ASSETFORGE_TEST_MSSQL_URL: mssql+pyodbc://sa:Throwaway-Test-1@localhost:1433/master?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: SQL Server driver
+        run: |
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor --yes -o /usr/share/keyrings/microsoft-prod.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main" | sudo tee /etc/apt/sources.list.d/mssql.list
+          sudo apt-get update
+          sudo ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18
+      - run: pip install -r requirements.txt
+      - name: Start SQL Server
+        # Not a service container: SQL Server sometimes crashes while it starts, and only a new container helps
+        timeout-minutes: 8
+        run: |
+          for attempt in 1 2 3; do
+            docker run -d --name sqlserver -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Throwaway-Test-1 mcr.microsoft.com/mssql/server:2025-latest
+            if timeout 60 python - <<'EOF'
+          import os, time, sqlalchemy as sa
+          engine = sa.create_engine(os.environ["ASSETFORGE_TEST_MSSQL_URL"], connect_args={"timeout": 5})
+          while True:
+              try:
+                  engine.connect().close()
+                  break
+              except sa.exc.DBAPIError:
+                  time.sleep(2)
+          EOF
+            then exit 0; fi
+            echo "::warning::SQL Server did not start (attempt $attempt)"
+            docker logs --tail 40 sqlserver || true
+            docker rm -f sqlserver
+          done
+          exit 1
+      - run: python -m pytest -q -p no:cacheprovider
 
-  # ===========================================================================
-  # EXAMPLE JOBS
-  # Delete the ones you do not need and uncomment the one that matches your stack.
-  # ===========================================================================
-
-  # --- Node.js ---------------------------------------------------------------
-  # node:
-  #   name: Node.js
-  #   runs-on: ubuntu-latest
-  #   strategy:
-  #     matrix:
-  #       node-version: [ 18, 20, 22 ]
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - uses: actions/setup-node@v4
-  #       with:
-  #         node-version: ${{ matrix.node-version }}
-  #         cache: npm
-  #     - run: npm ci
-  #     - run: npm run build --if-present
-  #     - run: npm test
-
-  # --- Python ----------------------------------------------------------------
-  # python:
-  #   name: Python
-  #   runs-on: ubuntu-latest
-  #   strategy:
-  #     matrix:
-  #       python-version: [ "3.10", "3.11", "3.12" ]
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - uses: actions/setup-python@v5
-  #       with:
-  #         python-version: ${{ matrix.python-version }}
-  #         cache: pip
-  #     - run: pip install -r requirements.txt
-  #     - run: pytest
-
-  # --- Go --------------------------------------------------------------------
-  # go:
-  #   name: Go
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - uses: actions/setup-go@v5
-  #       with:
-  #         go-version: stable
-  #     - run: go build ./...
-  #     - run: go test ./...
-
-  # --- .NET ------------------------------------------------------------------
-  # dotnet:
-  #   name: .NET
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - uses: actions/setup-dotnet@v4
-  #       with:
-  #         dotnet-version: 8.0.x
-  #     - run: dotnet restore
-  #     - run: dotnet build --configuration Release --no-restore
-  #     - run: dotnet test --configuration Release --no-build
+  dashboard:
+    name: Dashboard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/dashboard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

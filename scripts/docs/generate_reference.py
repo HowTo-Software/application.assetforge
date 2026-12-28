@@ -37,7 +37,7 @@ TEXT = {
 }
 DESCRIPTIONS = {
     "ENV": ("`development`, `production` or `test`. In `production` the server refuses to start without `SECRET_KEY`, and on the first start without `ADMIN_PASSWORD`.", "`development`, `production` ou `test`. Em `production` o servidor se recusa a iniciar sem `SECRET_KEY` e, na primeira inicialização, sem `ADMIN_PASSWORD`."),
-    "DATABASE_URL": ("SQLAlchemy URL. SQLite for development and tests; PostgreSQL for real use.", "URL do SQLAlchemy. SQLite em desenvolvimento e testes; PostgreSQL em uso real."),
+    "DATABASE_URL": ("SQLAlchemy URL. SQLite for development and tests; SQL Server (`mssql+pyodbc://`) for real use.", "URL do SQLAlchemy. SQLite em desenvolvimento e testes; SQL Server (`mssql+pyodbc://`) em uso real."),
     "STORAGE_ROOT": ("Folder (or volume) where assets, references and uploads are stored.", "Pasta (ou volume) onde ficam assets, referências e envios."),
     "SECRET_KEY": ("Signs the login tokens (JWT). Keep it private; changing it logs everyone out.", "Assina os tokens de login (JWT). Mantenha privada; trocá-la desloga todo mundo."),
     "ADMIN_USERNAME": ("User name of the first administrator, created at startup.", "Nome do primeiro administrador, criado na inicialização."),

@@ -15,7 +15,8 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..db import utcnow
+from .. import mssql
+from ..db import chunked, utcnow
 from ..models import Asset, AssetVersion, Batch, Job, JobLog, User, Worker
 from ..scheduler import cancel_job, requirements_for
 from ..scheduler.core import MACHINES, machine_of, new_asset_id, rank_workers, running_by_nvidia_worker
@@ -127,7 +128,7 @@ def create_job(db: Session, spec: JobCreate, user: User, settings, batch_id: str
         if spec.job_type == TEXT_REFERENCE and "engine.split-reference" not in (worker.capabilities or {}).get("features", []):
             raise HTTPException(422, "worker does not support the independent reference stage")
     if dependencies:
-        found = set(db.scalars(select(Job.id).where(Job.id.in_(dependencies))))
+        found = {i for ids in chunked(dependencies) for i in db.scalars(select(Job.id).where(Job.id.in_(ids)))}
         missing = set(dependencies) - found
         if missing:
             raise HTTPException(404, f"dependency jobs not found: {sorted(missing)}")
@@ -217,8 +218,8 @@ def create_text_reconstruction(db: Session, spec: JobCreate, user: User, setting
     params = {"prompt": spec.params["prompt"], "seed": spec.params["seed"]}
     digest = hashlib.sha256(json.dumps([TEXT_REFERENCE_REVISION, params], sort_keys=True).encode()).digest()
     prefix = f"studio-reference:{digest.hex()[:32]}:"
-    if db.get_bind().dialect.name == "postgresql":
-        db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(digest[:8], "big", signed=True))))
+    if db.get_bind().dialect.name == "mssql":
+        mssql.lock(db, prefix)
     source = None
     if reuse_reference:
         candidates = db.scalars(select(Job).where(
@@ -338,11 +339,12 @@ def delete_jobs(db: Session, storage, jobs: list[Job]) -> int:
         return 0
     for other in db.scalars(select(Job).where(Job.status.in_(("queued", "running")), Job.has_deps.is_(True))):
         ids -= set(other.depends_on or [])
-    for item in db.scalars(select(ShipmentItem).where(ShipmentItem.job_id.in_(ids))):
-        item.job_id, item.status = None, "ready" if item.status == "queued" else item.status
-    db.query(JobLog).filter(JobLog.job_id.in_(ids)).delete(synchronize_session=False)
-    db.query(JobAttempt).filter(JobAttempt.job_id.in_(ids)).delete(synchronize_session=False)
-    db.query(Job).filter(Job.id.in_(ids)).delete(synchronize_session=False)
+    for some in chunked(ids):
+        for item in db.scalars(select(ShipmentItem).where(ShipmentItem.job_id.in_(some))):
+            item.job_id, item.status = None, "ready" if item.status == "queued" else item.status
+        db.query(JobLog).filter(JobLog.job_id.in_(some)).delete(synchronize_session=False)
+        db.query(JobAttempt).filter(JobAttempt.job_id.in_(some)).delete(synchronize_session=False)
+        db.query(Job).filter(Job.id.in_(some)).delete(synchronize_session=False)
     for jid in ids:
         storage.drop_staging(jid)
     return len(ids)
@@ -374,11 +376,10 @@ def delete_many(body: JobsDelete, request: Request, user: User = Depends(require
     if not body.ids and not body.statuses:
         raise HTTPException(422, "give ids or statuses")
     stmt = select(Job).where(Job.status.in_(TERMINAL))
-    if body.ids:
-        stmt = stmt.where(Job.id.in_(body.ids))
     if body.statuses:
         stmt = stmt.where(Job.status.in_(body.statuses))
-    n = delete_jobs(db, request.app.state.storage, list(db.scalars(stmt)))
+    pages = [stmt.where(Job.id.in_(ids)) for ids in chunked(body.ids)] if body.ids else [stmt]
+    n = delete_jobs(db, request.app.state.storage, [j for page in pages for j in db.scalars(page)])
     audit(db, user.username, "job.delete_many", "job", "*", deleted=n, statuses=body.statuses, ids=len(body.ids))
     db.commit()
     return {"deleted": n}

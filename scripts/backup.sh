@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Backup do AssetForge de um nó: banco (local OU externo), assets, estado dos workers e cópia do .env.
+# Backup do AssetForge de um nó: assets, estado dos workers e cópia do .env. O banco é salvo no próprio SQL Server
+# (pasta de backup do servidor, AssetForge_predeploy.bak, substituído a cada vez): copie-o de lá com os backups do servidor.
 #   ./scripts/backup.sh [--with-models]        saída: backups/<data-hora>/
 # Modelos de IA NÃO entram por padrão (dezenas de GB, baixáveis de novo com SHA-256); --with-models inclui.
 # Só LÊ do banco/volumes; não para nenhum serviço. O .env copiado contém segredos: o diretório fica com permissão 700.
@@ -10,12 +11,7 @@ set -a; . ./.env; set +a
 C=(docker compose --env-file .env -f deployment/docker-compose.yml)
 stamp="$(date +%Y%m%d-%H%M%S)"; dest="backups/${stamp}"; mkdir -p "$dest"; chmod 700 backups "$dest"
 
-if [[ ",${COMPOSE_PROFILES:-}," == *",standalone,"* ]]; then
-  "${C[@]}" exec -T postgres pg_dump -U assetforge -d assetforge --format=custom > "${dest}/assetforge.dump"
-else
-  export AF_DB_URL="${ASSETFORGE_DATABASE_URL:?ASSETFORGE_DATABASE_URL não definido}"   # herdado do ambiente: não aparece na linha de comando
-  docker run --rm -e AF_DB_URL postgres:16-alpine sh -c 'pg_dump --format=custom "$AF_DB_URL"' > "${dest}/assetforge.dump"
-fi
+"${C[@]}" exec -T api python -m assetforge_api.mssql backup
 # the volume the API really mounts at /data/storage (the local "assets" volume, or a NAS volume via docker-compose.nas.yml)
 assets_vol=$(docker ps -aq -f label=com.docker.compose.project=assetforge -f label=com.docker.compose.service=api | head -1 |
   xargs -r docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/storage"}}{{.Name}}{{end}}{{end}}')

@@ -22,7 +22,7 @@ NVIDIA GPUs (see [Machines and deployment](07-machines-and-deployment.md)).
 ## Option B — a real installation
 
 1. **Central node** (API, dashboard, scheduler, database, vision service). Docker Compose files live in `deployment/`;
-   `scripts/install_single_node.sh standalone` (local PostgreSQL) or `external-db` brings it up. Set at least `ENV=production`,
+   `scripts/install_single_node.sh` brings it up, using an existing SQL Server. Set at least `ENV=production`,
    `SECRET_KEY` and `ADMIN_PASSWORD` (see [Configuration](13-configuration.md)); production refuses to start without them.
 2. **Worker machines.** Register a worker in the dashboard (Infrastructure → Workers) to receive its token, then start the worker
    container on that machine with the token. NVIDIA engine workers use `deployment/docker-compose.engines.yml`.

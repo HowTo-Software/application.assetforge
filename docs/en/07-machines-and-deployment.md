@@ -4,7 +4,7 @@ AssetForge is a set of Docker containers. The reference deployment has three rol
 
 | Role | Runs | Hardware |
 |---|---|---|
-| **Central node** | API + dashboard + scheduler, PostgreSQL, the CPU vision service (fallback) | Any Linux box with Docker. No GPU required. |
+| **Central node** | API + dashboard + scheduler, the CPU vision service (fallback) | Any Linux box with Docker. No GPU required. |
 | **NVIDIA engine worker** | Reconstruction engines (TRELLIS.2 / Pixal3D) and the GPU vision service | NVIDIA GPU with 24 GB or more (reference: an RTX 4090 box and a DGX Spark). |
 | **Other workers** (optional) | CPU / Intel workers for procedural, preparation and Blender stages | Any Linux machine with spare cores. |
 
@@ -15,11 +15,29 @@ AssetForge is a set of Docker containers. The reference deployment has three rol
 
 | File | Brings up |
 |---|---|
-| `docker-compose.yml` (+ `standalone.env.example` / `external-db.env.example`) | Single-node install: API, dashboard, scheduler, workers, optional local PostgreSQL. |
+| `docker-compose.yml` (+ `single-node.env.example`) | Single-node install: API, dashboard, scheduler, workers. The database is an existing SQL Server. |
+| `release/compose.yml` | The production release installed by GitHub Actions (below). |
 | `docker-compose.central.yml` | The central node only. |
 | `docker-compose.engines.yml` | The NVIDIA engine worker (`nvidia` service) and the Python Pixal3D worker (profile `pixal3d-python`). |
 | `docker-compose.text-reference.yml` | The Z-Image text→reference worker. |
 | `docker-compose.worker-cpu.yml`, `docker-compose.worker-intel.yml` | CPU and Intel workers. |
+
+## Database
+SQL Server 2022 or newer, with a database and login of its own (`scripts/db/create_assetforge_db.sql`). The API refuses a database
+without a case-sensitive collation and READ_COMMITTED_SNAPSHOT. PostgreSQL is no longer supported. SQLite is for development and tests.
+
+## Releases from GitHub
+Every push to `master` runs `.github/workflows/deploy.yml`: tests (SQLite and SQL Server) → images built on the self-hosted
+`build-node` runner and published to GHCR → approval in the `production` environment → the host upgrades itself. The deploy key can
+only ask the host for `deploy` or `rollback`. The host backs up the database first, waits for the health checks and returns to the
+previous release if they fail. *Run workflow* with **rollback** goes back one release; the database keeps its newer schema.
+
+One-time setup, from a reviewed checkout on an administrator's PC (it asks for the sudo passwords and deploys nothing):
+```powershell
+pwsh deployment/release/setup.ps1 -App <host> -Database <host> -Builder <host> -Proxy <host> -SqlCert <pinned certificate on the App host>
+```
+Settings and secrets are generated in `/etc/assetforge/deploy.env` on the host, including the first admin password. When
+`assetforge-deploy` or `release/compose.yml` changes, the deploy stops until `setup.ps1` is run again.
 
 ## Adding a GPU machine
 1. Install the NVIDIA driver, Docker and the NVIDIA container toolkit. Verify `docker run --gpus all … nvidia-smi`.
