@@ -21,7 +21,17 @@ docker run --rm --network none "$REGISTRY/assetforge-worker:$COMMIT" sh -c 'blen
 [[ "${PUSH:-true}" == true ]] || exit 0
 for name in central worker; do
   ref="$REGISTRY/assetforge-$name"
-  docker push --quiet "$ref:$COMMIT" >&2
+  for attempt in 1 2 3; do
+    if docker push --quiet "$ref:$COMMIT" >&2; then
+      break
+    fi
+    if (( attempt == 3 )); then
+      echo "::error::Failed to push $name after $attempt attempts." >&2
+      exit 1
+    fi
+    echo "::warning::Failed to push $name (attempt $attempt); retrying." >&2
+    sleep "$((attempt * 10))"
+  done
   digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref:$COMMIT" | sed -n "s|^$ref@||p" | head -n 1)
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::$name has no digest." >&2; exit 1; }
   RESULT+=("$name=$digest")
