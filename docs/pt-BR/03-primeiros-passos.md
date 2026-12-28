@@ -22,7 +22,7 @@ Esse modo cobre os geradores procedurais, a fila, a biblioteca e o painel. Ele *
 ## Opção B — instalação real
 
 1. **Nó central** (API, painel, scheduler, banco, serviço de visão). Os arquivos Docker Compose ficam em `deployment/`;
-   `scripts/install_single_node.sh standalone` (PostgreSQL local) ou `external-db` sobe tudo. Defina ao menos `ENV=production`,
+   `scripts/install_single_node.sh` sobe tudo, usando um SQL Server existente. Defina ao menos `ENV=production`,
    `SECRET_KEY` e `ADMIN_PASSWORD` (veja [Configuração](13-configuration.md)); em produção a API se recusa a iniciar sem eles.
 2. **Máquinas de worker.** Cadastre um worker no painel (Infraestrutura → Workers) para receber o token e inicie o contêiner do
    worker na máquina com esse token. Os workers de motor NVIDIA usam `deployment/docker-compose.engines.yml`.

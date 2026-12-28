@@ -1,0 +1,84 @@
+name: Deploy
+
+# master -> every test -> images on GHCR -> approval -> the AssetForge host. A release that does not become healthy returns to the
+# previous one by itself. Setup: docs/en/07-machines-and-deployment.md
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**"]
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Return to the release before the current one
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: ${{ !inputs.rollback }}
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: checks
+    runs-on: [self-hosted, linux, x64, build-node]
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      images: ${{ steps.images.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Build, check and publish the images
+        id: images
+        run: |
+          images="$(bash deployment/release/build-images.sh "$GITHUB_SHA")"
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
+
+  approve:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.rollback)) }}
+    runs-on: [self-hosted, linux, x64, build-node]
+    # Required reviewers on this environment approve the release.
+    environment: production
+    steps:
+      - run: echo "Approved."
+
+  deploy:
+    needs: [build, approve]
+    if: ${{ !cancelled() && needs.approve.result == 'success' }}
+    runs-on: [self-hosted, linux, x64, build-node]
+    timeout-minutes: 30
+    environment: assetforge-hosts
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Upgrade AssetForge
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGES: ${{ needs.build.outputs.images }}
+          ROLLBACK: ${{ inputs.rollback }}
+        run: bash deployment/release/send-release.sh "${{ vars.ASSETFORGE_HOST }}"

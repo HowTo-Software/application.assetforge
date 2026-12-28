@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** the database is Microsoft SQL Server (2022 or newer) and PostgreSQL is no longer supported; there is no data migration.
+  `ASSETFORGE_DATABASE_URL` takes `mssql+pyodbc://…`, and `scripts/db/create_assetforge_db.sql` creates the database. SQLite stays for
+  development and tests. The `standalone` profile and `scripts/backup_db_to_volume.sh` are gone: the SQL Server's own backups cover it.
+
+### Added
+- Releases from GitHub Actions: tests on SQLite and SQL Server, images built on the self-hosted runner, approval, then a deploy with
+  a database backup, health checks and automatic return to the previous release (`deployment/release/`, `.github/workflows/deploy.yml`).
+
 ### Added
 - Folder imports use the CPU workers: while one that offers `import.mesh` is online, the API only hashes and compares each mesh and
   queues the changed ones as `import.mesh` jobs (one batch per import, cancelled with the shipment). Workers download the mesh and

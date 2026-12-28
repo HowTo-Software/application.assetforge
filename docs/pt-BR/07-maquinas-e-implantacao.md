@@ -4,7 +4,7 @@ O AssetForge é um conjunto de contêineres Docker. A implantação de referênc
 
 | Papel | Executa | Hardware |
 |---|---|---|
-| **Nó central** | API + painel + scheduler, PostgreSQL, serviço de visão em CPU (reserva) | Qualquer máquina Linux com Docker. Sem GPU. |
+| **Nó central** | API + painel + scheduler, serviço de visão em CPU (reserva) | Qualquer máquina Linux com Docker. Sem GPU. |
 | **Worker de motor NVIDIA** | Motores de reconstrução (TRELLIS.2 / Pixal3D) e o serviço de visão em GPU | GPU NVIDIA com 24 GB ou mais (referência: uma máquina RTX 4090 e uma DGX Spark). |
 | **Outros workers** (opcional) | Workers CPU / Intel para etapas procedurais, de preparação e Blender | Qualquer máquina Linux com núcleos sobrando. |
 
@@ -15,11 +15,29 @@ O AssetForge é um conjunto de contêineres Docker. A implantação de referênc
 
 | Arquivo | Sobe |
 |---|---|
-| `docker-compose.yml` (+ `standalone.env.example` / `external-db.env.example`) | Instalação em um nó: API, painel, scheduler, workers, PostgreSQL local opcional. |
+| `docker-compose.yml` (+ `single-node.env.example`) | Instalação em um nó: API, painel, scheduler, workers. O banco é um SQL Server existente. |
+| `release/compose.yml` | A versão de produção instalada pelo GitHub Actions (abaixo). |
 | `docker-compose.central.yml` | Somente o nó central. |
 | `docker-compose.engines.yml` | O worker de motor NVIDIA (serviço `nvidia`) e o worker Pixal3D Python (perfil `pixal3d-python`). |
 | `docker-compose.text-reference.yml` | O worker texto→referência do Z-Image. |
 | `docker-compose.worker-cpu.yml`, `docker-compose.worker-intel.yml` | Workers CPU e Intel. |
+
+## Banco de dados
+SQL Server 2022 ou mais novo, com banco e login próprios (`scripts/db/create_assetforge_db.sql`). A API recusa um banco sem collation
+que diferencie maiúsculas e sem READ_COMMITTED_SNAPSHOT. PostgreSQL não é mais suportado. SQLite é só para desenvolvimento e testes.
+
+## Versões pelo GitHub
+Cada push em `master` roda `.github/workflows/deploy.yml`: testes (SQLite e SQL Server) → imagens criadas no runner próprio
+`build-node` e publicadas no GHCR → aprovação no ambiente `production` → a máquina se atualiza. A chave de deploy só pode pedir
+`deploy` ou `rollback`. A máquina salva o banco antes, espera as verificações de saúde e volta à versão anterior se falharem.
+*Run workflow* com **rollback** volta uma versão; o banco mantém o esquema mais novo.
+
+Preparação única, a partir de um checkout revisado no PC do administrador (pede as senhas do sudo e não implanta nada):
+```powershell
+pwsh deployment/release/setup.ps1 -App <host> -Database <host> -Builder <host> -Proxy <host> -SqlCert <certificado fixado, no host App>
+```
+Configurações e segredos são gerados em `/etc/assetforge/deploy.env` na máquina, inclusive a primeira senha do admin. Quando
+`assetforge-deploy` ou `release/compose.yml` mudam, o deploy para até o `setup.ps1` rodar de novo.
 
 ## Adicionar uma máquina com GPU
 1. Instale o driver NVIDIA, o Docker e o NVIDIA container toolkit. Confirme com `docker run --gpus all … nvidia-smi`.

@@ -23,5 +23,5 @@ pythonpath = [
 testpaths = ["tests"]
 markers = [
   "blender: requires a Blender executable (BLENDER_BIN or PATH)",
-  "postgres: requires a PostgreSQL server (ASSETFORGE_TEST_PG_URL)",
+  "mssql: requires a disposable SQL Server (ASSETFORGE_TEST_MSSQL_URL)",
 ]

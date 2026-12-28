@@ -4,7 +4,6 @@ design rules, they do not prove the containers build or run)."""
 import re
 from pathlib import Path
 
-import pytest
 import yaml
 from assetforge_intel_ai.presets import AIPG_COMMIT, COMFYUI_VERSION
 
@@ -12,15 +11,14 @@ ROOT = Path(__file__).resolve().parents[2]
 DEP = ROOT / "deployment"
 COMPOSE = yaml.safe_load((DEP / "docker-compose.yml").read_text(encoding="utf-8"))
 SERVICES = COMPOSE["services"]
-ENV_FILES = {n: (DEP / f"{n}.env.example").read_text(encoding="utf-8") for n in ("standalone", "external-db")}
+ENV_EXAMPLE = (DEP / "single-node.env.example").read_text(encoding="utf-8")
+RELEASE = yaml.safe_load((DEP / "release" / "compose.yml").read_text(encoding="utf-8"))["services"]
 
 
 def test_expected_services_and_profiles():
-    assert set(SERVICES) == {"postgres", "api", "worker-cpu", "comfyui", "worker-gpu", "ai-tools", "triposr", "sf3d", "worker-ai", "triposr-setup", "sf3d-setup", "cpu3d-tools"}
-    assert SERVICES["postgres"]["profiles"] == ["standalone"]
+    assert set(SERVICES) == {"api", "worker-cpu", "comfyui", "worker-gpu", "ai-tools", "triposr", "sf3d", "worker-ai", "triposr-setup", "sf3d-setup", "cpu3d-tools"}
     assert SERVICES["comfyui"]["profiles"] == ["ai"] and SERVICES["worker-gpu"]["profiles"] == ["ai"] and SERVICES["ai-tools"]["profiles"] == ["tools"]
-    assert "profiles" not in SERVICES["api"] and "profiles" not in SERVICES["worker-cpu"]  # work with either DB profile and without AI
-    assert SERVICES["api"]["depends_on"]["postgres"]["required"] is False  # external-db profile must not need the local postgres
+    assert "profiles" not in SERVICES["api"] and "profiles" not in SERVICES["worker-cpu"]  # work without AI
 
 
 def test_only_the_api_publishes_a_port():
@@ -64,14 +62,8 @@ def test_gpu_worker_is_single_job_and_models_are_readonly_for_services():
     assert SERVICES["worker-gpu"]["environment"]["ASSETFORGE_AI_ALLOW_UNVALIDATED"] == "${ASSETFORGE_AI_ALLOW_UNVALIDATED:-0}"
 
 
-def test_postgres_keeps_only_the_capabilities_its_entrypoint_needs():
-    pg = SERVICES["postgres"]
-    assert pg["cap_drop"] == ["ALL"] and set(pg["cap_add"]) == {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"}
-    assert all("cap_add" not in svc for n, svc in SERVICES.items() if n != "postgres")
-
-
 def test_persistent_volumes_cover_models_assets_db_and_state():
-    assert {"pgdata", "assets", "ai-models", "cpu3d-models", "worker-cpu-state", "worker-gpu-state", "worker-ai-state"} <= set(COMPOSE["volumes"])
+    assert {"assets", "ai-models", "cpu3d-models", "worker-cpu-state", "worker-gpu-state", "worker-ai-state"} <= set(COMPOSE["volumes"])
 
 
 def test_resource_limits_are_configurable():
@@ -79,21 +71,30 @@ def test_resource_limits_are_configurable():
         assert str(SERVICES[name]["cpus"]).startswith("${") and str(SERVICES[name]["mem_limit"]).startswith("${"), name
 
 
-@pytest.mark.parametrize("profile", ["standalone", "external-db"])
-def test_env_examples_define_every_required_variable(profile):
-    env = ENV_FILES[profile]
-    defined = set(re.findall(r"^([A-Z0-9_]+)=", env, flags=re.M))
-    raw = (DEP / "docker-compose.yml").read_text(encoding="utf-8")
-    required = set(re.findall(r"\$\{([A-Z0-9_]+):\?", raw))
-    needed = {v for v in required if not (profile == "external-db" and v == "POSTGRES_PASSWORD")}
-    assert needed <= defined, needed - defined
-    assert f"COMPOSE_PROFILES={profile}" in env
-    assert ("ASSETFORGE_DATABASE_URL=postgresql://" in env) == (profile == "external-db")
-    assert "HOST_DO_BANCO" in env or profile == "standalone"  # placeholder, never a real address/password
+def test_env_example_defines_every_required_variable():
+    defined = set(re.findall(r"^([A-Z0-9_]+)=", ENV_EXAMPLE, flags=re.M))
+    required = set(re.findall(r"\$\{([A-Z0-9_]+):\?", (DEP / "docker-compose.yml").read_text(encoding="utf-8")))
+    assert required <= defined, required - defined
+    assert "ASSETFORGE_DATABASE_URL=mssql+pyodbc://" in ENV_EXAMPLE and "HOST_DO_BANCO" in ENV_EXAMPLE  # placeholder, never a real address
+
+
+def test_release_settings_written_by_setup_cover_what_compose_requires():
+    required = set(re.findall(r"\$\{([A-Z0-9_]+):\?", (DEP / "release" / "compose.yml").read_text(encoding="utf-8")))
+    written = set(re.findall(r"^([A-Z0-9_]+)=", (DEP / "release" / "setup-host.sh").read_text(encoding="utf-8"), flags=re.M))
+    assert required - {"ASSETFORGE_IMAGE_TAG"} <= written, required - written
+
+
+def test_release_is_hardened_and_pins_the_database_certificate():
+    assert set(RELEASE) == {"api", "worker-cpu"} and "ports" not in RELEASE["worker-cpu"]
+    for name, svc in RELEASE.items():
+        assert svc["cap_drop"] == ["ALL"] and svc["security_opt"] == ["no-new-privileges:true"], name
+        assert "build" not in svc and "${ASSETFORGE_IMAGE_TAG" in svc["image"], name
+    url = RELEASE["api"]["environment"]["ASSETFORGE_DATABASE_URL"]
+    assert "Encrypt=strict" in url and "ServerCertificate=" in url and "TrustServerCertificate" not in url
 
 
 def test_no_secrets_or_hardcoded_addresses_in_deployment_files():
-    for f in list(DEP.glob("*")) + [ROOT / "scripts" / "install_single_node.sh"]:
+    for f in [p for p in DEP.rglob("*") if p.is_file()] + [ROOT / "scripts" / "install_single_node.sh"]:
         t = f.read_text(encoding="utf-8")
         assert not re.search(r"192\.168\.\d+\.\d+", t), f.name
 

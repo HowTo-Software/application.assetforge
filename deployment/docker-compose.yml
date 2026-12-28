@@ -1,8 +1,7 @@
-# AssetForge em UMA máquina (ex.: a 206). Dois perfis de banco; IA (ComfyUI + worker Intel) opcional.
+# AssetForge em UMA máquina, com o banco em um SQL Server existente (ASSETFORGE_DATABASE_URL); IA (ComfyUI + worker Intel) opcional.
 #
-#   Standalone (PostgreSQL local):   COMPOSE_PROFILES=standalone,ai  docker compose --env-file .env -f deployment/docker-compose.yml up -d --build
-#   Banco externo (ex.: a 212):      COMPOSE_PROFILES=external-db,ai docker compose ... up -d --build
-#   Só CPU (sem IA):                 COMPOSE_PROFILES=standalone     (ou external-db)
+#   Com IA:   COMPOSE_PROFILES=ai  docker compose --env-file .env -f deployment/docker-compose.yml up -d --build
+#   Só CPU:   COMPOSE_PROFILES=
 # O script scripts/install_single_node.sh faz isso por você. A arquitetura distribuída continua valendo: mais workers
 # (em outra máquina, ver docker-compose.worker-*.yml) registram-se na mesma API — mas nada exige mais de um servidor.
 #
@@ -42,37 +41,14 @@ x-worker-env: &worker-env
   ASSETFORGE_WORKER_YIELD_TO: ${ASSETFORGE_WORKER_YIELD_TO:-}
 
 services:
-  # ------------------------------------------------------------------ banco (perfil standalone)
-  postgres:
-    profiles: [standalone]
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: assetforge
-      POSTGRES_USER: assetforge
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
-    volumes: ["pgdata:/var/lib/postgresql/data"]
-    networks: [internal]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U assetforge -d assetforge"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    <<: *hardening
-    # a imagem oficial troca para o usuário 'postgres' no entrypoint: precisa destas capabilities (o resto segue descartado)
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
-
   # ------------------------------------------------------------------ API + dashboard + scheduler
   api:
     build: { context: .., dockerfile: deployment/Dockerfile.central }
     image: assetforge-central:local
     restart: unless-stopped
-    depends_on:
-      postgres: { condition: service_healthy, required: false }
     environment:
       ASSETFORGE_ENV: production
-      # standalone: usa o postgres do compose; external-db: defina ASSETFORGE_DATABASE_URL no .env
-      ASSETFORGE_DATABASE_URL: ${ASSETFORGE_DATABASE_URL:-postgresql://assetforge:${POSTGRES_PASSWORD:-unset}@postgres:5432/assetforge}
+      ASSETFORGE_DATABASE_URL: ${ASSETFORGE_DATABASE_URL:?defina ASSETFORGE_DATABASE_URL}
       ASSETFORGE_SECRET_KEY: ${ASSETFORGE_SECRET_KEY:?defina ASSETFORGE_SECRET_KEY}
       ASSETFORGE_ADMIN_USERNAME: ${ASSETFORGE_ADMIN_USERNAME:-admin}
       ASSETFORGE_ADMIN_PASSWORD: ${ASSETFORGE_ADMIN_PASSWORD:?defina ASSETFORGE_ADMIN_PASSWORD}
@@ -278,7 +254,6 @@ services:
     mem_limit: ${GPU_WORKER_DOCKER_MEM:-16g}
 
 volumes:
-  pgdata:
   assets:
   ai-models:
   comfy-output:

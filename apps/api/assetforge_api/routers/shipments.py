@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from .. import folder_import
 from ..ai import gateway
 from ..archives import VIEWS, ArchiveError, Limits, group_images, group_items, iter_images, scan_archive
-from ..db import utcnow
+from ..db import chunked, utcnow
 from ..models import Batch, Shipment, ShipmentItem, UploadSession, User, Worker, new_id
 from ..scheduler import cancel_job, machine_of
 from ..scheduler.core import MACHINES
@@ -683,9 +683,8 @@ def items_bulk(shipment_id: str, body: ItemsBulk, request: Request, user: User =
     if s.status in ("extracting", "analyzing"):
         raise HTTPException(409, "wait until the shipment finishes importing/reading, or cancel it")
     stmt = _items_query(s, body.status, None, body.q)
-    if body.ids:
-        stmt = stmt.where(ShipmentItem.id.in_(body.ids))
-    items = list(db.scalars(stmt))
+    pages = [stmt.where(ShipmentItem.id.in_(ids)) for ids in chunked(body.ids)] if body.ids else [stmt]
+    items = [i for page in pages for i in db.scalars(page)]
     settings = request.app.state.settings
     changed = 0
     if body.action == "reanalyze":

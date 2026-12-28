@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
 # Instalação do AssetForge em UMA máquina (ex.: a 206), tudo em Docker. Execução MANUAL, na própria máquina.
 #
-#   ./scripts/install_single_node.sh standalone              # PostgreSQL local em Docker
-#   ./scripts/install_single_node.sh external-db             # PostgreSQL externo (edite ASSETFORGE_DATABASE_URL no .env)
+#   ./scripts/install_single_node.sh             # o banco é um SQL Server existente (edite ASSETFORGE_DATABASE_URL no .env)
 #   opções:  --no-ai   (só CPU: sem ComfyUI/worker Intel)    --no-start (só prepara .env e valida a configuração)
 #
 # Cria/usa apenas arquivos desta pasta e o projeto Compose "assetforge". NÃO altera drivers, NÃO usa sudo, NÃO toca em
 # outros containers/serviços da máquina (AI Stream Clipper etc.). Escrito e revisado, mas NÃO executado pelo autor.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-profile="${1:-}"; shift || true
-[[ "$profile" =~ ^(standalone|external-db)$ ]] || { echo "uso: $0 standalone|external-db [--no-ai] [--no-start]"; exit 2; }
 ai=1; start=1
 for a in "$@"; do case "$a" in --no-ai) ai=0;; --no-start) start=0;; *) echo "opção desconhecida: $a"; exit 2;; esac; done
 
@@ -23,8 +20,7 @@ setvar() { # setvar CHAVE VALOR  (substitui a linha CHAVE= no .env)
 }
 
 if [[ ! -f .env ]]; then
-  cp "deployment/${profile}.env.example" .env; chmod 600 .env
-  [[ "$profile" == standalone ]] && setvar POSTGRES_PASSWORD "$(gen 32)"
+  cp deployment/single-node.env.example .env; chmod 600 .env
   setvar ASSETFORGE_SECRET_KEY "$(gen 48)"
   admin_pw="$(gen 20)"; setvar ASSETFORGE_ADMIN_PASSWORD "$admin_pw"
   t_cpu="enr_$(gen 40)"; t_gpu="enr_$(gen 40)"
@@ -43,12 +39,12 @@ if (( ai )); then
   else
     echo "AVISO: nenhum /dev/dri/renderD* — sem GPU Intel utilizável. Use --no-ai ou carregue o driver (ação do administrador)."; exit 3
   fi
-  setvar COMPOSE_PROFILES "${profile},ai"
+  setvar COMPOSE_PROFILES "ai"
 else
-  setvar COMPOSE_PROFILES "${profile}"; setvar RENDER_GID "0"
+  setvar COMPOSE_PROFILES ""; setvar RENDER_GID "0"
 fi
 
-if [[ "$profile" == external-db ]] && grep -q "HOST_DO_BANCO\|SENHA@" .env; then
+if grep -q "HOST_DO_BANCO\|SENHA@" .env; then
   echo "Edite .env: ASSETFORGE_DATABASE_URL (banco/usuário exclusivos; veja scripts/db/create_assetforge_db.sql) e rode de novo."; exit 4
 fi
 

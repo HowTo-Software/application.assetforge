@@ -7,11 +7,10 @@
 #
 # apply:
 #   1. creates <folder>/assets and <folder>/backups on the share and the Docker volumes assetforge-nas-assets (uid 10001, the
-#      API user) and assetforge-nas-backups;
+#      API user) and assetforge-nas-backups (for your own copies: the database is backed up by its SQL Server);
 #   2. stops only the API, copies its current assets volume into the NAS volume and compares file count and bytes;
 #   3. recreates only the API with the compose files it was started with plus nas.override.yml, and waits for it to be healthy.
-#      Any failure puts the API back on the local volume, which is never changed (remove it yourself once you are happy);
-#   4. installs ~/bin/assetforge-db-backup.sh (scripts/backup_db_to_volume.sh), runs it once and adds a 03:15 cron entry.
+#      Any failure puts the API back on the local volume, which is never changed (remove it yourself once you are happy).
 set -euo pipefail
 MODE=${1:-plan}; UNC=${2:?usage: nas_storage.sh plan|apply //nas/share/folder [credentials-file] [overrides-dir]}
 CRED=${3:-/tmp/af_nas}; OVR=${4:-$HOME/assetforge-phase3}
@@ -77,9 +76,3 @@ done
 [[ "$st" == healthy || "$st" == running ]] || back_local "API not healthy ($st)"
 docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/storage"}}{{.Name}}{{end}}{{end}}' "$API" | grep -qx "$NAS_ASSETS" || back_local "API is not on $NAS_ASSETS"
 say "API is $st on $NAS_ASSETS"; [[ "$cur" != "$NAS_ASSETS" ]] && say "the old local volume $cur is untouched: remove it once you are happy"
-
-mkdir -p "$HOME/bin"; install -m 755 "$HERE/scripts/backup_db_to_volume.sh" "$HOME/bin/assetforge-db-backup.sh"
-"$HOME/bin/assetforge-db-backup.sh" "$NAS_BACKUPS" 30
-line="15 3 * * * $HOME/bin/assetforge-db-backup.sh $NAS_BACKUPS 30 >> $HOME/assetforge-db-backup.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'assetforge-db-backup.sh' || true; echo "$line" ) | crontab -
-say "nightly database backup at 03:15 into $UNC/backups/db (30 kept)"

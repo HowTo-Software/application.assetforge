@@ -15,7 +15,7 @@ pytest                                   # backend: unit + integration (SQLite)
 cd apps/dashboard && npm test            # Vitest
 cd apps/dashboard && npx playwright test # browser end-to-end (starts tests/e2e/stack.py)
 ```
-Set `ASSETFORGE_TEST_PG_URL` to run the suite against PostgreSQL. Tests that need Blender or real GPUs are skipped or use clearly marked
+Set `ASSETFORGE_TEST_MSSQL_URL` (a disposable SQL Server and a login that may create databases) to run the suite against SQL Server; CI does. Tests that need Blender or real GPUs are skipped or use clearly marked
 simulated servers; a feature must not be described as validated on the strength of a simulation.
 
 ## Conventions

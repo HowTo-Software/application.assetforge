@@ -1,7 +1,7 @@
 # 2. Architecture
 
 ```
- Browser ──HTTP/SSE──▶  API (FastAPI) ──SQL──▶ PostgreSQL (SQLite in dev/tests)
+ Browser ──HTTP/SSE──▶  API (FastAPI) ──SQL──▶ SQL Server (SQLite in dev/tests)
  AI agent ─HTTP────▶     │  scheduler + reaper (inside the API process)
                          │  storage: assets/<id>/v<n>/…  (local disk or volume)
         ▲ lease / heartbeat / events / upload (HTTP, one token per worker)

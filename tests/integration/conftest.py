@@ -1,4 +1,4 @@
-"""Fixtures: a real FastAPI app on a real database (SQLite file by default, PostgreSQL if provided) and a
+"""Fixtures: a real FastAPI app on a real database (SQLite file by default, SQL Server if provided) and a
 protocol-level fake worker that talks to the same HTTP endpoints the real worker uses."""
 
 from __future__ import annotations
@@ -10,17 +10,51 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from assetforge_api.config import Settings
+from assetforge_api.db import Base
 from assetforge_api.main import create_app
 from assetforge_export.pipeline import run_building_job
 from fastapi.testclient import TestClient
 
 ADMIN_PW = "test-admin-password-1"
+# URL of a DISPOSABLE server with a login that may create databases, e.g.
+# mssql+pyodbc://sa:...@localhost:1433/master?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes
+MSSQL_SERVER = os.environ.get("ASSETFORGE_TEST_MSSQL_URL")
+MSSQL_DATABASE = f"AssetForgeTest_{uuid.uuid4().hex[:8]}"
+mssql_url = sa.make_url(MSSQL_SERVER).set(database=MSSQL_DATABASE).render_as_string(hide_password=False) if MSSQL_SERVER else None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _mssql_database():
+    if not mssql_url:
+        yield
+        return
+    import pyodbc
+
+    pyodbc.pooling = False  # a pooled connection would keep the database in use when it is dropped
+    server = sa.create_engine(MSSQL_SERVER, isolation_level="AUTOCOMMIT")
+    with server.connect() as c:
+        c.exec_driver_sql(f"CREATE DATABASE [{MSSQL_DATABASE}] COLLATE Latin1_General_100_CS_AS_SC")
+        c.exec_driver_sql(f"ALTER DATABASE [{MSSQL_DATABASE}] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE")
+    yield
+    with server.connect() as c:
+        c.exec_driver_sql(f"ALTER DATABASE [{MSSQL_DATABASE}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE")
+        c.exec_driver_sql(f"DROP DATABASE [{MSSQL_DATABASE}]")
+    server.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _empty_database(_mssql_database):
+    yield
+    if mssql_url:
+        eng = sa.create_engine(mssql_url)
+        Base.metadata.drop_all(eng)
+        eng.dispose()
 
 
 def make_settings(tmp_path: Path, **over) -> Settings:
-    pg = os.environ.get("ASSETFORGE_TEST_PG_URL")
-    db = pg or f"sqlite:///{(tmp_path / 'db.sqlite3').as_posix()}"
+    db = mssql_url or f"sqlite:///{(tmp_path / 'db.sqlite3').as_posix()}"
     base = dict(env="test", database_url=db, storage_root=tmp_path / "storage", secret_key="k" * 40,
                 admin_password=ADMIN_PW, lease_seconds=30, retry_backoff_seconds=0, default_max_attempts=2)
     base.update(over)
@@ -31,17 +65,7 @@ def make_settings(tmp_path: Path, **over) -> Settings:
 def app(tmp_path):
     a = create_app(make_settings(tmp_path), start_reaper=False)
     yield a
-    if os.environ.get("ASSETFORGE_TEST_PG_URL"):
-        from assetforge_api.db import Base
-
-        a.state.db.engine.dispose()
-        import sqlalchemy as sa
-
-        eng = sa.create_engine(a.state.db.engine.url)
-        Base.metadata.drop_all(eng)
-        eng.dispose()
-    else:
-        a.state.db.dispose()
+    a.state.db.dispose()
 
 
 @pytest.fixture

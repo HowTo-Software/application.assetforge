@@ -8,11 +8,12 @@
 
 ## Backup e restauração
 ```bash
-./scripts/backup.sh [--with-models]      # banco, assets, estado dos workers, cópia do .env  → backups/<data-hora>/ (modo 700)
-./scripts/restore.sh backups/<data-hora> # DESTRUTIVO: substitui o banco e os assets (pede confirmação)
+./scripts/backup.sh [--with-models]      # assets, estado dos workers, cópia do .env; o banco no servidor dele  → backups/<data-hora>/ (modo 700)
+./scripts/restore.sh backups/<data-hora> # DESTRUTIVO: substitui os assets (pede confirmação)
 ```
 Os pesos dos modelos ficam de fora por padrão (dezenas de GB, baixáveis de novo com SHA-256). O backup contém segredos: proteja-o.
-O `restore.sh` confere o `SHA256SUMS` primeiro e, com banco externo, restaura somente no banco dedicado do AssetForge.
+O `restore.sh` confere o `SHA256SUMS` primeiro. O banco não fica nessa pasta: o `backup.sh` grava `AssetForge_predeploy.bak` na pasta de backup
+do próprio SQL Server, e quem administra o banco o restaura (ou um dos backups regulares do servidor) antes de rodar o `restore.sh`.
 
 ## Ciclo de vida do worker
 * Cadastre, gire e revogue tokens no painel. Só um hash fica no servidor; um token perdido precisa ser substituído.
@@ -37,10 +38,7 @@ A API pode guardar os assets num compartilhamento SMB/CIFS (`deployment/docker-c
 só a API para. `scripts/ops/nas_storage.sh plan|apply //<nas>/<compartilhamento>/<pasta>` faz a mudança num nó em produção: cria
 `<pasta>/assets` e `<pasta>/backups` e os volumes `assetforge-nas-assets` / `assetforge-nas-backups` (a senha SMB fica só nas
 opções do volume, nunca no `.env`). Para só a API, copia e compara os assets e sobe a API no NAS; em qualquer falha volta para o
-volume local, que não é alterado. Também agenda `scripts/backup_db_to_volume.sh` todas as noites (03:15, 30 dumps em
-`<pasta>/backups/db`, só guardado se o `pg_dump` terminou e o `pg_restore` o lê por inteiro). `backup.sh` e `restore.sh` usam o volume que a API realmente monta.
-Para restaurar um desses dumps:
-`docker run --rm -v assetforge-nas-backups:/b:ro alpine cat /b/db/<arquivo>.dump | docker exec -i assetforge-postgres-1 pg_restore -U assetforge -d assetforge --clean --if-exists --no-owner`.
+volume local, que não é alterado. `backup.sh` e `restore.sh` usam o volume que a API realmente monta.
 
 ## Logs e diagnóstico
 `docker logs <contêiner>` para cada serviço. Os logs dos jobs e os eventos de etapa estão no painel. O log de auditoria registra logins e

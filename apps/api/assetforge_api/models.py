@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, JSONType, UTCDateTime, utcnow
@@ -91,7 +91,7 @@ class Job(Base):
     depends_on: Mapped[list] = mapped_column(JSONType, default=list)
     has_deps: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     retry_of: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    idempotency_key: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)
@@ -117,7 +117,9 @@ class Job(Base):
     batch: Mapped[Batch | None] = relationship(back_populates="jobs")
     attempt_rows: Mapped[list[JobAttempt]] = relationship(back_populates="job", order_by="JobAttempt.attempt_no")
 
-    __table_args__ = (Index("ix_jobs_dispatch", "status", "priority", "created_at"),)
+    __table_args__ = (Index("ix_jobs_dispatch", "status", "priority", "created_at"),
+                      # filtered: SQL Server would treat two jobs without a key as duplicates
+                      Index("uq_jobs_idempotency_key", "idempotency_key", unique=True, mssql_where=text("idempotency_key IS NOT NULL")))
 
 
 class JobAttempt(Base):
@@ -282,7 +284,7 @@ class UploadSession(Base):
     __tablename__ = "upload_sessions"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: new_id("upl_"))
     filename: Mapped[str] = mapped_column(String(255))
-    size: Mapped[int] = mapped_column(Integer().with_variant(BigInteger(), "postgresql"))
+    size: Mapped[int] = mapped_column(BigInteger)
     chunk_size: Mapped[int] = mapped_column(Integer)
     total_chunks: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(String(64), default="")  # declared whole-file digest (optional)
