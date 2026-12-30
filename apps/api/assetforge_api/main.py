@@ -8,17 +8,20 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
+from assetforge_contract import logs
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, select
 
-from .ai.router import ensure_gateway_key
+from . import __version__, memory, shipment_import
+from .ai.vision import VisionJobs
 from .config import Settings, get_settings
 from .db import Database, utcnow
 from .models import ArtProfile, EnrollmentToken, Event, User
-from .routers import ai, assets, auth, jobs, references, shipments, system, uploads, vision, workers
+from .observability import LogControl, RequestLog
+from .routers import ai, assets, auth, diagnostics, jobs, references, shipments, system, uploads, vision, workers
 from .scheduler import reap
 from .security import LoginThrottle, hash_password, hash_token
 from .storage import Storage
@@ -58,30 +61,39 @@ def bootstrap(db: Database, settings: Settings) -> None:
 
 async def reaper_loop(app: FastAPI) -> None:
     settings: Settings = app.state.settings
+    state = app.state.reaper
+    state["running"] = True
     grace_until = utcnow() + timedelta(seconds=settings.lease_seconds)  # let workers re-attach after an API restart
     last_prune = utcnow()
     while True:
         try:
             now = utcnow()
 
-            def work() -> None:
+            prune = (now - last_prune).total_seconds() > 3600
+
+            def work() -> None:  # in a thread: the event loop keeps answering while the database or the disk is slow
                 with app.state.db.session() as s:
                     reap(s, settings, now, allow_abandon=now >= grace_until)
+                    if prune:
+                        s.execute(delete(Event).where(Event.ts < now - timedelta(days=2)))
+                        s.commit()
+                if prune:
+                    uploads.prune_uploads(app)
 
             await asyncio.get_running_loop().run_in_executor(None, work)
-            if (now - last_prune).total_seconds() > 3600:
+            if prune:
                 last_prune = now
-                with app.state.db.session() as s:
-                    s.execute(delete(Event).where(Event.ts < now - timedelta(days=2)))
-                    s.commit()
-                uploads.prune_uploads(app)
-        except Exception:  # noqa: BLE001 - the loop must survive transient DB errors
+            state.update(last_ok=utcnow(), error="")
+        except Exception as exc:  # noqa: BLE001 - the loop must survive transient DB errors
+            state["error"] = f"{type(exc).__name__}: {exc}"[:500]
             log.exception("reaper iteration failed")
         await asyncio.sleep(settings.reaper_interval_seconds)
 
 
 def create_app(settings: Settings | None = None, *, start_reaper: bool = True) -> FastAPI:
     settings = settings or get_settings()
+    log_memory = logs.LogMemory()
+    logs.setup_logging("assetforge-api", settings.log_level, settings.log_json, log_memory)
     db = Database(settings.database_url, settings.db_pool_size, settings.db_max_overflow, settings.db_pool_timeout)
     secret = settings.resolved_secret()
     bootstrap(db, settings)
@@ -89,16 +101,16 @@ def create_app(settings: Settings | None = None, *, start_reaper: bool = True) -
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(reaper_loop(app)) if start_reaper else None
-        with db.session() as session:  # the gateway in the environment becomes the managed "litellm" key of the pool
-            ensure_gateway_key(session, settings, secret)
-        shipments.resume_interrupted(app)
+        shipment_import.resume_interrupted(app)
+        log.info("api started", extra={"version": __version__, "env": settings.env, "database": db.dialect,
+                                       "gateway": settings.llm_gateway_configured, "memory": memory.enabled(settings)})
         yield
         if task:
             task.cancel()
         app.state.import_pool.shutdown(wait=False, cancel_futures=True)
         db.dispose()
 
-    app = FastAPI(title="AssetForge API", version="0.4.0", lifespan=lifespan,
+    app = FastAPI(title="AssetForge API", version=__version__, lifespan=lifespan,
                   description="Self-hosted distributed game asset generation. Integration API for the dashboard, "
                               "workers and AI agents (no arbitrary code or shell execution is exposed).",
                   openapi_url="/api/openapi.json", docs_url="/api/docs", redoc_url=None)
@@ -109,11 +121,18 @@ def create_app(settings: Settings | None = None, *, start_reaper: bool = True) -
     app.state.throttle = LoginThrottle(settings.login_max_failures)
     app.state.import_pool = ThreadPoolExecutor(max_workers=max(1, settings.import_workers), thread_name_prefix="import")
 
+    app.state.log_memory = log_memory
+    app.state.log_control = LogControl(settings.log_level)
+    app.state.reaper = {"running": False, "last_ok": None, "error": ""}
+    app.state.vision_jobs = VisionJobs()
+
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
-                           allow_methods=["*"], allow_headers=["*"])
+                           allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Request-ID"])
+    app.add_middleware(RequestLog)  # last added = outermost: it also sees what the others answer
     for r in (auth.router, workers.admin_router, workers.worker_router, jobs.router, assets.router, references.router,
-              references.worker_router, uploads.router, shipments.router, system.router, vision.router, ai.router, ai.worker_router):
+              references.worker_router, uploads.router, shipments.router, system.router, vision.router, ai.router, ai.worker_router,
+              diagnostics.router):
         app.include_router(r, prefix="/api/v1")
 
     if settings.dashboard_dir and settings.dashboard_dir.is_dir():

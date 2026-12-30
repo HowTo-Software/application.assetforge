@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark: cloud AI agent (via the LiteLLM gateway) vs Qwen2.5-VL (local) vs the hand-written kit specs, side by side.
+"""Benchmark: cloud AI agent (via the HTS AI Gateway) vs Qwen2.5-VL (local) vs the hand-written kit specs, side by side.
 
     set ASSETFORGE_LLM_GATEWAY_URL=... and ASSETFORGE_LLM_GATEWAY_KEY=...   (read from the environment only; never printed, never written)
     python scripts/ai/benchmark_cloud.py --out reports_out/cloud_bench \
@@ -26,7 +26,8 @@ for d in ("apps/api", "generators/procedural", "generators/vision", "pipeline/ex
           "packages/asset-contract", "generators/mesh", "generators/intel_ai"):
     sys.path.insert(0, str(ROOT / d))
 
-from assetforge_api.ai.providers import make_provider, pick_model  # noqa: E402
+from assetforge_api.ai import gateway  # noqa: E402
+from assetforge_api.config import get_settings  # noqa: E402
 from assetforge_export.agent_pipeline import _render, run_agent_job  # noqa: E402
 from assetforge_procedural.house import ARCHETYPES, generate_house  # noqa: E402
 from assetforge_vision import llm_spec  # noqa: E402
@@ -58,11 +59,10 @@ def main() -> int:
     ap.add_argument("--target", type=float, default=8.0)
     ap.add_argument("--judge", action="store_true")
     args = ap.parse_args()
-    key, url = os.environ.get("ASSETFORGE_LLM_GATEWAY_KEY", ""), os.environ.get("ASSETFORGE_LLM_GATEWAY_URL", "")
-    if not key or not url:
+    settings = get_settings()
+    if not gateway.configured(settings):
         sys.exit("set ASSETFORGE_LLM_GATEWAY_URL and ASSETFORGE_LLM_GATEWAY_KEY in the environment")
-    prov = make_provider("litellm", key, url)
-    model = args.model or pick_model("litellm", [m["name"] for m in prov.list_models()]) or sys.exit("no AssetForge alias for this key")
+    model = args.model or settings.llm_gateway_vision_model
     blender = _blender()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -93,17 +93,17 @@ def main() -> int:
                 renders = [(base64.b64decode(b), "image/png") for b in body["renders_b64"]]
                 prompt, schema, images = llm_spec.critique_prompt(1, len(renders), body["spec"], body["iteration"]), llm_spec.CRITIQUE_SCHEMA, refs + renders
             t0 = time.monotonic()
-            r = prov.generate_json(model, llm_spec.SYSTEM, prompt, images, schema)
+            data, reply = gateway.chat_json(settings, llm_spec.SYSTEM, prompt, images, schema, model=model)
             stats["calls"] += 1
-            stats["tokens"] += r.total_tokens
+            stats["tokens"] += reply.total_tokens
             stats["seconds"] += time.monotonic() - t0
-            return {"data": r.data, "provider": "litellm", "model": model, "total_tokens": r.total_tokens}
+            return {"data": data, "provider": gateway.PROVIDER, "model": model, "total_tokens": reply.total_tokens}
 
         job = dict(asset_id=f"ast_bench_{name}"[:24], name=name, version=1, job_id=f"bench_{name}", job_type="agent.building", quality_profile="stylized_detailed",
                    formats=["glb"], thumbnail_size=256, thumbnail_samples=8,
                    params={"reference_ids": ["ref_000000000000"], "category": "house", "max_iterations": args.iterations, "target_score": args.target,
                            "texture_resolution": 1024})
-        row: dict = {"case": name, "image": str(img), "provider": "litellm", "model": model}
+        row: dict = {"case": name, "image": str(img), "provider": gateway.PROVIDER, "model": model}
         cloud_img = None
         try:
             run_agent_job(job, d / "agent_run", lambda e: print(e.get("message", ""), flush=True) if e.get("type") == "log" else None, ai,

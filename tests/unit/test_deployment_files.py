@@ -111,7 +111,7 @@ def test_dockerfile_copy_sources_exist():
             assert (ROOT / m.group(1)).exists(), (df, m.group(1))
 
 
-def test_ai_goes_only_through_the_litellm_gateway():
+def test_ai_goes_only_through_the_gateway():
     env = SERVICES["api"]["environment"]
     assert "ASSETFORGE_LLM_GATEWAY_URL" in env and "ASSETFORGE_LLM_GATEWAY_KEY" in env
     assert not any(k.startswith(("ASSETFORGE_VLM_", "ASSETFORGE_LLM_URL", "ASSETFORGE_LLM_MODEL")) or k == "ASSETFORGE_LLM_GATEWAY_ONLY" for k in env)

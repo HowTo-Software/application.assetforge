@@ -1,6 +1,6 @@
 """``agent.building``: cloud-AI assisted procedural modelling (analyse -> spec -> validate -> build -> render -> critique -> correct).
 
-The AI (reached ONLY through the API's worker proxy, which owns the keys) writes data in a fixed JSON schema; this module converts it to a
+The AI (reached ONLY through the API's worker proxy, which holds the gateway key) writes data in a fixed JSON schema; this module converts it to a
 ``HouseSpec``, validates it with the generator, builds it, renders review views in Blender and sends them back with the references so the AI
 can score the fidelity and return a corrected spec. The best-scored spec is exported with the normal building pipeline (same validation,
 textures, LOD, package). Nothing returned by the model is executed.
@@ -24,7 +24,7 @@ from assetforge_procedural.house import HouseSpec, generate_house
 from assetforge_vision import llm_spec
 
 from .glb import render_textures, write_glb
-from .pipeline import PipelineError, find_blender, run_building_job
+from .pipeline import PipelineError, QuotaWait, find_blender, run_building_job
 
 Emit = Callable[[dict], None]
 AiCall = Callable[[dict], dict]
@@ -32,12 +32,6 @@ AGENT_PLAN: list[tuple[str, float]] = [("ai_spec", 10), ("agent_loop", 45), ("ge
                                        ("textures", 5), ("export", 18), ("thumbnail", 7), ("validate_outputs", 3), ("package", 4)]
 REVIEW_VIEWS = "front_left,front_right,aerial"
 MAX_INLINE_WAIT_S = 90.0  # wait in place for short (per-minute) quota windows; longer waits re-queue the job
-
-
-class QuotaWait(PipelineError):
-    def __init__(self, message: str, retry_after_s: float | None) -> None:
-        super().__init__(message)
-        self.retry_after_s = retry_after_s
 
 
 def views_script() -> Path:

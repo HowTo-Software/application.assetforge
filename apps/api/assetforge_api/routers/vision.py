@@ -1,8 +1,4 @@
-"""Image -> house description with a vision model behind the LiteLLM gateway (the ``assetforge-vision`` alias).
-
-The API only forwards a validated reference image to the gateway and validates what comes back against a strict schema.
-Nothing the model writes is executed: it can only fill the fields of :class:`HouseDescription`.
-"""
+"""Image -> house description with the vision model of the HTS AI Gateway. The reading itself is in ``ai/vision.py``."""
 
 from __future__ import annotations
 
@@ -10,65 +6,19 @@ import logging
 import re
 from typing import Any
 
-from assetforge_vision.kits import route
 from assetforge_vision.mapper import description_to_spec, pick_base
-from assetforge_vision.schema import DescriptionError, HouseDescription, extract_json, parse_analysis, parse_description
+from assetforge_vision.schema import DescriptionError, parse_description
 from fastapi import APIRouter, Depends, HTTPException, Request
+from PIL import Image
 from pydantic import BaseModel, Field
 
-from ..ai import gateway
+from ..ai import gateway, vision
 from ..models import User
 from ..security import require_operator, require_viewer
 from .references import reference_path
 
 log = logging.getLogger("assetforge.vision")
 router = APIRouter(prefix="/vision", tags=["vision"])
-
-BASE_LABELS = {
-    "ref01": "Térrea com varanda (craftsman)", "ref02": "Sobrado de quatro águas", "ref03": "Meios níveis (tijolo + tábuas)",
-    "ref04": "Moderna de telhado inclinado", "ref05": "Sobrado de tijolo", "ref06": "Sobrado com varanda e garagem", "bungalow": "Bangalô moderno",
-}
-
-
-def _ref_size(request: Request, job: dict[str, Any]) -> tuple[int, int] | None:
-    """Pixel size of the image of an analysis (remembered in memory when it was submitted; lost on API restart, then simply unknown)."""
-    return getattr(request.app.state, "vision_sizes", {}).get(job.get("id"))
-
-
-def _services(request: Request) -> list[str]:
-    urls = gateway.vision_backends(request.app.state.settings)
-    if not urls:
-        raise HTTPException(503, "the vision AI is not enabled on this server (ASSETFORGE_LLM_GATEWAY_URL / ASSETFORGE_LLM_GATEWAY_KEY are empty)")
-    return urls
-
-
-def _gateway_jobs(request: Request) -> gateway.GatewayJobs:
-    return request.app.state.__dict__.setdefault("gateway_jobs", gateway.GatewayJobs())
-
-
-def _pick(request: Request) -> tuple[int, str]:
-    """The gateway, when it answers with our vision alias."""
-    for i, u in enumerate(_services(request)):
-        if gateway.status(request.app.state.settings)["ready"]:
-            return i, u
-    raise HTTPException(503, "the vision AI is not ready (check the LiteLLM gateway and its assetforge-vision alias)")
-
-
-def _describe_result(answer: str, image_size: tuple[int, int] | None = None) -> dict[str, Any]:
-    """Validate the raw model answer; on failure keep the answer so the person can still start from defaults."""
-    try:
-        raw = extract_json(answer)
-        analysis = parse_analysis(raw)
-        out: dict[str, Any] = dict(valid=True, category=analysis.category, subject=analysis.subject, isolated_object=analysis.isolated_object,
-                                   route=route(analysis, image_size))
-        if analysis.house is not None:
-            house_raw = raw.get("house") if isinstance(raw.get("house"), dict) else raw
-            base = pick_base(analysis.house)
-            out.update(description=analysis.house.to_dict(), base=base, base_label=BASE_LABELS.get(base, base),
-                       fields_missing=[k for k in HouseDescription().to_dict() if k not in house_raw])
-        return out
-    except DescriptionError as exc:
-        return dict(valid=False, error=str(exc))
 
 
 class DescribeIn(BaseModel):
@@ -82,52 +32,33 @@ class PreviewIn(BaseModel):
 
 @router.get("/status", dependencies=[Depends(require_viewer)])
 def status(request: Request) -> dict[str, Any]:
-    if not gateway.vision_backends(request.app.state.settings):
-        return dict(enabled=False, reason="IA de visão não habilitada neste servidor (configure o gateway LiteLLM)")
-    services = []
-    for i, _ in enumerate(_services(request)):
-        g = gateway.status(request.app.state.settings)
-        services.append(dict(index=i, ready=bool(g["ready"]), device="gateway", model=g.get("vision_model"), loaded=bool(g["ready"]), pending=0, error=g.get("reason")))
-    chosen = next((x for x in services if x["ready"]), None)
-    if chosen is None:
-        return dict(enabled=True, ready=False, services=services, reason=services[0].get("error") or "o gateway LiteLLM não está disponível")
-    return dict(enabled=True, ready=True, loaded=chosen["loaded"], model=chosen["model"], device=chosen["device"], pending=chosen["pending"], services=services, reason=None)
+    """Can images be read right now?"""
+    s = gateway.status(request.app.state.settings)
+    return {"enabled": s["configured"], "ready": s["ready"], "model": s.get("vision_model"), "reason": s["reason"]}
 
 
 @router.post("/describe", status_code=202)
 def describe(body: DescribeIn, request: Request, user: User = Depends(require_operator)) -> dict[str, Any]:
-    from PIL import Image
-
-    idx, _ = _pick(request)
-    png = reference_path(request, body.reference_id).read_bytes()
-    with Image.open(reference_path(request, body.reference_id)) as im:
-        sizes = request.app.state.__dict__.setdefault("vision_sizes", {})
-        jid = _gateway_jobs(request).submit(request.app.state.settings, png, "analysis")
-        sizes[f"{idx}.{jid}"] = im.size
-        for k in list(sizes)[:-200]:  # keep it small
-            sizes.pop(k, None)
-    log.info("vision analysis (gateway) started by %s for %s", user.username, body.reference_id)
-    return {"id": f"{idx}.{jid}", "status": "queued"}
+    settings = request.app.state.settings
+    state = gateway.status(settings)
+    if not state["ready"]:
+        raise HTTPException(503, state["reason"])
+    path = reference_path(request, body.reference_id)
+    with Image.open(path) as im:
+        size = im.size
+    jid = request.app.state.vision_jobs.submit(settings, path.read_bytes(), size)
+    log.info("vision analysis started", extra={"analysis": jid, "user": user.username, "reference": body.reference_id})
+    return {"id": jid, "status": "queued"}
 
 
 @router.get("/describe/{job_id}", dependencies=[Depends(require_viewer)])
 def describe_status(job_id: str, request: Request) -> dict[str, Any]:
-    m = re.fullmatch(r"(\d)\.(vis_[0-9a-f]{12})", job_id)
-    if not m:
+    if not re.fullmatch(r"vis_[0-9a-f]{12}", job_id):
         raise HTTPException(422, "invalid analysis id")
-    services = _services(request)
-    if int(m.group(1)) >= len(services):
-        raise HTTPException(404, "analysis not found")
-    j = _gateway_jobs(request).get(m.group(2))
-    if j is None:
+    job = request.app.state.vision_jobs.get(job_id)
+    if job is None:
         raise HTTPException(404, "analysis not found (the API may have restarted)")
-    j = dict(j)
-    j["id"] = job_id  # the service knows its own id; the API id also carries the service index
-    out: dict[str, Any] = dict(id=job_id, status=j["status"], started=j.get("started"), finished=j.get("finished"), error=j.get("error"))
-    if j["status"] == "succeeded":
-        res = j["result"]
-        out.update(seconds=res.get("seconds"), new_tokens=res.get("new_tokens"), raw_answer=res["answer"], **_describe_result(res["answer"], _ref_size(request, j)))
-    return out
+    return job
 
 
 @router.post("/preview", dependencies=[Depends(require_viewer)])
@@ -139,4 +70,5 @@ def preview(body: PreviewIn) -> dict[str, Any]:
     except (DescriptionError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     base = pick_base(desc)
-    return dict(valid=True, description=desc.to_dict(), base=base, base_label=BASE_LABELS.get(base, base), wings=len(spec.wings), features=[f.type for f in spec.features])
+    return {"valid": True, "description": desc.to_dict(), "base": base, "base_label": vision.BASE_LABELS.get(base, base), "wings": len(spec.wings),
+            "features": [f.type for f in spec.features]}

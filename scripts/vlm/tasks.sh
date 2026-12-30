@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Benchmark offline do Qwen2.5-VL em CPU (a API usa só o gateway LiteLLM). Rode na máquina, na pasta do projeto.
+# Benchmark offline do Qwen2.5-VL em CPU (a API usa só o HTS AI Gateway). Rode na máquina, na pasta do projeto.
 #   ./scripts/vlm/tasks.sh download [modelo]   baixa os pesos para o volume vlm-models (precisa de internet; 7B ~16 GB)
 #   ./scripts/vlm/tasks.sh benchmark ./pasta   mede tempo/RAM/CPU e acerto contra a verdade (pasta/<casa>/06_casa_finalizada.png)
 set -euo pipefail

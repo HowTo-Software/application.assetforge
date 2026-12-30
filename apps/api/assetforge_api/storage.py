@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 import shutil
+import threading
+import time
 from pathlib import Path
 
 ALLOWED_EXTENSIONS = {".glb", ".gltf", ".blend", ".fbx", ".png", ".json", ".zip", ".jpg"}
@@ -43,6 +45,8 @@ class Storage:
         self.staging = self.root / "staging"
         self.assets.mkdir(parents=True, exist_ok=True)
         self.staging.mkdir(parents=True, exist_ok=True)
+        self._used: tuple[float, int] | None = None
+        self._used_guard = threading.Lock()
 
     @staticmethod
     def _check_id(value: str) -> str:
@@ -76,5 +80,9 @@ class Storage:
         u = shutil.disk_usage(self.root)
         return u.total, u.free
 
-    def used_bytes(self) -> int:
-        return sum(f.stat().st_size for f in self.assets.rglob("*") if f.is_file())
+    def used_bytes(self, max_age_s: float = 300.0) -> int:
+        """Size of every asset. Walking the whole library is slow (it can be on a NAS), so the answer is kept for a few minutes."""
+        with self._used_guard:
+            if self._used is None or time.monotonic() - self._used[0] > max_age_s:
+                self._used = (time.monotonic(), sum(f.stat().st_size for f in self.assets.rglob("*") if f.is_file()))
+            return self._used[1]

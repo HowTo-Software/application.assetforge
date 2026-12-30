@@ -7,13 +7,15 @@ import json
 from datetime import timedelta
 
 from assetforge_contract import CATEGORY_BUDGETS, QUALITY_PROFILES, BuildingParams
-from assetforge_procedural import GENERATOR_ID, GENERATOR_VERSION, list_palettes
+from assetforge_procedural import GENERATOR_ID, GENERATOR_VERSION, list_palettes, plan
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from .. import __version__
+from ..ai import gateway
 from ..db import utcnow
 from ..models import ArtProfile, Asset, AuditLog, Event, Job, Preset, User, Worker
 from ..scheduler import worker_online
@@ -34,7 +36,7 @@ router = APIRouter(tags=["system"])
 @router.get("/health", tags=["health"])
 def health() -> dict:
     """Liveness: the process answers."""
-    return {"status": "ok"}
+    return {"status": "ok", "version": __version__}
 
 
 @router.get("/health/ready", tags=["health"])
@@ -131,13 +133,9 @@ def generators() -> list[dict]:
 
 @router.post("/plan", dependencies=[Depends(require_viewer)])
 def plan_from_text(body: PlanIn, request: Request) -> dict:
-    """Text description -> validated generator parameters (LiteLLM gateway if configured, deterministic rules otherwise)."""
-    from assetforge_procedural import plan
-
-    from ..ai import gateway
-
+    """Text description -> validated generator parameters (HTS AI Gateway if configured, deterministic rules otherwise)."""
     s = request.app.state.settings
-    via_gateway = gateway.configured(s)  # the LiteLLM gateway is the only AI the planner may use
+    via_gateway = gateway.configured(s)
     complete = (lambda system, prompt, schema: gateway.chat(s, system, prompt, max_tokens=900).text) if body.use_llm and via_gateway else None
     r = plan(body.description, complete=complete, label=s.llm_gateway_text_model)
     return {"params": r.params, "name": r.name, "source": r.source, "confidence": r.confidence, "matched": r.matched,

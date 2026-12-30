@@ -3,7 +3,7 @@
 Two interchangeable strategies, both producing a validated ``BuildingParams``:
 
 1. ``plan_with_rules``       - deterministic PT-BR/EN keyword parser. Always available, offline, no model needed.
-2. ``plan_with_completion``  - asks a language model through a text-completion callable (the API passes the LiteLLM
+2. ``plan_with_completion``  - asks a language model through a text-completion callable (the API passes the HTS AI
    gateway). The model is asked for JSON constrained to the BuildingParams schema; the answer is validated with
    pydantic (``extra=forbid``) so it can only ever select known parameters - it can never inject code or arbitrary
    fields. Any failure falls back to the rules planner.
@@ -184,7 +184,7 @@ SYSTEM_PROMPT = (
 
 
 def plan_with_completion(description: str, complete, label: str) -> PlanResult:
-    """Ask a model through a text-completion callable ``complete(system, prompt, schema) -> str`` (the LiteLLM gateway).
+    """Ask a model through a text-completion callable ``complete(system, prompt, schema) -> str`` (the HTS AI Gateway).
     The answer is validated against the strict schema, so nothing the model writes is used unchecked. Raises ValueError if it is unusable."""
     schema = BuildingParams.model_json_schema()
     try:
@@ -199,7 +199,7 @@ def plan_with_completion(description: str, complete, label: str) -> PlanResult:
 
 
 def plan(description: str, complete=None, label: str = "gateway") -> PlanResult:
-    """Use the LLM when a ``complete`` callable (the LiteLLM gateway) is given, otherwise (or on failure) the rules."""
+    """Use the LLM when a ``complete`` callable (the HTS AI Gateway) is given, otherwise (or on failure) the rules."""
     if complete is not None:
         try:
             return plan_with_completion(description, complete, label)

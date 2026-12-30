@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import mssql
+from ..ai import answers
 from ..db import chunked, utcnow
 from ..models import Asset, AssetVersion, Batch, Job, JobLog, User, Worker
 from ..scheduler import cancel_job, requirements_for
@@ -93,9 +94,7 @@ def create_job(db: Session, spec: JobCreate, user: User, settings, batch_id: str
                     alpha = image.getchannel("A") if "A" in image.getbands() else None
                     needs_matte = alpha is None or alpha.getextrema() == (255, 255)
     if spec.job_type == "agent.building":
-        from ..ai.router import get_ai_settings
-
-        ai_cfg = get_ai_settings(db)
+        ai_cfg = answers.get_ai_settings(db)
         if spec.params.get("max_iterations") is None:
             spec.params["max_iterations"] = int(ai_cfg["agent_iterations"])
         if spec.params.get("target_score") is None:

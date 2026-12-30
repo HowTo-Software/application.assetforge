@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Compare renders with the original reference through the LiteLLM gateway: the central key pool (inside the API
-container, --db) or ASSETFORGE_LLM_GATEWAY_URL + ASSETFORGE_LLM_GATEWAY_KEY from the environment.
+"""Compare renders with the original reference through the HTS AI Gateway (ASSETFORGE_LLM_GATEWAY_URL and _KEY in the environment). With
+--db, inside the API container, the answer is also cached and recorded in AssetForge's history.
 
     python ai_compare.py --ref ref.png --label "LOD0 15k" --views front_left=a.png front_right=b.png back=c.png aerial=d.png --out result.json [--db]
 """
@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
-for d in ("apps/api", "generators/vision", "/app/apps/api", "/app/generators/vision"):
+for d in ("apps/api", "generators/vision", "packages/asset-contract", "/app/apps/api", "/app/generators/vision", "/app/packages/asset-contract"):
     sys.path.insert(0, d)
 
-from assetforge_api.ai.providers import make_provider, pick_model  # noqa: E402
+from assetforge_api.ai import answers, gateway  # noqa: E402
+from assetforge_api.config import get_settings  # noqa: E402
 try:
     from assetforge_vision import compare  # noqa: E402
 except ImportError:  # running from a bare folder next to compare.py (e.g. a throw-away container)
@@ -34,7 +34,7 @@ def main() -> int:
     ap.add_argument("--label", required=True)
     ap.add_argument("--views", nargs="+", required=True, help="name=path ...")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--db", action="store_true", help="use the central AI pool inside the API container")
+    ap.add_argument("--db", action="store_true", help="cache and record the answer in the AssetForge database")
     ap.add_argument("--extra", default="")
     a = ap.parse_args()
     names, imgs = [], [(a.ref.read_bytes(), "image/png")]
@@ -45,34 +45,24 @@ def main() -> int:
     prompt = compare.compare_prompt(names, a.label, a.extra)
     started = time.monotonic()
     cached = False
-    if a.db:
-        from assetforge_api.ai.router import AiRejected, AiRouter, NoKeyAvailable
-        from assetforge_api.config import get_settings
-        from assetforge_api.db import Database
+    settings = get_settings()
+    try:
+        if a.db:
+            from assetforge_api.db import Database
 
-        settings = get_settings()
-        with Database(settings.database_url).session() as db:
-            try:
-                answer = AiRouter(db, settings.resolved_secret()).generate_json(
-                    "asset.visual_review", compare.SYSTEM, prompt, imgs, compare.COMPARE_SCHEMA,
-                    compare.PROMPT_VERSION,
-                )
-            except NoKeyAvailable as exc:
-                print("AI pool unavailable; consult central AI usage.", file=sys.stderr)
-                if exc.retry_at:
-                    print(f"Retry after {exc.retry_at.isoformat()}", file=sys.stderr)
-                return 75
-            except AiRejected:
-                print("The gateway rejected the evaluation; consult central AI usage.", file=sys.stderr)
-                return 1
-        model, tokens, data, cached = answer.model, answer.total_tokens, answer.data, answer.cached
-    else:
-        prov = make_provider("litellm", os.environ["ASSETFORGE_LLM_GATEWAY_KEY"], os.environ["ASSETFORGE_LLM_GATEWAY_URL"])
-        model = pick_model("litellm", [m["name"] for m in prov.list_models()])
-        if not model:
-            sys.exit("the gateway key lists neither assetforge-vision nor assetforge")
-        result = prov.generate_json(model, compare.SYSTEM, prompt, imgs, compare.COMPARE_SCHEMA)
-        tokens, data = result.total_tokens, result.data
+            with Database(settings.database_url).session() as db:
+                answer = answers.generate_json(db, settings, "asset.visual_review", compare.SYSTEM, prompt, imgs, compare.COMPARE_SCHEMA,
+                                               compare.PROMPT_VERSION)
+            model, tokens, data, cached = answer.model, answer.total_tokens, answer.data, answer.cached
+        else:
+            data, reply = gateway.chat_json(settings, compare.SYSTEM, prompt, imgs, compare.COMPARE_SCHEMA)
+            model, tokens = settings.llm_gateway_vision_model, reply.total_tokens
+    except answers.AiUnavailable as exc:
+        print(f"{exc}" + (f" (retry after {exc.retry_at.isoformat()})" if exc.retry_at else ""), file=sys.stderr)
+        return 75
+    except (answers.AiRejected, gateway.GatewayError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
     out = {"label": a.label, "model": model, "tokens": tokens, "cached": cached,
            "seconds": round(time.monotonic() - started, 1), **compare.clean(data)}
     a.out.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
