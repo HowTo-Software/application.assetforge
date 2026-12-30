@@ -51,4 +51,5 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | `ASSETFORGE_LLM_GATEWAY_TEXT_MODEL` | `str` | `"assetforge"` | Apelido do AssetForge no gateway para os modelos de texto. |
 | `ASSETFORGE_LLM_GATEWAY_TIMEOUT_S` | `float` | `Field(default=300.0, ge=5.0, le=900.0)` | Tempo limite de uma chamada ao gateway, em segundos. |
 | `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` | `int` | `Field(default=3072, ge=0, le=32768)` | Tokens somados ao limite de cada resposta, porque modelos de raciocínio pensam antes de responder. |
+| `ASSETFORGE_MEMORY_NETWORK` | `str` | (vazio) | Rede da Memória IA onde as revisões viram experiência sobre assets parecidos, pelo gateway acima e com a mesma chave. Vazio = desligado. |
 | `ASSETFORGE_DASHBOARD_DIR` | `Path / None` | `Field(default=None, description="Serve a built dashboard from this folder")` | Pasta com o painel compilado que a API serve. Vazio = só a API. |

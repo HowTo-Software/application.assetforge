@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   development and tests. The `standalone` profile and `scripts/backup_db_to_volume.sh` are gone: the SQL Server's own backups cover it.
 
 ### Added
+- Memória IA through the AI gateway: approving or rejecting an asset becomes experience, and the asset page shows what earlier reviews say
+  about the same category and engine. Only category, engine and numbers are sent. Off until `ASSETFORGE_MEMORY_NETWORK` is set.
 - Releases from GitHub Actions: tests on SQLite and SQL Server, images built on the self-hosted runner, approval, then a deploy with
   a database backup, health checks and automatic return to the previous release (`deployment/release/`, `.github/workflows/deploy.yml`).
 

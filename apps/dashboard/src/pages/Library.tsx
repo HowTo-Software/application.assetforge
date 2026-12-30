@@ -238,6 +238,14 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
   const [lod, setLod] = useState(0);
   const asset = useQuery({ queryKey: ["asset", id, version], queryFn: () => api<Asset>(`/assets/${id}${version ? `?version=${version}` : ""}`) });
   const a = asset.data;
+  const shown = a?.version_info?.version ?? a?.current_version;
+  const experience = useQuery({
+    queryKey: ["experience", id, shown],
+    queryFn: () => api<{ enabled: boolean; items: { summary: string; confirmed: boolean }[] }>(`/assets/${id}/experience?version=${shown}`),
+    enabled: !!shown,
+    staleTime: 120_000,
+    retry: false,
+  });
   const patch = useMutation({
     mutationFn: (b: Record<string, unknown>) => api(`/assets/${id}${version && b.review_status ? `?version=${version}` : ""}`, { method: "PATCH", json: b }),
     onSuccess: () => {
@@ -468,6 +476,16 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
         </table>
       )}
       <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "14px 0" }} />
+      {!!experience.data?.items.length && (
+        <section aria-label={t("Experiência com modelos parecidos")} style={{ marginBottom: 14 }}>
+          <strong>{t("Experiência com modelos parecidos")}</strong>
+          {experience.data.items.map((item) => (
+            <p key={item.summary} className="muted" style={{ margin: "6px 0 0" }}>
+              {item.summary} {!item.confirmed && <span className="chip">{t("não confirmada")}</span>}
+            </p>
+          ))}
+        </section>
+      )}
       <ErrorNote error={patch.error ?? regen.error} />
       <div className="row wrap">
         <button className={a.review_status === "approved" ? "primary" : ""} onClick={() => patch.mutate({ review_status: a.review_status === "approved" ? "pending" : "approved" })}>

@@ -83,6 +83,7 @@ DESCRIPTIONS = {
     "LLM_GATEWAY_TEXT_MODEL": ("AssetForge's alias on the gateway for text models.", "Apelido do AssetForge no gateway para os modelos de texto."),
     "LLM_GATEWAY_TIMEOUT_S": ("Time limit of one gateway call, in seconds.", "Tempo limite de uma chamada ao gateway, em segundos."),
     "LLM_GATEWAY_REASONING_TOKENS": ("Tokens added to every answer budget because reasoning models think before answering.", "Tokens somados ao limite de cada resposta, porque modelos de raciocínio pensam antes de responder."),
+    "MEMORY_NETWORK": ("Memória IA network where reviews become experience about similar assets, through the gateway above and with its key. Empty = off.", "Rede da Memória IA onde as revisões viram experiência sobre assets parecidos, pelo gateway acima e com a mesma chave. Vazio = desligado."),
     "DASHBOARD_DIR": ("Folder with the built dashboard that the API serves. Empty = API only.", "Pasta com o painel compilado que a API serve. Vazio = só a API."),
 }
 SECRETS = {"SECRET_KEY", "ADMIN_PASSWORD", "LLM_GATEWAY_KEY", "BOOTSTRAP_ENROLLMENT_TOKENS"}
