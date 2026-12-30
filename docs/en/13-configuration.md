@@ -51,4 +51,5 @@ Every setting is an environment variable with the prefix `ASSETFORGE_` (or a lin
 | `ASSETFORGE_LLM_GATEWAY_TEXT_MODEL` | `str` | `"assetforge"` | AssetForge's alias on the gateway for text models. |
 | `ASSETFORGE_LLM_GATEWAY_TIMEOUT_S` | `float` | `Field(default=300.0, ge=5.0, le=900.0)` | Time limit of one gateway call, in seconds. |
 | `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` | `int` | `Field(default=3072, ge=0, le=32768)` | Tokens added to every answer budget because reasoning models think before answering. |
+| `ASSETFORGE_MEMORY_NETWORK` | `str` | (empty) | Memória IA network where reviews become experience about similar assets, through the gateway above and with its key. Empty = off. |
 | `ASSETFORGE_DASHBOARD_DIR` | `Path / None` | `Field(default=None, description="Serve a built dashboard from this folder")` | Folder with the built dashboard that the API serves. Empty = API only. |

@@ -28,6 +28,7 @@ Acesso: **público** = sem login; **viewer / operator / admin** = papel mínimo 
 | `DELETE` | `/assets/{asset_id}` | operator | delete asset |
 | `GET` | `/assets` | viewer | list assets |
 | `GET` | `/assets/{asset_id}` | viewer | get asset |
+| `GET` | `/assets/{asset_id}/experience` | viewer | What earlier reviews say about assets of this category made with this engine (Memória IA). Advice only |
 | `GET` | `/assets/{asset_id}/files/{path:path}` | token | get file |
 | `GET` | `/assets/{asset_id}/package` | token | get package |
 | `PATCH` | `/assets/{asset_id}` | operator | patch asset |

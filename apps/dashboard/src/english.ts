@@ -1,5 +1,7 @@
 // English translations keyed by the original Portuguese UI messages.
 export const english: Readonly<Record<string, string>> = {
+  "Experiência com modelos parecidos": "Experience with similar models",
+  "não confirmada": "not confirmed",
   "Renderizar na máquina": "Render on machine",
   "Automático: a melhor máquina livre": "Automatic: the best free machine",
   "Qualquer uma das duas, a que estiver livre": "Either one, whichever is free",

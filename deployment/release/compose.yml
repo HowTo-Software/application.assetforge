@@ -26,6 +26,7 @@ services:
       FORWARDED_ALLOW_IPS: ${ASSETFORGE_PROXY:-127.0.0.1}  # only this proxy may state the client address (sign-in limits use it)
       ASSETFORGE_LLM_GATEWAY_URL: ${ASSETFORGE_LLM_GATEWAY_URL:-}
       ASSETFORGE_LLM_GATEWAY_KEY: ${ASSETFORGE_LLM_GATEWAY_KEY:-}
+      ASSETFORGE_MEMORY_NETWORK: ${ASSETFORGE_MEMORY_NETWORK:-}
       ASSETFORGE_LLM_GATEWAY_VISION_MODEL: ${ASSETFORGE_LLM_GATEWAY_VISION_MODEL:-assetforge-vision}
       ASSETFORGE_LLM_GATEWAY_TEXT_MODEL: ${ASSETFORGE_LLM_GATEWAY_TEXT_MODEL:-assetforge}
     volumes: ["assets:/data/storage", "/etc/assetforge/sql-server.pem:/tls/sql-server.pem:ro"]

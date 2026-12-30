@@ -8,7 +8,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from .. import memory
 from ..ai.router import AiRejected, AiRouter, NoKeyAvailable
 from ..models import Asset, AssetVersion, Job, User
 from ..schemas import AssetDeleteRequest, AssetPatch, DownloadRequest, asset_out
@@ -77,8 +78,8 @@ def get_asset(asset_id: str, version: int | None = None, db: Session = Depends(g
 
 
 @router.patch("/{asset_id}")
-def patch_asset(asset_id: str, body: AssetPatch, version: int | None = None, user: User = Depends(require_operator),
-                db: Session = Depends(get_db)) -> dict:
+def patch_asset(asset_id: str, body: AssetPatch, request: Request, tasks: BackgroundTasks, version: int | None = None,
+                user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
     a = db.scalar(select(Asset).where(Asset.id == asset_id).with_for_update())
     if not a:
         raise HTTPException(404, "asset not found")
@@ -86,9 +87,12 @@ def patch_asset(asset_id: str, body: AssetPatch, version: int | None = None, use
     selected = None
     if "review_status" in changes:
         selected = _version(db, asset_id, version, lock=True)
-        selected.manifest = {**selected.manifest, "art_review": {
-            "status": changes["review_status"], "reviewed_by": user.username,
-        }}
+        before, status = selected.manifest.get("art_review") or {}, changes["review_status"]
+        revision = before.get("revision", 0) + (status != before.get("status", "pending"))
+        selected.manifest = {**selected.manifest, "art_review": {"status": status, "reviewed_by": user.username, "revision": revision}}
+        settings = request.app.state.settings
+        if revision != before.get("revision", 0) and memory.enabled(settings):
+            tasks.add_task(memory.send, settings, memory.review_event(settings, a, selected, status, revision))
         if selected.version != a.current_version:
             changes = {k: v for k, v in changes.items() if k != "review_status"}
     for k, v in changes.items():
@@ -100,6 +104,15 @@ def patch_asset(asset_id: str, body: AssetPatch, version: int | None = None, use
     emit_event(db, "asset.updated", a.id, **{k: v for k, v in changes.items() if k != "tags"})
     db.commit()
     return asset_out(a, selected)
+
+
+@router.get("/{asset_id}/experience", dependencies=[Depends(require_viewer)])
+def get_experience(asset_id: str, request: Request, version: int | None = None, db: Session = Depends(get_db)) -> dict:
+    """What earlier reviews say about assets of this category made with this engine (Memória IA). Advice only."""
+    v = _version(db, asset_id, version)
+    settings = request.app.state.settings
+    return {"enabled": memory.enabled(settings),
+            "items": memory.experience(settings, v.asset.category, v.engine or v.asset.generator_id)}
 
 
 def _delete_assets(ids: list[str], request: Request, user: User, db: Session) -> dict:

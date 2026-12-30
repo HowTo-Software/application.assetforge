@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     llm_gateway_text_model: str = "assetforge"
     llm_gateway_timeout_s: float = Field(default=300.0, ge=5.0, le=900.0)
     llm_gateway_reasoning_tokens: int = Field(default=3072, ge=0, le=32768)  # added to every answer budget: reasoning models think first
+    # Memória IA through the same gateway and key: reviews become experience about similar assets (assetforge_api/memory.py). Empty = off.
+    memory_network: str = ""
 
     @property
     def llm_gateway_configured(self) -> bool:
