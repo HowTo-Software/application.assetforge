@@ -238,9 +238,11 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
   const [lod, setLod] = useState(0);
   const asset = useQuery({ queryKey: ["asset", id, version], queryFn: () => api<Asset>(`/assets/${id}${version ? `?version=${version}` : ""}`) });
   const a = asset.data;
+  const shown = a?.version_info?.version ?? a?.current_version;
   const experience = useQuery({
-    queryKey: ["experience", id, version],
-    queryFn: () => api<{ enabled: boolean; items: { summary: string; confirmed: boolean }[] }>(`/assets/${id}/experience${version ? `?version=${version}` : ""}`),
+    queryKey: ["experience", id, shown],
+    queryFn: () => api<{ enabled: boolean; items: { summary: string; confirmed: boolean }[] }>(`/assets/${id}/experience?version=${shown}`),
+    enabled: !!shown,
     staleTime: 120_000,
     retry: false,
   });

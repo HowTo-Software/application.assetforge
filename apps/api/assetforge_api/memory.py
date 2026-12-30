@@ -35,8 +35,10 @@ def topic(category: str, engine: str) -> list[str]:
 
 
 def review_event(settings, asset, version, status: str, revision: int) -> dict[str, Any]:
+    # The creation time tells a deleted and re-imported asset, which gets the same id and version numbers again, from the first one
     return {
-        "contract": "memoria.event/1", "id": f"assetforge-{asset.id}-v{version.version}", "revision": revision, "app": "assetforge",
+        "contract": "memoria.event/1", "id": f"assetforge-{asset.id}-v{version.version}-{version.created_at:%Y%m%d%H%M%S%f}",
+        "revision": revision, "app": "assetforge",
         "type": "feedback", "network": settings.memory_network.strip(), "topic": topic(asset.category, version.engine or asset.generator_id),
         "outcome": {"metrics": {"triangles": version.triangle_count}},
         "feedback": {"source": "human", "verdict": VERDICTS[status], "reasons": []},

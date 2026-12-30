@@ -75,6 +75,18 @@ def test_changing_a_review_corrects_the_same_event(forge, gateway):
     assert [(e["revision"], e["feedback"]["verdict"]) for e in events] == [(1, "approved"), (2, "rejected"), (3, "neutral")]
 
 
+def test_an_asset_imported_again_is_not_mistaken_for_the_deleted_one(forge, gateway):
+    review(forge, "approved")
+    with forge.app.state.db.session() as db:
+        db.delete(db.query(AssetVersion).filter_by(asset_id="ast_1").one())
+        db.flush()
+        db.add(AssetVersion(asset_id="ast_1", version=1, engine="Hunyuan3D 2", triangle_count=900, manifest={}))
+        db.commit()
+    review(forge, "rejected")
+    first, second = gateway.events()
+    assert first["id"] != second["id"] and second["revision"] == 1
+
+
 def test_only_review_changes_are_sent(forge, gateway):
     assert forge.patch("/api/v1/assets/ast_1", json={"favorite": True}).status_code == 200
     review(forge, "approved")
