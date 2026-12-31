@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api } from "../../api";
 import { useDialogs } from "../../components/dialogs";
 import { useLocale, type Translate } from "../../i18n";
@@ -12,6 +13,18 @@ export interface DeleteResult {
 
 export const REVIEW: Record<string, string> = { pending: "Pendente", approved: "Aprovado", rejected: "Rejeitado" };
 
+/**
+ * Assets being deleted while their page is open. That page must not ask for them again, although it stays for a moment after the deletion
+ * and the live event of the server can arrive before the answer.
+ */
+const leaving = new Set<string>();
+
+/** For the query of an asset page: false once its deletion has started. */
+export function useStillThere(id: string): () => boolean {
+  useEffect(() => () => void leaving.delete(id), [id]);
+  return () => !leaving.has(id);
+}
+
 /** Question + request shared by the grid and the detail panel. Deleting is permanent: the files leave the disk. */
 export function useDeleteAssets(onDone: (r: DeleteResult) => void) {
   const { t } = useLocale();
@@ -19,8 +32,13 @@ export function useDeleteAssets(onDone: (r: DeleteResult) => void) {
   const qc = useQueryClient();
   const deletion = useMutation({
     mutationFn: (ids: string[]) => api<DeleteResult>("/assets/delete", { method: "POST", json: { asset_ids: ids } }),
+    onMutate: (ids) => {
+      for (const id of ids) if (qc.getQueryCache().findAll({ queryKey: ["asset", id], type: "active" }).length) leaving.add(id);
+    },
+    onError: (_, ids) => ids.forEach((id) => leaving.delete(id)),
     onSuccess: (r) => {
-      onDone(r); // first: it leaves the page of a deleted asset, which must not be asked for again
+      for (const { id } of r.skipped) leaving.delete(id);
+      onDone(r);
       for (const id of r.deleted) qc.removeQueries({ queryKey: ["asset", id] });
       for (const key of ["assets", "summary"]) qc.invalidateQueries({ queryKey: [key] });
     },

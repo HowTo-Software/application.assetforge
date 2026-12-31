@@ -416,17 +416,28 @@ test.describe("Biblioteca", () => {
     await expect(page.locator(".panel-head").getByText("v1")).toBeVisible();
   });
 
-  test("apaga um asset só depois de confirmar", async ({ page, api }) => {
+  test("apaga um asset só depois de confirmar", async ({ page, api, allowed }) => {
     const id = await makeAsset(api, "Casa apagada");
     await signIn(page, api, `/library/${id}`);
     await page.getByRole("button", { name: "Apagar este modelo" }).click();
     await dialog(page).getByRole("button", { name: "Cancelar" }).click();
     await expect(page).toHaveURL(new RegExp(id));
     await page.getByRole("button", { name: "Apagar este modelo" }).click();
+    const refused: string[] = [];
+    page.on("response", (response) => { if (response.status() >= 400) refused.push(response.url()); });
+    // on a slow computer the page of the asset is still there when the deletion ends: it must not ask for it again
+    const browser = await page.context().newCDPSession(page);
+    await browser.send("Emulation.setCPUThrottlingRate", { rate: 20 });
     await dialog(page).getByRole("button", { name: "Apagar" }).click();
     await expect(page).toHaveURL(/\/library$/);
+    await expect(page.getByRole("button", { name: "Apagar este modelo" })).toHaveCount(0);
+    await browser.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     await page.getByLabel("Buscar assets").fill("Casa apagada");
     await expect(page.getByText("Nenhum asset encontrado.")).toBeVisible();
+    expect(refused).toEqual([]);
+    allowed.push(new RegExp(`^404 GET /api/v1/assets/${id}$`)); // asked on purpose now
+    await page.goBack();
+    await expect(page.getByText("Asset não encontrado.")).toBeVisible();
   });
 });
 

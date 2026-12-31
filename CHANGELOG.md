@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Passwords, keys and tokens inside JSON or a printed dict stayed readable in the logs and in Diagnostics.
+- Image readings and imports lost the request ID in their log lines.
+- The check *jobs with a compatible worker* ignored the chosen machine and the pinned worker.
+- On a slow computer, deleting the asset that was open still asked for it again.
+- On a phone, the menu did not open when the sidebar had been hidden on a wide screen.
+
 ## [0.5.0] - 2026-12-30
 
 ### Changed
