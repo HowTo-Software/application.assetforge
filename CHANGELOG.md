@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- NAS folders for the production release: `scripts/ops/add-nas-source.ps1` mounts one read-only on the host (SMB or NFS) and it stays
+  connected after every deploy. **`release/compose.yml` changed:** run it, or `setup.ps1`, before approving the next deploy.
+
+### Changed
+- Hank Assets always shows **Import from a NAS folder**: with none connected it says how to connect one, and a NAS that is not mounted
+  is shown as unavailable instead of as an empty folder.
+
+### Removed
+- The RTX 4090 / DGX Spark choice in Hank Assets and 3D Reconstruction: the best free machine takes each job. API clients can still
+  send `machines`.
+
 ### Fixed
 - Passwords, keys and tokens inside JSON or a printed dict stayed readable in the logs and in Diagnostics, also when
   the secret contains quotes and the JSON was quoted again.

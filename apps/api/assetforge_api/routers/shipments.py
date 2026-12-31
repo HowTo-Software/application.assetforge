@@ -173,7 +173,7 @@ def vision_models(request: Request) -> dict[str, Any]:
 @router.get("/sources", dependencies=[Depends(require_viewer)])
 def import_sources(request: Request) -> list[dict[str, Any]]:
     """Read-only folders this server can import from (ASSETFORGE_IMPORT_SOURCES)."""
-    return [{"name": n, "available": p.is_dir()} for n, p in folder_import.sources(request.app.state.settings).items()]
+    return [{"name": n, "available": folder_import.available(p)} for n, p in folder_import.sources(request.app.state.settings).items()]
 
 
 @router.get("/sources/{source}", dependencies=[Depends(require_viewer)])
@@ -183,6 +183,8 @@ def browse_source(source: str, request: Request, path: str = Query("", max_lengt
         return folder_import.browse(request.app.state.settings, source, path)
     except folder_import.SourceError as exc:
         raise HTTPException(404, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(503, f"the folder cannot be read now: {exc.strerror or type(exc).__name__}") from exc
 
 
 @router.post("/from-folder", status_code=202)

@@ -93,6 +93,15 @@ def test_release_is_hardened_and_pins_the_database_certificate():
     assert "Encrypt=strict" in url and "ServerCertificate=" in url and "TrustServerCertificate" not in url
 
 
+def test_release_reads_nas_folders_and_cannot_write_to_them():
+    api = RELEASE["api"]
+    nas = next(v for v in api["volumes"] if isinstance(v, dict) and v["target"] == "/data/sources")
+    assert nas["read_only"] is True and nas["bind"]["propagation"] == "rslave"  # a NAS mounted after the API started must show up
+    assert "ASSETFORGE_IMPORT_SOURCES" in api["environment"]
+    script = (DEP / "release" / "add-nas-source.sh").read_text(encoding="utf-8")
+    assert f"POINT={nas['source']}/$NAME" in script and f"$NAME={nas['target']}/$NAME" in script
+
+
 def test_no_secrets_or_hardcoded_addresses_in_deployment_files():
     for f in [p for p in DEP.rglob("*") if p.is_file()] + [ROOT / "scripts" / "install_single_node.sh"]:
         t = f.read_text(encoding="utf-8")

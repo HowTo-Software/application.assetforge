@@ -1,24 +1,34 @@
-# Lets AssetForge READ a NAS folder for "Hank Assets -> Import from a NAS folder" (images -> Hank Assets, meshes -> Library).
-# The share is mounted read-only into the API only (scripts/ops/nas_source.sh). Run after deploy-api.ps1, from the repo:
-#   powershell -ExecutionPolicy Bypass -File scripts\ops\add-nas-source.ps1 [-Share //192.168.1.170/CLONE-Z] [-Name clone-z]
+<#
+Lets the AssetForge release READ a NAS folder, for "Hank Assets -> Import from a NAS folder". Run it from a reviewed checkout, on an
+administrator's PC:
+
+    pwsh scripts/ops/add-nas-source.ps1 -App <host> -Share //<nas>/<share>[/<folder>] [-Name <name>]     # SMB
+    pwsh scripts/ops/add-nas-source.ps1 -App <host> -Share <nas>:/<export>[/<folder>] [-Name <name>]     # NFS
+
+It asks for the sudo password on the host and, for SMB, for a NAS user and password; those stay on the host. The work is done by
+deployment/release/add-nas-source.sh, which also installs the deploy files of this checkout. Safe to run again.
+#>
 param(
-  [string]$Central = "htsadmin@192.168.1.206",
-  [string]$Share   = "//192.168.1.170/CLONE-Z",
-  [string]$Name    = "clone-z"
+    [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9._-]+$')][string]$App,
+    [Parameter(Mandatory)][ValidatePattern('^(//[A-Za-z0-9._-]+/|[A-Za-z0-9._-]+:/)[A-Za-z0-9 ._/$-]+$')][string]$Share,
+    [ValidatePattern('^[a-z0-9][a-z0-9-]{0,30}$')][string]$Name = 'nas',
+    [ValidatePattern('^[A-Za-z0-9._-]+$')][string]$User = 'htsadmin'
 )
-$ErrorActionPreference = "Stop"
-$Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-function Native($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" } }
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Set-Location (Join-Path $PSScriptRoot '../..')
+if (git status --porcelain -- deployment/release) { throw 'Commit the changes in deployment/release first: the host gets the committed files.' }
 
-$tmp = Join-Path $env:TEMP "nas_source.sh"
-[IO.File]::WriteAllText($tmp, ([IO.File]::ReadAllText((Join-Path $Repo "scripts/ops/nas_source.sh"))).Replace("`r`n", "`n"))
-scp -q $tmp "${Central}:/tmp/nas_source.sh"; Native "scp"; Remove-Item $tmp
-ssh $Central "bash /tmp/nas_source.sh plan $Share $Name"; Native "plan"
-
-$user = Read-Host "NAS (SMB) username (DOMAIN\user works)"
-$sec = Read-Host "NAS (SMB) password" -AsSecureString
-$pass = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
-"username=$user`npassword=$pass" | ssh $Central "umask 077; tr -d '\r' > /tmp/af_nas"; Native "credentials upload"
-$pass = $null
-ssh -t $Central "bash /tmp/nas_source.sh apply $Share $Name; s=`$?; rm -f /tmp/nas_source.sh /tmp/af_nas; exit `$s"; Native "apply"
-Write-Host "OK  Hank Assets -> Import from a NAS folder -> $Name -> assets -> item-meshes" -ForegroundColor Green
+$tar = Join-Path ([IO.Path]::GetTempPath()) "assetforge-nas-$([guid]::NewGuid().ToString('N')).tar"
+try {
+    git archive --format=tar --output $tar HEAD deployment/release
+    ssh "$User@$App" 'rm -rf ~/assetforge-nas && mkdir -m 700 ~/assetforge-nas'
+    scp -q $tar "$User@${App}:assetforge-nas/files.tar"
+    ssh "$User@$App" 'cd ~/assetforge-nas && tar -xf files.tar'
+    ssh -t "$User@$App" "sudo bash ~/assetforge-nas/deployment/release/add-nas-source.sh $Name '$Share'"
+}
+finally {
+    $PSNativeCommandUseErrorActionPreference = $false
+    Remove-Item -Force $tar -ErrorAction SilentlyContinue
+    ssh -o BatchMode=yes "$User@$App" 'rm -rf ~/assetforge-nas'
+}

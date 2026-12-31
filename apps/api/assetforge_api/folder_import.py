@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import shutil
 import subprocess
 import uuid
@@ -42,12 +43,23 @@ def sources(settings) -> dict[str, Path]:
     return out
 
 
+def available(root: Path) -> bool:
+    """Whether a source can be read now. An empty folder cannot: that is what the mount point of a NAS that is not mounted looks like."""
+    try:
+        with os.scandir(root) as entries:
+            return next(entries, None) is not None
+    except OSError:
+        return False
+
+
 def resolve(settings, source: str, rel: str = "") -> Path:
     """The folder ``rel`` inside ``source``; refuses anything that would leave the source (``..``, absolute paths, links)."""
     roots = sources(settings)
     if source not in roots:
         raise SourceError(f"unknown import source {source!r}")
     root = roots[source].resolve()
+    if not available(root):
+        raise SourceError(f"import source {source!r} is empty or its NAS is not mounted")
     rel = (rel or "").replace("\\", "/").strip("/")
     parts = [p for p in rel.split("/") if p not in ("", ".")]
     if any(p == ".." for p in parts):

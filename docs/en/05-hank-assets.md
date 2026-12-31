@@ -7,7 +7,7 @@ Technical details and limits of the upload/import code are also in the historica
 
 ```
 drop images and/or archives ──▶ chunked upload ──▶ safe import ──▶ grouping into assets ──▶ vision AI reads each asset
-        ──▶ review (subject, description, engine, machine) ──▶ enqueue ──▶ one reconstruction job per asset ──▶ Library
+        ──▶ review (subject, description, engine) ──▶ enqueue ──▶ one reconstruction job per asset ──▶ Library
 ```
 
 1. **Drop files.** Loose images are packed in the browser into an uncompressed zip; archives go as they are.
@@ -25,8 +25,9 @@ drop images and/or archives ──▶ chunked upload ──▶ safe import ─�
 6. **Reading.** The vision service describes each asset: a free **subject** ("dog", "revolver", "motorbike"), a detailed
    **description** (colours, materials, parts) and a coarse tier. You can edit subject and description, or re-run the reading
    (`POST /shipments/{id}/reanalyze`).
-7. **Review and enqueue.** Pick the polygon budget, the reconstruction engine and the machine(s) (RTX 4090 and/or DGX Spark; none selected = automatic)
-   for the whole shipment or per item, then enqueue. Each asset becomes one `experimental.reconstruct` job.
+7. **Review and enqueue.** Pick the polygon budget and the reconstruction engine
+   for the whole shipment or per item, then enqueue. Each asset becomes one `experimental.reconstruct` job;
+   the scheduler sends it to the best free machine.
 
 ## No fixed categories
 You never choose "house / apartment / vehicle". The vision service answers open-ended (`task=identify`) and the system derives the
@@ -41,7 +42,6 @@ single-view).
 * **Polygon budget.** Every model is delivered **light**: at most **10,000 triangles** by default (Low poly 3,000 · Mid poly 10,000 ·
   Detailed 30,000 · or "no reduction"), chosen per shipment in the *Polygons* selector. See [Engines and AI](06-engines-and-ai.md#polygon-budget-the-low-poly-stage).
   The engine's dense mesh is used only as the source the light model is baked from, and is not stored unless you ask for it.
-* Choosing a machine does not bypass its limits (free RAM/VRAM, temperature).
 
 ## From the command line
 ```bash
@@ -57,8 +57,16 @@ gateway vision model reads them again and fills in *what it is*; it never queues
 `items_total`) and `POST /shipments/{id}/items/bulk {action, ids | all + status/q}`.
 
 ## Import from a NAS folder
-When the server has a read-only source (`ASSETFORGE_IMPORT_SOURCES`, set up by `scripts\ops\add-nas-source.ps1` →
-`scripts/ops/nas_source.sh`), Hank Assets shows **Import from a NAS folder**. Browse to a folder and import it, at any depth:
+An administrator connects the folder once, from a reviewed checkout on a PC (it asks for the sudo password and, for SMB, a NAS user):
+```powershell
+pwsh scripts/ops/add-nas-source.ps1 -App <host> -Share //<nas>/<share>[/<folder>] -Name <name>   # NFS: -Share <nas>:/<export>
+```
+The host mounts it read-only at `/mnt/assetforge-sources/<name>`, also after a restart, and it survives every deploy. Run it again to
+change it, or with another name to add one more. When the NAS is off, only the import is unavailable; if it was off while the host
+started, run `sudo mount -a` there afterwards. An install made with `docker-compose.yml` uses `scripts/ops/nas_source.sh` on the
+host instead.
+
+In Hank Assets → **Import from a NAS folder**, browse to a folder and import it, at any depth:
 **every picture becomes its own Hank Assets item** (named after its top folder when it is the only picture there, else
 `Folder - picture`; texture maps such as normal/roughness/albedo or anything under `textures/` are skipped), which the chosen gateway
 model reads and the queue builds in 3D (tick "Queue everything when reading finishes" to queue them all); the finished meshes (`.glb`, `.gltf`, `.obj`, `.fbx`) go straight to the

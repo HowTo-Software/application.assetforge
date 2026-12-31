@@ -37,7 +37,8 @@ Preparação única, a partir de um checkout revisado no PC do administrador (pe
 pwsh deployment/release/setup.ps1 -App <host> -Database <host> -Builder <host> -Proxy <host> -SqlCert <certificado fixado, no host App>
 ```
 Configurações e segredos são gerados em `/etc/assetforge/deploy.env` na máquina, inclusive a primeira senha do admin. Quando
-`assetforge-deploy` ou `release/compose.yml` mudam, o deploy para até o `setup.ps1` rodar de novo.
+`assetforge-deploy` ou `release/compose.yml` mudam, o deploy para até o `setup.ps1` rodar de novo. Conectar uma pasta do NAS
+([Hank Assets](05-hank-assets.md#importar-de-uma-pasta-do-nas)) também instala esses dois arquivos.
 
 ## Adicionar uma máquina com GPU
 1. Instale o driver NVIDIA, o Docker e o NVIDIA container toolkit. Confirme com `docker run --gpus all … nvidia-smi`.
@@ -54,7 +55,7 @@ Configurações e segredos são gerados em `/etc/assetforge/deploy.env` na máqu
 6. Confirme em **Workers** que o worker está online com a máquina e a VRAM corretas e rode um job de uma imagem.
 
 ## Escolha de máquina e limites
-Os jobs podem restringir `machines`; o scheduler só oferece o job a um worker cuja máquina (pela telemetria ou pelo nome) seja permitida.
+Clientes da API podem restringir um job a `machines` (o painel não: a melhor máquina livre o pega); o scheduler só oferece o job a um worker cuja máquina (pela telemetria ou pelo nome) seja permitida.
 Todo worker declara núcleos, RAM e VRAM reservados, janelas de horário e uma lista de processos a "ceder"; o scheduler só admite um job
 quando há folga. Trate máquinas compartilhadas de acordo: use reservas e janelas conservadoras em hosts que rodam outros serviços.
 

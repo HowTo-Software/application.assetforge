@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { referenceUrl, useDownloadToken } from "../../api";
-import { machinesLabel, type Machine } from "../../components/MachinePicker";
 import { useLocale } from "../../i18n";
-import { STATUS_LABEL, type EngineOption, type Item, type Shipment } from "./model";
+import { STATUS_LABEL, type EngineOption, type Item } from "./model";
 
-export function ItemCard({ item, shipment, engines, machinesAvailable, onPatch, layout = "card", picked = false, onPick }: {
-  item: Item; shipment: Shipment; engines: EngineOption[]; machinesAvailable?: Partial<Record<Machine, number>>; onPatch: (body: Record<string, unknown>) => void;
+export function ItemCard({ item, engines, onPatch, layout = "card", picked = false, onPick }: {
+  item: Item; engines: EngineOption[]; onPatch: (body: Record<string, unknown>) => void;
   layout?: "card" | "row"; picked?: boolean; onPick?: () => void;
 }) {
   const { t } = useLocale();
@@ -36,14 +35,6 @@ export function ItemCard({ item, shipment, engines, machinesAvailable, onPatch, 
       {engines.map((e) => <option key={e.id} value={e.id}>{e.id === "auto" ? `${t("Automática")}${item.effective_engine ? ` → ${engineLabel(item.effective_engine)}` : ""}` : e.label}</option>)}
     </select>
   );
-  const machineSelect = (
-    <select value={(item.machines ?? []).join(",")} aria-label={t("Máquina")} disabled={!editable} onChange={(e) => onPatch({ machines: e.target.value ? e.target.value.split(",") : [] })}>
-      <option value="">{t("Máquina: como a remessa")}{(shipment.options?.machines ?? []).length ? ` (${machinesLabel(shipment.options?.machines, t)})` : ""}</option>
-      <option value="4090">RTX 4090 {machinesAvailable ? `(${machinesAvailable["4090"] ?? 0})` : ""}</option>
-      <option value="spark">DGX Spark {machinesAvailable ? `(${machinesAvailable.spark ?? 0})` : ""}</option>
-      <option value="4090,spark">{machinesLabel(["4090", "spark"], t)}</option>
-    </select>
-  );
   const buttons = (
     <>
       <button className="ghost" disabled={!editable} onClick={() => setEditing(true)}>{t("Corrigir")}</button>
@@ -63,7 +54,6 @@ export function ItemCard({ item, shipment, engines, machinesAvailable, onPatch, 
           {a?.model && <span className="muted hank-ai">{t("Lido por {0}", a.model)}</span>}</td>
         <td><span className={`hank-state ${item.status}`}>{t(STATUS_LABEL[item.status] ?? item.status)}</span></td>
         <td>{engineSelect}</td>
-        <td>{machineSelect}</td>
         <td className="hank-row-actions">{!editing && buttons}</td>
       </tr>
     );
@@ -90,7 +80,7 @@ export function ItemCard({ item, shipment, engines, machinesAvailable, onPatch, 
           </>
         )}
         {item.error && <div className="muted hank-warn">⚠ {item.error}</div>}
-        {editable && !editing && <div className="hank-actions">{engineSelect}{machineSelect}{buttons}</div>}
+        {editable && !editing && <div className="hank-actions">{engineSelect}{buttons}</div>}
       </div>
     </article>
   );
