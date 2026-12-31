@@ -59,6 +59,10 @@ export const test = base.extend<{ api: Api; allowed: RegExp[] }>({
     page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
     page.on("console", (message) => { if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) problems.push(`console: ${message.text()}`); });
     page.on("response", (response) => { if (response.status() >= 400) problems.push(`${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`); });
+    page.on("requestfailed", (request) => {
+      const reason = request.failure()?.errorText ?? "";
+      if (reason !== "net::ERR_ABORTED") problems.push(`${reason} ${request.method()} ${new URL(request.url()).pathname}`); // aborted = the page was left
+    });
     await use(allowed);
     expect(problems.filter((problem) => !allowed.some((pattern) => pattern.test(problem)))).toEqual([]);
   }, { auto: true }],

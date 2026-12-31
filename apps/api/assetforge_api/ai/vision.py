@@ -5,6 +5,7 @@ The model only fills the fields of strict schemas; nothing it writes is executed
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 import time
@@ -103,7 +104,8 @@ class VisionJobs:
             for old in [k for k, j in self._jobs.items() if j["finished"] and time.time() - j["finished"] > JOB_KEEP_S]:
                 del self._jobs[old]
             self._jobs[jid] = {"id": jid, "status": "queued", "started": None, "finished": None, "error": None}
-        threading.Thread(target=self._run, args=(self._jobs[jid], settings, png, size), daemon=True, name=jid).start()
+        context = contextvars.copy_context()  # the lines of the thread keep the id of the request
+        threading.Thread(target=context.run, args=(self._run, self._jobs[jid], settings, png, size), daemon=True, name=jid).start()
         return jid
 
     @staticmethod

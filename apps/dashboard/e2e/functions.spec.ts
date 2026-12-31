@@ -143,6 +143,10 @@ test.describe("Moldura", () => {
     await menu(page).getByRole("link", { name: "Fila" }).click();
     await expect(page).toHaveURL(/\/queue$/);
     await expect(menu(page)).toBeHidden();
+    await page.evaluate(() => localStorage.setItem("assetforge.sidebar", "hidden")); // hidden on the desktop before
+    await page.reload();
+    await page.getByRole("button", { name: "Abrir o menu" }).click();
+    await expect(menu(page)).toBeInViewport();
     for (const [, path] of MENU) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

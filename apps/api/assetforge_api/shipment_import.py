@@ -9,6 +9,7 @@ job: this module only creates jobs, it never runs a model.
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import logging
 import os
@@ -108,16 +109,16 @@ def chosen_model(value: Any) -> str | None:
 
 
 def start(app, shipment_id: str, enqueue: bool = True) -> None:
-    """Run the pipeline in the import pool."""
-    app.state.import_pool.submit(run_pipeline, app, shipment_id, enqueue)
+    """Run the pipeline in the import pool. Its log lines keep the id of the request that started it."""
+    app.state.import_pool.submit(contextvars.copy_context().run, run_pipeline, app, shipment_id, enqueue)
 
 
 def _low_priority(settings) -> None:
     if settings.import_nice and hasattr(os, "setpriority") and hasattr(os, "PRIO_PROCESS"):
         try:
             os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), settings.import_nice)
-        except OSError:
-            pass
+        except OSError:  # only a courtesy to the other services
+            log.debug("the import keeps its normal priority", exc_info=True)
 
 
 def _set_progress(db: Session, shipment: Shipment, **values) -> None:

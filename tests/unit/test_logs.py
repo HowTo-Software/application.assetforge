@@ -14,10 +14,17 @@ def _record(message: str, *args, **extra) -> logging.LogRecord:
 @pytest.mark.parametrize("text", [
     "GET /events?token=eyJhbGciOiJI.eyJzdWIiOiJh.c2lnbmF0dXJl&x=1", "Authorization: Bearer abcdef123456", "mssql+pyodbc://sa:SuperSecret1@db/x",
     'password="SuperSecret1"', "key sk-assetforge-SuperSecret1",
+    '{"password":"SuperSecret1"}', "{'password': 'SuperSecret1'}", r'{"password": "a\"SuperSecret1"}', r'body "{\"client_secret\": \"SuperSecret1\"}"',
+    '{"access_token": "SuperSecret1 cut he', "Authorization: Basic SuperSecret1==", "SECRET_KEY=SuperSecret1",
 ])
 def test_secrets_are_removed(text):
     clean = logs.redact(text)
     assert "redacted" in clean and not any(s in clean for s in ("SuperSecret1", "abcdef123456", "eyJzdWIi"))
+
+
+def test_only_the_secret_leaves_a_json_body():
+    clean = logs.redact('{"user": "ana", "password": "SuperSecret1", "code": 401}')
+    assert "SuperSecret1" not in clean and '"user": "ana"' in clean and '"code": 401' in clean
 
 
 def test_ordinary_text_is_kept():
