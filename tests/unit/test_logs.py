@@ -22,6 +22,27 @@ def test_secrets_are_removed(text):
     assert "redacted" in clean and not any(s in clean for s in ("SuperSecret1", "abcdef123456", "eyJzdWIi"))
 
 
+@pytest.mark.parametrize("times_quoted", [1, 2, 3, 4])
+@pytest.mark.parametrize("secret", ["PART1-PART2", 'PART1"PART2', "PART1'PART2", 'PART1\\"PART2', 'PART1", "x": "PART2', "PART1\\PART2\\", "PART1 PART2, PART3"])
+def test_no_part_of_a_secret_is_left_however_often_it_was_quoted(secret, times_quoted):
+    text = {"password": secret, "code": 1}
+    printed = f"body {text!r}"
+    for _ in range(times_quoted):
+        text = json.dumps(text)
+    for clean in (logs.redact(f"body {text}"), logs.redact(printed), logs.redact(f"body {text}"[:-12])):
+        assert "redacted" in clean and "PART" not in clean, clean
+
+
+@pytest.mark.parametrize("times_quoted", [1, 2, 3, 4])
+@pytest.mark.parametrize("secret", ["", "PART1", "PART1\\", "PART1\\\\", 'PART1"', 'PART1\\"', '"PART1"PART2\\'])
+def test_what_surrounds_a_secret_stays_however_often_it_was_quoted(secret, times_quoted):
+    text = {"user": "ana", "password": secret, "code": "kept-1"}
+    for _ in range(times_quoted):
+        text = json.dumps(text)
+    clean = logs.redact(f"before {text} after")
+    assert "PART" not in clean and "ana" in clean and "kept-1" in clean and clean.endswith("after"), clean
+
+
 def test_only_the_secret_leaves_a_json_body():
     clean = logs.redact('{"user": "ana", "password": "SuperSecret1", "code": 401}')
     assert "SuperSecret1" not in clean and '"user": "ana"' in clean and '"code": 401' in clean
