@@ -464,7 +464,18 @@ test.describe("Hank Assets", () => {
     expect(await image.getAttribute("src")).not.toContain(api.token);
   });
 
-  test("corrige, exclui, inclui e escolhe motor e máquina de um item", async ({ page, api }) => {
+  test("diz como conectar o NAS e quando ele não está montado", async ({ page, api }) => {
+    let sources: unknown[] = [];
+    await page.route("**/api/v1/shipments/sources", (route) => route.fulfill({ json: sources }));
+    await signIn(page, api, "/hank");
+    await expect(page.getByText(/Nenhuma pasta do NAS está conectada/)).toBeVisible();
+    sources = [{ name: "nas", available: false }];
+    await page.reload();
+    await expect(page.getByText(/o NAS não está montado no servidor/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Importar esta pasta" })).toBeDisabled();
+  });
+
+  test("corrige, exclui, inclui e escolhe o motor de um item", async ({ page, api }) => {
     await signIn(page, api, "/hank");
     await importFolder(page, "Itens editados");
     const item = items(page).first();
@@ -474,8 +485,6 @@ test.describe("Hank Assets", () => {
     await expect(page.getByText("cofre antigo")).toBeVisible();
     await item.getByLabel("IA do 3D").selectOption("pixal3d-sv");
     await expect(item.getByLabel("IA do 3D")).toHaveValue("pixal3d-sv");
-    await item.getByLabel("Máquina").selectOption("spark");
-    await expect(item.getByLabel("Máquina")).toHaveValue("spark");
     await item.getByRole("button", { name: "Excluir" }).click();
     await expect(items(page)).toHaveCount(1);
     await page.getByRole("button", { name: /^Excluídos/ }).click();
@@ -535,8 +544,6 @@ test.describe("Hank Assets", () => {
     await expect(detail.getByLabel("IA do 3D para todos")).toHaveValue("trellis2-gguf");
     await detail.getByLabel("Polígonos para todos").selectOption("30000");
     await expect(detail.getByLabel("Polígonos para todos")).toHaveValue("30000");
-    await detail.getByLabel(/RTX 4090/).first().click();
-    await expect(detail.getByLabel(/RTX 4090/).first()).toBeChecked();
     await detail.getByRole("button", { name: "Gerar modelos 3D" }).click();
     await expect(detail.getByRole("link", { name: "Ver a fila" })).toBeVisible();
     await detail.getByRole("button", { name: "Cancelar" }).click();
@@ -557,7 +564,6 @@ test.describe("Estúdios", () => {
     await expect(page.getByLabel("Azimute 3/4 (°)")).toBeVisible();
     await page.getByRole("button", { name: "Descrição" }).click();
     await page.getByLabel("Descreva o que quer criar").fill("Um banco de madeira");
-    await page.getByLabel(/DGX Spark/).check();
     await page.getByRole("button", { name: "Gerar modelo" }).click();
     await expect(page.locator(".st-gen canvas")).toBeVisible();
     await page.locator(".st-gen").getByRole("button", { name: "Cancelar" }).click();

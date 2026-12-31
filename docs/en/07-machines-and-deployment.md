@@ -37,7 +37,8 @@ One-time setup, from a reviewed checkout on an administrator's PC (it asks for t
 pwsh deployment/release/setup.ps1 -App <host> -Database <host> -Builder <host> -Proxy <host> -SqlCert <pinned certificate on the App host>
 ```
 Settings and secrets are generated in `/etc/assetforge/deploy.env` on the host, including the first admin password. When
-`assetforge-deploy` or `release/compose.yml` changes, the deploy stops until `setup.ps1` is run again.
+`assetforge-deploy` or `release/compose.yml` changes, the deploy stops until `setup.ps1` is run again. Connecting a NAS folder
+([Hank Assets](05-hank-assets.md#import-from-a-nas-folder)) installs those two files too.
 
 ## Adding a GPU machine
 1. Install the NVIDIA driver, Docker and the NVIDIA container toolkit. Verify `docker run --gpus all … nvidia-smi`.
@@ -54,7 +55,8 @@ Settings and secrets are generated in `/etc/assetforge/deploy.env` on the host, 
 6. Confirm in **Workers** that the worker is online with the right machine and VRAM, then run a one-image job.
 
 ## Machine choice and limits
-Jobs may restrict `machines`; the scheduler only offers a job to a worker whose machine (from telemetry or name) is allowed. Every
+API clients may restrict a job to `machines` (the dashboard does not: the best free machine takes it);
+the scheduler only offers a job to a worker whose machine (from telemetry or name) is allowed. Every
 worker declares reserved cores, RAM and VRAM, time windows and a "yield to" process list; the scheduler admits a job only when
 there is headroom. Treat shared machines accordingly: set conservative reservations and windows for hosts that also run other services.
 

@@ -117,6 +117,14 @@ def test_folder_import_refuses_unknown_sources_and_escapes(c):
     assert c.post(f"{API}/shipments/from-folder", json={"source": "clone-z", "images": False, "meshes": False}).status_code == 422
 
 
+def test_a_nas_that_is_not_mounted_is_unavailable_and_never_imported(c, source):
+    source.rename(source.with_name("elsewhere"))
+    source.mkdir()  # what is left of a mount point
+    assert c.get(f"{API}/shipments/sources").json() == [{"name": "clone-z", "available": False}]
+    for r in (c.get(f"{API}/shipments/sources/clone-z"), c.post(f"{API}/shipments/from-folder", json={"source": "clone-z"})):
+        assert r.status_code == 404 and "not mounted" in r.json()["detail"]
+
+
 def test_without_sources_folder_import_is_off(tmp_path):
     app = create_app(make_settings(tmp_path), start_reaper=False)
     with TestClient(app) as client:

@@ -25,7 +25,7 @@ Use a conta admin definida na instalação. Senhas erradas repetidas do mesmo us
 1. Escolha um motor (TRELLIS.2 GGUF, Pixal3D single-view, Pixal3D multi-view, Pixal3D Python) e uma resolução que ele suporte.
 2. Informe a(s) imagem(ns) de referência: uma vista frontal, ou até quatro (frontal, direita, traseira, três-quartos) nos motores multi-view.
    Ou escreva um texto e deixe a etapa texto→referência criar a imagem antes.
-3. Escolha a(s) máquina(s) autorizadas a rodar e envie. A página mostra o progresso etapa por etapa.
+3. Envie. A melhor máquina livre pega o job (os *Ajustes avançados* podem fixar um worker) e a página mostra o progresso etapa por etapa.
 4. Deixe a *categoria* em **auto**: ela é inferida do texto ou da leitura da imagem; ninguém precisa escolher "prédio" ou "veículo".
 
 ## Preparação de assets

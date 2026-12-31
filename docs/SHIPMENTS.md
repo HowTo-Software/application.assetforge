@@ -52,10 +52,10 @@ Por remessa (`auto` ou um motor), em massa por categoria (`POST /shipments/{id}/
 A categoria vem, nesta ordem, do manifesto, da leitura pela IA, da categoria padrão da remessa ou da sua escolha.
 
 ## Máquina de renderização (RTX 4090 e/ou DGX Spark)
-Vale para as remessas **e** para a criação 3D normal (Reconstrução 3D): marque **RTX 4090**, **DGX Spark** ou as duas. Nada marcado = automático (o agendador escolhe a melhor máquina livre). Com as duas marcadas, o job roda na que estiver livre.
+Só pela API: o painel não tem mais essa escolha e deixa o agendador usar a melhor máquina livre. Lista vazia = automático; com as duas, o job roda na que estiver livre.
 * Contrato: `machines: ["4090" | "spark"]` no `JobCreate` (e em `POST /shipments`, `PATCH /shipments/{id}`, `PATCH /shipments/{id}/items/{item}` e `POST /shipments/{id}/items/assign` com `set_machines`). Na remessa, a escolha do item prevalece sobre a da remessa; lista vazia no item = segue a remessa.
 * O agendador recusa o job em qualquer worker cuja máquina não esteja na lista, tanto no ranking quanto no lease. A máquina de um worker vem da telemetria (`unified` ou GPU `GB10` → Spark; GPU `4090` → 4090), com o nome do worker como reserva. Um worker cuja máquina não dá para identificar **não** recebe jobs com máquina escolhida. `GET /workers` informa `machine`; `GET /engines/recommend?machines=spark` considera só essas máquinas.
-* Se a máquina escolhida não tiver worker com o motor, o job espera na fila (a tela mostra quantos workers existem em cada máquina).
+* Se a máquina escolhida não tiver worker com o motor, o job espera na fila.
 * Na criação por **descrição de texto**, a imagem de referência (Z-Image) continua sendo gerada onde houver Z-Image (hoje a Spark); a máquina escolhida vale para o modelo 3D.
 * Os limites de cada máquina continuam do agendador (RAM/VRAM livres, temperatura); escolher uma máquina não os contorna.
 

@@ -286,7 +286,7 @@ def _sources(c: Context) -> Result:
     folders = folder_import.sources(c.settings)
     if not folders:
         return skip("Nenhuma pasta de origem configurada")
-    down = [name for name, path in folders.items() if not path.is_dir()]
+    down = [name for name, path in folders.items() if not folder_import.available(path)]
     return fail("Pastas inacessíveis: {0}", ", ".join(down)) if down else passed("{0} pasta(s) acessível(is)", len(folders))
 
 

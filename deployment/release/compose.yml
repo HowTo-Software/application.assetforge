@@ -29,7 +29,16 @@ services:
       ASSETFORGE_MEMORY_NETWORK: ${ASSETFORGE_MEMORY_NETWORK:-}
       ASSETFORGE_LLM_GATEWAY_VISION_MODEL: ${ASSETFORGE_LLM_GATEWAY_VISION_MODEL:-assetforge-vision}
       ASSETFORGE_LLM_GATEWAY_TEXT_MODEL: ${ASSETFORGE_LLM_GATEWAY_TEXT_MODEL:-assetforge}
-    volumes: ["assets:/data/storage", "/etc/assetforge/sql-server.pem:/tls/sql-server.pem:ro"]
+      ASSETFORGE_IMPORT_SOURCES: ${ASSETFORGE_IMPORT_SOURCES:-}  # written by add-nas-source.sh
+    volumes:
+      - assets:/data/storage
+      - /etc/assetforge/sql-server.pem:/tls/sql-server.pem:ro
+      # NAS folders the host mounts here (add-nas-source.sh). rslave: one mounted after the API started appears in it too.
+      - type: bind
+        source: /mnt/assetforge-sources
+        target: /data/sources
+        read_only: true
+        bind: { create_host_path: true, propagation: rslave }
     ports: ["${ASSETFORGE_BIND:?}:${ASSETFORGE_PORT:-8000}:8000"]
     read_only: true
     tmpfs: ["/tmp:size=2g"]

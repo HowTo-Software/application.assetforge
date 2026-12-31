@@ -202,7 +202,7 @@ test("an archived recipe can change only the seed and use the original studio", 
   await page.getByRole("button", { name: "Gerar modelo" }).click();
   const body = (await request).postDataJSON();
   const { archive: _archive, ...generation } = recipe;
-  expect(body).toEqual({ name: "Torre", asset_id: "ast_replay", worker_id: "wrk_spark", machines: [],
+  expect(body).toEqual({ name: "Torre", asset_id: "ast_replay", worker_id: "wrk_spark",
     job_type: "experimental.reconstruct", params: { ...generation, polygon_budget: 10000, seed: 23, mesh_scale: 1, three_quarter_angle: 45,
       lowpoly_texture_size: 2048, bake_normals: true, keep_master: false } });
   await expect(page.getByRole("link", { name: "Acompanhar Torre" })).toBeVisible();

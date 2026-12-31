@@ -25,7 +25,7 @@ minutes (HTTP 429). Roles limit what each account can do (see [Security](09-secu
 1. Pick an engine (TRELLIS.2 GGUF, Pixal3D single-view, Pixal3D multi-view, Pixal3D Python) and a resolution it supports.
 2. Provide the reference image(s): one front view, or up to four views (front, right, back, three-quarter) for multi-view engines.
    Alternatively write a prompt and let the text-to-reference step create the image first.
-3. Choose the machine(s) allowed to run it, then submit. The page shows stage-by-stage progress.
+3. Submit. The best free machine takes it (*Advanced settings* can pin one worker), and the page shows stage-by-stage progress.
 4. Leave *category* on **auto**: it is inferred from the prompt or the reading of the image; you never have to pick "building" or "vehicle".
 
 ## Asset preparation

@@ -26,7 +26,7 @@ function tar(files: Record<string, Buffer>): Buffer {
   return Buffer.concat(blocks);
 }
 
-test("Hank Assets: archive upload in chunks, import, machine choice per shipment and per item, and the queue", async ({ page, api }) => {
+test("Hank Assets: archive upload in chunks, import and the queue, with no machine to choose", async ({ page, api }) => {
   await page.addInitScript(() => localStorage.setItem("assetforge.hank.view", "grid"));
   await signIn(page, api, "/hank");
   await expect(page.getByRole("heading", { name: "Hank Assets", level: 1 })).toBeVisible();
@@ -37,17 +37,12 @@ test("Hank Assets: archive upload in chunks, import, machine choice per shipment
   await page.locator('input[type="file"]').setInputFiles({ name: "lote.tar", mimeType: "application/x-tar", buffer: archive });
   await page.getByPlaceholder("Nome da remessa").fill("Remessa do navegador");
   await page.getByLabel("IA que gera o 3D").selectOption("trellis2-gguf");
-  await page.getByLabel("DGX Spark").first().check(); // render only on the Spark
+  await expect(page.getByText(/RTX 4090|DGX Spark/)).toHaveCount(0);
   await page.getByRole("button", { name: "Enviar", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: /Remessa do navegador/ })).toBeVisible();
   await expect(card(page, "lote - a")).toBeVisible();
   await expect(card(page, "lote - b")).toBeVisible();
-
-  // item "lote - b" gets the 4090 instead; the first keeps the shipment's choice (Spark)
-  const second = card(page, "lote - b");
-  await second.getByLabel("Máquina").selectOption("4090");
-  await expect(second.getByLabel("Máquina")).toHaveValue("4090");
 
   await page.getByRole("button", { name: "Gerar modelos 3D" }).click();
   await expect(page.getByRole("link", { name: "Ver a fila" })).toBeVisible();
@@ -57,7 +52,8 @@ test("Hank Assets: archive upload in chunks, import, machine choice per shipment
     const detail = await api.get<{ name: string; requirements: { machines?: string[] } }>(`/jobs/${job.id}`);
     machines[detail.name] = detail.requirements.machines;
   }
-  expect(machines).toMatchObject({ "lote - a": ["spark"], "lote - b": ["4090"] });
+  expect(Object.keys(machines)).toEqual(expect.arrayContaining(["lote - a", "lote - b"]));
+  expect(Object.values(machines).filter(Boolean)).toEqual([]); // any machine may run them
 });
 
 test("Hank Assets: loose images are packed in the browser, uploaded and imported as one asset each", async ({ page, api }) => {

@@ -6,14 +6,13 @@ import { api } from "../../api";
 import { uploadInChunks } from "../../chunkUpload";
 import { useDialogs } from "../../components/dialogs";
 import { FolderImport } from "../../components/FolderImport";
-import { MachinePicker, machinesLabel, type Machine } from "../../components/MachinePicker";
 import { PolygonBudget } from "../../components/PolygonBudget";
 import { Empty, ErrorNote, PageIntro, Progress } from "../../components/ui";
 import { useLocale } from "../../i18n";
 import { formatBytes, timeAgo } from "../../lib";
 import { zipStored } from "../../zipStore";
 import { ItemCard } from "./ItemCard";
-import { ARCHIVE, STATUS_LABEL, TABS, shipmentModel, visionLabel, type EnginesResponse, type Shipment, type VisionModels } from "./model";
+import { ARCHIVE, STATUS_LABEL, TABS, machinesLabel, shipmentModel, visionLabel, type EnginesResponse, type Shipment, type VisionModels } from "./model";
 
 export function HankAssets() {
   const { t } = useLocale();
@@ -27,7 +26,6 @@ export function HankAssets() {
   const [vision, setVision] = useState<string>("");
   const [autoEnqueue, setAutoEnqueue] = useState(false);
   const [budget, setBudget] = useState(10000);
-  const [machines, setMachines] = useState<Machine[]>([]);
   const [sending, setSending] = useState<{ label: string; pct: number; rate: number } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -85,7 +83,7 @@ export function HankAssets() {
         const shipmentName = jobs.length === 1 && name ? name : job.filename.replace(/\.[^.]+$/, "");
         const created = await api<Shipment>("/shipments", {
           method: "POST",
-          json: { name: shipmentName, upload_id: uploadId, engine, analyze: true, auto_enqueue: autoEnqueue, machines, polygon_budget: budget, ...(vision !== "" ? { vision } : {}) },
+          json: { name: shipmentName, upload_id: uploadId, engine, analyze: true, auto_enqueue: autoEnqueue, polygon_budget: budget, ...(vision !== "" ? { vision } : {}) },
         });
         last = created.id;
       }
@@ -178,7 +176,6 @@ export function HankAssets() {
             </label>
           </div>
           <PolygonBudget value={budget} onChange={setBudget} />
-          <MachinePicker value={machines} onChange={setMachines} available={engines.data?.machines} />
           <div className="row wrap" style={{ gap: 14, alignItems: "center" }}>
             <label><input type="checkbox" checked={autoEnqueue} onChange={(e) => setAutoEnqueue(e.target.checked)} /> {t("Enfileirar tudo ao terminar a leitura")}</label>
             <button className="primary" disabled={!files.length || send.isPending} onClick={() => send.mutate()}><Upload size={14} /> {t("Enviar")}</button>
@@ -190,7 +187,7 @@ export function HankAssets() {
         </div>
       </section>
 
-      <FolderImport options={{ name, engine, vision, machines, polygon_budget: budget, auto_enqueue: autoEnqueue }}
+      <FolderImport options={{ name, engine, vision, polygon_budget: budget, auto_enqueue: autoEnqueue }}
         onCreated={(id) => { setSelected(id); setName(""); refresh(); }} />
 
       <section className="hank-shipments">
@@ -202,7 +199,7 @@ export function HankAssets() {
                 <strong>{r.name}</strong>
                 <span className={`hank-state ${r.status}`}>{t(STATUS_LABEL[r.status] ?? r.status)}</span>
                 <span className="muted">{r.progress.assets_done ?? 0}/{r.progress.assets_total ?? "?"} {t("assets")} · {timeAgo(r.created_at, Date.now(), t)}</span>
-                <span className="muted hank-ai"><Eye size={12} /> {shipmentModel(r, defaultModel)} · {t("Render")}: {machinesLabel(r.options?.machines, t)}</span>
+                <span className="muted hank-ai"><Eye size={12} /> {shipmentModel(r, defaultModel)}{r.options?.machines?.length ? ` · ${t("Render")}: ${machinesLabel(r.options.machines)}` : ""}</span>
                 {r.batch && <Progress value={r.batch.progress} />}
               </button>
             ))}
@@ -248,7 +245,6 @@ export function HankAssets() {
 
           <div className="hank-bulk">
             <span className="field hank-ai"><span><Eye size={13} /> {t("IA que lê as imagens")}</span><strong>{shipmentModel(s, defaultModel)}</strong></span>
-            <MachinePicker value={shipmentChoice.machines ?? []} available={engines.data?.machines} onChange={(next) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { machines: next } })} />
             <PolygonBudget value={shipmentChoice.polygon_budget ?? 10000} label={t("Polígonos para todos")}
               onChange={(next) => act.mutate({ path: `/shipments/${s.id}`, method: "PATCH", body: { polygon_budget: next } })} />
             <label className="field"><span>{t("IA do 3D para todos")}</span>
@@ -310,19 +306,18 @@ export function HankAssets() {
                     <th>{t("O que é")}</th>
                     <th>{t("Status")}</th>
                     <th>{t("IA do 3D")}</th>
-                    <th>{t("Máquina")}</th>
                     <th />
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map((i) => <ItemCard key={i.id} layout="row" picked={allMatching || picked.has(i.id)} onPick={() => togglePick(i.id)} item={{ ...i, ...chosen(`/shipments/${s.id}/items/${i.id}`) }} shipment={s} engines={engines.data?.items ?? []} machinesAvailable={engines.data?.machines}
+                  {shown.map((i) => <ItemCard key={i.id} layout="row" picked={allMatching || picked.has(i.id)} onPick={() => togglePick(i.id)} item={{ ...i, ...chosen(`/shipments/${s.id}/items/${i.id}`) }} engines={engines.data?.items ?? []}
                     onPatch={(body) => act.mutate({ path: `/shipments/${s.id}/items/${i.id}`, method: "PATCH", body })} />)}
                 </tbody>
               </table>
             </div>
           ) : (
             <div className="hank-grid">
-              {shown.map((i) => <ItemCard key={i.id} picked={allMatching || picked.has(i.id)} onPick={() => togglePick(i.id)} item={{ ...i, ...chosen(`/shipments/${s.id}/items/${i.id}`) }} shipment={s} engines={engines.data?.items ?? []} machinesAvailable={engines.data?.machines}
+              {shown.map((i) => <ItemCard key={i.id} picked={allMatching || picked.has(i.id)} onPick={() => togglePick(i.id)} item={{ ...i, ...chosen(`/shipments/${s.id}/items/${i.id}`) }} engines={engines.data?.items ?? []}
                 onPatch={(body) => act.mutate({ path: `/shipments/${s.id}/items/${i.id}`, method: "PATCH", body })} />)}
             </div>
           )}

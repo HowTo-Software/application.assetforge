@@ -8,7 +8,6 @@ import { api } from "../api";
 import { ErrorNote } from "../components/ui";
 import type { Asset, Job, Worker } from "../types";
 import { Studio } from "./Studio";
-import { MachinePicker, type Machine } from "../components/MachinePicker";
 
 interface Engine {
   id: string;
@@ -148,7 +147,6 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const [scale, setScale] = useState(recipe?.mesh_scale ?? 1);
   const [batchMode, setBatchMode] = useState(false);
   const [batchFiles, setBatchFiles] = useState<File[]>([]);
-  const [machines, setMachines] = useState<Machine[]>([]);
   const category = categoryOverride || source?.category || "auto"; // "auto": the server recognises it from the description / image
   const textMode = mode === "text";
   const skipDecimation = recipe?.skip_decimation ?? false;
@@ -156,7 +154,6 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const recommendationParams = new URLSearchParams({ mode, category: category === "auto" ? "prop" : category, resolution: String(resolution),
     max_tokens: String(tokens), texture_size: String(texture), skip_decimation: String(skipDecimation) });
   if (engineOverride) recommendationParams.set("engine", engineOverride);
-  if (machines.length) recommendationParams.set("machines", machines.join(","));
   const recommendations = useQuery({
     queryKey: ["engines", "recommend", recommendationParams.toString()],
     queryFn: ({ signal }) => api<Recommendation>(`/engines/recommend?${recommendationParams}`, { signal }),
@@ -173,7 +170,6 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
   const generatedSource = !textMode && engine?.views.length === 1 && !files.front ? recipe?.reference_job_id : undefined;
   const textWorkers = (workers.data ?? []).filter((worker) => worker.capabilities.features?.includes("engine.split-reference"));
   const compatible = (workers.data ?? []).filter((worker) =>
-    (!machines.length || (!!worker.machine && machines.includes(worker.machine))) &&
     worker.capabilities.features?.includes(`engine.${engineId}`) &&
     (!(textMode || generatedSource) || engineId !== "pixal3d-sv" || worker.capabilities.features.includes("engine.reference-prep")));
   const historicalWorker = compatible.find((w) => {
@@ -197,7 +193,7 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
         if (referenceWorker) route.set("reference_worker_id", referenceWorker);
         if (newReference) route.set("reuse_reference", "false");
         const job = await api<Job>(`/studio/text?${route}`, { method: "POST", json: {
-          name: name.trim() || prompt.trim().slice(0, 100), asset_id: assetId, worker_id: selectedWorker?.id, machines,
+          name: name.trim() || prompt.trim().slice(0, 100), asset_id: assetId, worker_id: selectedWorker?.id,
           job_type: "experimental.reconstruct", params: { ...options, references: {}, prompt: prompt.trim() },
         } });
         return { jobId: job.id, label: job.name, route: "/queue" };
@@ -224,7 +220,7 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
         for (const [index, { group, view }] of assignments.entries()) refs[group][view] = saved.items[index].id;
       }
       const items = groups.map((group, index) => ({
-        name: group.name, asset_id: assetId ?? undefined, worker_id: selectedWorker?.id, machines,
+        name: group.name, asset_id: assetId ?? undefined, worker_id: selectedWorker?.id,
         job_type: "experimental.reconstruct",
         params: { ...options, references: refs[index], reference_job_id: generatedSource || undefined,
           prepared_inputs: usePrepared, use_native_threads: !!(sameEngine && recipe?.use_native_threads),
@@ -391,10 +387,6 @@ function ReconstructionForm({ source, onCreated }: { source?: Asset; onCreated: 
     </div>
 
     <div className="af-workflow-footer">
-      <MachinePicker value={machines} onChange={setMachines}
-        available={{ "4090": (workers.data ?? []).filter((w) => w.machine === "4090" && w.online && w.state === "enabled" && w.capabilities.features?.includes(`engine.${engineId}`)).length,
-          spark: (workers.data ?? []).filter((w) => w.machine === "spark" && w.online && w.state === "enabled" && w.capabilities.features?.includes(`engine.${engineId}`)).length }} />
-      {textMode && machines.length > 0 && <p className="af-field-hint">{t("A referência por descrição é gerada onde houver Z-Image (hoje, a Spark); a máquina escolhida vale para o modelo 3D.")}</p>}
       <div className="af-engine-summary" title={t("Motor experimental com revisão comercial pendente")}>
         <strong>{engine?.label ?? (engines.isLoading ? t("Carregando motores…") : t("Motor incompatível com a resolução"))}</strong>
         <span>{selectedWorker?.name ?? recommendations.data?.worker?.name ?? t("Worker automático")}</span>

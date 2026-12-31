@@ -7,7 +7,7 @@ Detalhes técnicos e limites do código de envio/importação também estão no 
 
 ```
 soltar imagens e/ou arquivos ──▶ envio em partes ──▶ importação segura ──▶ agrupamento em assets ──▶ IA de visão lê cada asset
-        ──▶ revisão (assunto, descrição, motor, máquina) ──▶ fila ──▶ um job de reconstrução por asset ──▶ Biblioteca
+        ──▶ revisão (assunto, descrição, motor) ──▶ fila ──▶ um job de reconstrução por asset ──▶ Biblioteca
 ```
 
 1. **Solte os arquivos.** Imagens soltas são empacotadas no navegador em um zip sem compressão; arquivos compactados vão como estão.
@@ -25,8 +25,9 @@ soltar imagens e/ou arquivos ──▶ envio em partes ──▶ importação se
 6. **Leitura.** O serviço de visão descreve cada asset: um **assunto** livre ("cachorro", "revólver", "moto"), uma **descrição**
    detalhada (cores, materiais, partes) e uma faixa grosseira. Você pode editar assunto e descrição ou refazer a leitura
    (`POST /shipments/{id}/reanalyze`).
-7. **Revisão e fila.** Escolha o orçamento de polígonos, o motor de reconstrução e a(s) máquina(s) (RTX 4090 e/ou DGX Spark; nenhuma marcada = automático) para
-   a remessa inteira ou por item, e envie para a fila. Cada asset vira um job `experimental.reconstruct`.
+7. **Revisão e fila.** Escolha o orçamento de polígonos e o motor de reconstrução para
+   a remessa inteira ou por item, e envie para a fila. Cada asset vira um job `experimental.reconstruct`; o agendador
+   o manda para a melhor máquina livre.
 
 ## Sem categorias fixas
 Ninguém escolhe "casa / apartamento / veículo". O serviço de visão responde de forma aberta (`task=identify`) e o sistema deriva a
@@ -39,7 +40,6 @@ e memória e a sugestão provisória do modo *auto* (prédios e objetos → TREL
 * **Orçamento de polígonos.** Todo modelo é entregue **leve**: no máximo **10.000 triângulos** por padrão (Low poly 3.000 · Mid poly 10.000 ·
   Detalhado 30.000 · ou "sem redução"), escolhido por remessa no seletor *Polígonos*. Veja [Motores e IA](06-motores-e-ia.md#orçamento-de-polígonos-o-estágio-low-poly).
   A malha densa do motor serve apenas de fonte para assar o modelo leve e não é guardada, a menos que você peça.
-* Escolher uma máquina não contorna os limites dela (RAM/VRAM livres, temperatura).
 
 ## Pela linha de comando
 ```bash
@@ -55,8 +55,16 @@ ou **Apagar** (as imagens saem junto, a não ser que um job 3D ainda as use). AP
 (com `items_total`) e `POST /shipments/{id}/items/bulk {action, ids | all + status/q}`.
 
 ## Importar de uma pasta do NAS
-Quando o servidor tem uma origem só de leitura (`ASSETFORGE_IMPORT_SOURCES`, configurada por `scripts\ops\add-nas-source.ps1` →
-`scripts/ops/nas_source.sh`), o Hank Assets mostra **Importar de uma pasta do NAS**. Navegue até a pasta e importe, em qualquer
+O administrador conecta a pasta uma vez, a partir de um checkout revisado no PC (pede a senha do sudo e, no SMB, um usuário do NAS):
+```powershell
+pwsh scripts/ops/add-nas-source.ps1 -App <host> -Share //<nas>/<compartilhamento>[/<pasta>] -Name <nome>   # NFS: -Share <nas>:/<export>
+```
+A máquina a monta só para leitura em `/mnt/assetforge-sources/<nome>`, também depois de reiniciar, e ela continua lá a cada deploy.
+Rode de novo para mudá-la, ou com outro nome para somar mais uma. Com o NAS desligado, só a importação fica indisponível; se ele estava
+desligado quando a máquina iniciou, rode `sudo mount -a` nela depois. Uma instalação feita com `docker-compose.yml` usa
+`scripts/ops/nas_source.sh` na própria máquina.
+
+Em Hank Assets → **Importar de uma pasta do NAS**, navegue até a pasta e importe, em qualquer
 profundidade: **cada imagem vira um item próprio do Hank Assets** (com o nome da pasta de cima quando é a única imagem dela, senão
 `Pasta - imagem`; mapas de textura como normal/roughness/albedo ou o que estiver em `textures/` são pulados), lido pelo modelo do
 gateway escolhido e gerado em 3D pela fila (marque "Enfileirar tudo ao terminar a leitura" para enfileirar todos); as malhas prontas (`.glb`, `.gltf`, `.obj`, `.fbx`) vão direto para a
