@@ -1,10 +1,13 @@
 """Function check, request ids and verbose logging, against the real app."""
 
 import logging
+import threading
 
 import pytest
-from assetforge_api import diagnostics
+from assetforge_api import diagnostics, shipment_import
+from assetforge_api.ai import vision
 from assetforge_api.models import Event, Job
+from assetforge_contract import logs
 from sqlalchemy import select
 
 API = "/api/v1"
@@ -43,6 +46,37 @@ def test_problems_are_named(client, admin, app, make_worker, job_body):
     assert checks["queue.placement"]["status"] == "warn" and checks["queue.placement"]["values"] == ["procedural.building"]
     assert checks["gateway.connection"]["status"] == "fail" and "inacess" in checks["gateway.connection"]["detail"]
     assert checks["server.dashboard"]["status"] == "fail"
+
+
+def test_a_job_for_another_machine_or_worker_is_not_placeable(client, admin, app, make_worker, job_body):
+    worker = make_worker()
+    worker.heartbeat()
+    job_id = client.post(f"{API}/jobs", headers=admin, json=job_body()).json()["id"]
+
+    def placement(machines, pinned):
+        with app.state.db.session() as db:
+            job = db.get(Job, job_id)
+            job.requirements, job.pinned_worker_id = {**job.requirements, "machines": machines}, pinned
+            db.commit()
+        return _run(client, admin)["queue.placement"]["status"]
+
+    assert placement([], None) == "pass" and placement([], worker.id) == "pass"
+    assert placement(["spark"], None) == "warn" and placement([], "wrk_elsewhere") == "warn"
+
+
+def test_background_work_keeps_the_id_of_its_request(app, monkeypatch):
+    seen: dict[str, str] = {}
+    done = threading.Event()
+    monkeypatch.setattr(shipment_import, "run_pipeline", lambda *_: seen.update(imports=logs.request_id.get()))
+    monkeypatch.setattr(vision.VisionJobs, "_run", staticmethod(lambda *_: (seen.update(vision=logs.request_id.get()), done.set())))
+    token = logs.request_id.set("req-background")
+    try:
+        shipment_import.start(app, "shp_x")
+        vision.VisionJobs().submit(app.state.settings, b"", (1, 1))
+    finally:
+        logs.request_id.reset(token)
+    app.state.import_pool.submit(lambda: None).result(5)
+    assert done.wait(5) and seen == {"imports": "req-background", "vision": "req-background"}
 
 
 def test_a_check_that_crashes_is_a_failure_of_that_function_only(client, admin, app, monkeypatch):

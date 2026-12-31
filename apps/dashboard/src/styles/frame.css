@@ -49,7 +49,7 @@
 @media (max-width: 860px) {
   .menu-button { display: inline-flex; }
   .side, .app.collapsed .side { display: flex; position: fixed; inset: 0 auto 0 0; z-index: 30; width: min(300px, 86vw); visibility: hidden; transform: translateX(-100%); transition: transform 0.18s, visibility 0.18s; box-shadow: var(--shadow); }
-  .side-open .side { visibility: visible; transform: none; }
+  .app.side-open .side { visibility: visible; transform: none; }
   .side-open .scrim { display: block; position: fixed; inset: 0; z-index: 29; border: 0; border-radius: 0; background: rgba(0, 0, 0, 0.45); }
   .topbar { padding: 0 10px; gap: 6px; }
   .topbar .wide, .live { display: none; }
