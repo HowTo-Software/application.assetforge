@@ -112,7 +112,6 @@ test("English persists across login and reload without resetting studio inputs",
   await expect(page.getByLabel("Descreva o que quer criar")).toHaveValue("A wooden bench");
   await language.selectOption("en");
   await expect(page.getByLabel("Describe what you want to create")).toHaveValue("A wooden bench");
-  await page.getByRole("link", { name: "Infrastructure" }).click();
   await page.getByRole("link", { name: "Queue", exact: true }).click();
   await expect(page.getByRole("button", { name: "All", exact: true })).toBeVisible();
   await page.reload();
@@ -135,7 +134,6 @@ test("login -> describe -> generate -> queue -> library -> 3D viewer -> download
   await page.getByRole("button", { name: "Ampliar visualizador" }).click();
   await expect(page.locator(".st-left")).toBeHidden();
   await page.getByRole("button", { name: "Mostrar painel de criação" }).click();
-  await expect(page.getByRole("navigation").getByRole("link")).toHaveCount(6);
 
   // wait for the worker to register and heartbeat
   await page.goto("/workers");
@@ -205,7 +203,8 @@ test("an archived recipe can change only the seed and use the original studio", 
   const body = (await request).postDataJSON();
   const { archive: _archive, ...generation } = recipe;
   expect(body).toEqual({ name: "Torre", asset_id: "ast_replay", worker_id: "wrk_spark", machines: [],
-    job_type: "experimental.reconstruct", params: { ...generation, polygon_budget: 10000, seed: 23, mesh_scale: 1, three_quarter_angle: 45 } });
+    job_type: "experimental.reconstruct", params: { ...generation, polygon_budget: 10000, seed: 23, mesh_scale: 1, three_quarter_angle: 45,
+      lowpoly_texture_size: 2048, bake_normals: true, keep_master: false } });
   await expect(page.getByRole("link", { name: "Acompanhar Torre" })).toBeVisible();
   await expect(page).toHaveURL(/job=job_replay/);
   await expect(page.locator(".st-gen .gen-anim canvas")).toBeVisible();

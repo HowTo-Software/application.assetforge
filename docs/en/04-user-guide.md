@@ -1,15 +1,21 @@
 # 4. User guide
 
-The dashboard has six sections in the left menu. The interface is Portuguese by default and has an English mode.
+The left menu has three groups. The interface follows the language of the browser (Portuguese or English) until you choose one, and has a light and
+a dark theme. **Ctrl+K** opens a search over every page and action.
 
-| Menu | Route | Purpose |
-|---|---|---|
-| Overview | `/dashboard` | Health of the system: workers online, queue, recent jobs and assets. |
-| 3D Reconstruction | `/engines` | The Engine Lab: run one reconstruction by hand, with full control. |
-| Hank Assets | `/hank` | Bulk upload and automatic 3D generation. See [Hank Assets](05-hank-assets.md). |
-| Asset preparation | `/prepare` | Cleanup, LODs, collisions, bake and export of an existing asset. |
-| Library | `/library` | Every produced asset with a 3D viewer. |
-| Infrastructure | `/infra` | Workers, queue, batches and AI settings (also reachable at `/workers`, `/queue`, `/batch`, `/ai`). |
+| Group | Menu | Route | Purpose |
+|---|---|---|---|
+| Create | 3D reconstruction | `/engines` | The Engine Lab: run one reconstruction by hand, with full control. |
+| Create | Hank Assets | `/hank` | Bulk upload and automatic 3D generation. See [Hank Assets](05-hank-assets.md). |
+| Create | Procedural generator | `/generator` | Buildings from parameters, no AI needed. |
+| Create | Batches | `/batch` | Groups of jobs generated together. |
+| Production | Overview | `/dashboard` | Health of the system: workers online, queue, recent jobs and assets. |
+| Production | Queue | `/queue` | Every job with status, attempts and machine. |
+| Production | Library | `/library` | Every produced asset with a 3D viewer. |
+| Production | Asset preparation | `/prepare` | Cleanup, LODs, collisions, bake and export of an existing asset. |
+| Server | Workers | `/workers` | The machines that run jobs. |
+| Server | HTS AI Gateway | `/gateway` | The AI connection, the models in use, requests and tokens. |
+| Server | Diagnostics | `/diagnostics` | Function check, server logs and this browser's requests. Administrators only. |
 
 ## Signing in
 Use the admin account configured at installation. Repeated wrong passwords from the same user and address are throttled for five
@@ -30,12 +36,13 @@ the export formats (GLB always; BLEND/FBX need Blender). The result is a new ver
 Each asset shows a colour thumbnail, a Three.js viewer, its versions, manifest, validation report and downloads. You can edit
 the subject and description, and delete an asset you no longer need.
 
-## Infrastructure
+## Production and server pages
 * **Workers**: online/offline state, kind (`cpu`, `intel`, `hybrid`, `nvidia`), reserved cores/RAM/VRAM (editable), last telemetry,
   pause/drain, and token registration.
 * **Queue**: every job with status, attempts, machine, and cancel/retry.
-* **Batch**: groups of jobs generated together.
-* **AI**: settings for the local vision and language services.
+* **HTS AI Gateway**: whether the server's one AI connection answers, the models it offers, AssetForge's own requests and tokens, and the
+  defaults of the review. The connection itself is set in the server's environment ([Engines and AI](06-engines-and-ai.md)).
+* **Diagnostics**: see [Operations](08-operations.md#logging-and-diagnostics).
 
 ## Tips
 * A job marked *failed* keeps its error message and log; read it before retrying.

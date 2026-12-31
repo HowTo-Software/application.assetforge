@@ -7,16 +7,16 @@ export const MIN_BUDGET = 200;
 export const MAX_BUDGET = 2000000;
 const CUSTOM = "custom";
 
-export function budgetLabel(value: number, t: (text: string) => string): string {
+export function budgetLabel(value: number, t: (text: string) => string, language: string): string {
   if (value === 0) return t("Sem redução (malha bruta do motor)");
-  if (value <= 3000) return `${t("Low poly")} · ${t("até")} ${value.toLocaleString("pt-BR")} ${t("triângulos")}`;
-  if (value <= 10000) return `${t("Mid poly")} · ${t("até")} ${value.toLocaleString("pt-BR")} ${t("triângulos")}${value === 10000 ? ` (${t("recomendado")})` : ""}`;
-  if (value >= 100000) return `${t("Alta qualidade")} · ${t("até")} ${value.toLocaleString("pt-BR")} ${t("triângulos")}`;
-  return `${t("Detalhado")} · ${t("até")} ${value.toLocaleString("pt-BR")} ${t("triângulos")}`;
+  if (value <= 3000) return `${t("Low poly")} · ${t("até")} ${value.toLocaleString(language)} ${t("triângulos")}`;
+  if (value <= 10000) return `${t("Mid poly")} · ${t("até")} ${value.toLocaleString(language)} ${t("triângulos")}${value === 10000 ? ` (${t("recomendado")})` : ""}`;
+  if (value >= 100000) return `${t("Alta qualidade")} · ${t("até")} ${value.toLocaleString(language)} ${t("triângulos")}`;
+  return `${t("Detalhado")} · ${t("até")} ${value.toLocaleString(language)} ${t("triângulos")}`;
 }
 
 export function PolygonBudget({ value, onChange, label }: { value: number; onChange: (next: number) => void; label?: string }) {
-  const { t } = useLocale();
+  const { language, t } = useLocale();
   const title = label ?? t("Polígonos do modelo final");
   const isPreset = (BUDGETS as readonly number[]).includes(value);
   const [custom, setCustom] = useState(!isPreset);
@@ -37,8 +37,8 @@ export function PolygonBudget({ value, onChange, label }: { value: number; onCha
           setCustom(false);
           onChange(Number(event.target.value));
         }}>
-        {[...BUDGETS].sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b)).map((option) => <option key={option} value={option}>{budgetLabel(option, t)}</option>)}
-        <option value={CUSTOM}>{typing && value > 0 ? `${t("Outro valor…")} (${value.toLocaleString("pt-BR")})` : t("Outro valor…")}</option>
+        {[...BUDGETS].sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b)).map((option) => <option key={option} value={option}>{budgetLabel(option, t, language)}</option>)}
+        <option value={CUSTOM}>{typing && value > 0 ? `${t("Outro valor…")} (${value.toLocaleString(language)})` : t("Outro valor…")}</option>
       </select>
       {typing && (
         <input type="number" inputMode="numeric" min={MIN_BUDGET} max={MAX_BUDGET} step={100} value={draft}

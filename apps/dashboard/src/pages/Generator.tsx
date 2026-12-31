@@ -4,6 +4,7 @@ import { Dices, Save, Sparkles, Wand2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { useDialogs } from "../components/dialogs";
 import { ErrorNote, Panel } from "../components/ui";
 import type { GeneratorInfo, Preset, Worker } from "../types";
 
@@ -100,6 +101,7 @@ const CAT_LABEL: Record<string, string> = {
 export function Generator() {
   const { t } = useLocale();
   const nav = useNavigate();
+  const { prompt } = useDialogs();
   const qc = useQueryClient();
   const [f, setF] = useState<Form>(DEFAULTS);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
@@ -169,10 +171,9 @@ export function Generator() {
   const expected = useMemo(() => (budget ? [Math.round(budget[0] * mult), Math.round(budget[1] * mult)] : null), [budget, mult]);
 
   return (
-    <div>
-    <div className="grid" style={{ gridTemplateColumns: "minmax(0,1fr) 320px", gap: 14, alignItems: "start" }}>
+    <div className="with-aside">
       <div className="grid" style={{ gap: 14 }}>
-        <Panel title={t("Descrição textual → parâmetros")} actions={<span className="muted">{t("regras PT/EN; LLM local opcional")}</span>}>
+        <Panel title={t("Descrição textual → parâmetros")} actions={<span className="muted">{t("por regras, ou pela IA quando o gateway está ligado")}</span>}>
           <div className="row">
             <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={t("ex.: hospital moderno de cinco andares, 40 x 20 m, com heliponto")} aria-label={t("Descrição textual")} onKeyDown={(e) => e.key === "Enter" && desc.length > 2 && plan.mutate()} />
             <button disabled={desc.trim().length < 3 || plan.isPending} onClick={() => plan.mutate()}>
@@ -182,7 +183,7 @@ export function Generator() {
           <ErrorNote error={plan.error} />
           {planInfo && (
             <div className="note" style={{ marginTop: 8 }}>
-              {t("Interpretado por")} <strong>{planInfo.source === "llm" ? t("LLM local") : "regras"}</strong>{" "}{t("(confiança")}{" "}{Math.round(planInfo.confidence * 100)}%): {planInfo.matched.join(" · ") || t("nada reconhecido")}.
+              {t("Interpretado por")} <strong>{planInfo.source === "llm" ? t("a IA") : t("regras")}</strong>{" "}{t("(confiança")}{" "}{Math.round(planInfo.confidence * 100)}%): {planInfo.matched.join(" · ") || t("nada reconhecido")}.
               {planInfo.notes.map((n) => (
                 <div key={n}>⚠ {n}</div>
               ))}
@@ -296,7 +297,7 @@ export function Generator() {
             </label>
             <label className="field">
               {t("Limite de triângulos")}
-              <input type="number" min={50} value={f.triangle_limit} placeholder={expected ? t("{0} (perfil)", expected[1]) : "perfil"} onChange={(e) => set("triangle_limit", e.target.value)} />
+              <input type="number" min={50} value={f.triangle_limit} placeholder={expected ? t("{0} (perfil)", expected[1]) : t("perfil")} onChange={(e) => set("triangle_limit", e.target.value)} />
             </label>
             <label className="field">
               {t("Resolução das texturas")}
@@ -363,21 +364,8 @@ export function Generator() {
             </label>
           </div>
         </Panel>
-        <Panel title={t("Planejado (ainda não disponível)")}>
-          <div className="grid g3 soon">
-            {[t("Prompt negativo"), t("Imagem de referência"), t("Modelo de IA"), t("Colisões avançadas"), t("Níveis de detalhe (LOD)"), t("Animações")].map((x) => (
-              <label key={x} className="field">
-                <span>
-                  {x}
-                  <span className="tag">M2–M4</span>
-                </span>
-                <input disabled placeholder={t("Requer providers de IA locais (Milestone 2+)")} />
-              </label>
-            ))}
-          </div>
-        </Panel>
       </div>
-      <div className="grid" style={{ gap: 14, position: "sticky", top: 0 }}>
+      <div className="grid aside">
         <Panel title={t("Resumo")}>
           <dl className="kv">
             <dt>{t("Gerador")}</dt>
@@ -386,7 +374,7 @@ export function Generator() {
             <dd>{expected ? `${expected[0]}–${expected[1]} tris` : "—"}</dd>
             <dt>{t("Variações")}</dt>
             <dd>
-              <input type="number" min={1} max={1000} value={f.variations} onChange={(e) => set("variations", Math.max(1, Math.min(1000, Number(e.target.value) || 1)))} />
+              <input type="number" min={1} max={1000} aria-label={t("Variações")} value={f.variations} onChange={(e) => set("variations", Math.max(1, Math.min(1000, Number(e.target.value) || 1)))} />
             </dd>
             <dt>Seeds</dt>
             <dd className="mono">{f.variations > 1 ? `${f.seed} … ${f.seed + f.variations - 1}` : f.seed}</dd>
@@ -403,6 +391,7 @@ export function Generator() {
         <Panel title="Presets">
           <div className="row">
             <select
+              aria-label={t("carregar preset…")}
               defaultValue=""
               onChange={(e) => {
                 const p = presets.data?.find((x) => x.id === e.target.value);
@@ -419,17 +408,17 @@ export function Generator() {
             <button
               className="icon"
               title={t("Salvar configuração atual como preset")}
-              onClick={() => {
-                const n = window.prompt(t("Nome do preset"));
-                if (n) savePreset.mutate(n);
+              onClick={async () => {
+                const name = await prompt({ title: t("Salvar preset"), text: t("Um preset com o mesmo nome é substituído."), label: t("Nome do preset"), action: t("Salvar") });
+                if (name) savePreset.mutate(name.trim());
               }}
             >
               <Save size={15} />
             </button>
           </div>
+          <ErrorNote error={savePreset.error} />
         </Panel>
       </div>
-    </div>
     </div>
   );
 }

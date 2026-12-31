@@ -1,0 +1,128 @@
+/* Library: cards, details, 3D viewer */
+.lib-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 460px;
+  gap: 14px;
+  align-items: start;
+}
+.lib-layout.no-detail {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 1200px) {
+  /* one column: the open asset comes first, the list stays below it */
+  .lib-layout { grid-template-columns: minmax(0, 1fr); }
+  .lib-layout > .panel { order: -1; }
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile)), 1fr));
+  gap: 12px;
+}
+.card {
+  color: inherit;
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  cursor: pointer;
+  position: relative;
+}
+.card:hover {
+  border-color: var(--muted);
+}
+.card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.card .meta {
+  padding: 8px 10px;
+}
+.card .title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card .sub {
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+}
+.card .corner {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  gap: 4px;
+}
+.card .check-box {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.thumb {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  display: block;
+  background: var(--surface-2);
+}
+.thumb.empty,
+.thumb.skeleton {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.thumb.skeleton {
+  animation: pulse 1.2s infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+.viewer {
+  position: relative;
+  width: 100%;
+  height: 360px;
+  background: var(--viewer-bg);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.viewer canvas {
+  display: block;
+}
+.viewer-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--viewer-bg) 70%, transparent);
+  text-align: center;
+  padding: 16px;
+}
+.viewer-overlay.err {
+  color: var(--danger);
+}
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+  border: 1px solid var(--border);
+}
+.stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}

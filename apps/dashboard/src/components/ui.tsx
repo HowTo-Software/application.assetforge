@@ -1,6 +1,6 @@
+import { Fragment, type Key, type ReactNode } from "react";
+import { ApiError, fileUrl, useDownloadToken } from "../api";
 import { useLocale } from "../i18n";
-import type { ReactNode } from "react";
-import { fileUrl, useDownloadToken } from "../api";
 import { stateLabel } from "../lib";
 
 export function StatusBadge({ state }: { state: string }) {
@@ -71,7 +71,42 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
+/** The error in the person's language, with the code that finds its cause in Diagnostics when the server broke. */
 export function ErrorNote({ error }: { error: unknown }) {
+  const { t } = useLocale();
   if (!error) return null;
-  return <div className="error-note">{(error as Error).message ?? String(error)}</div>;
+  const code = error instanceof ApiError && error.status >= 500 ? error.requestId : "";
+  return (
+    <div className="error-note" role="alert">
+      {t(error instanceof Error ? error.message : String(error))}
+      {code && <small>{t("Código para o Diagnóstico:")} <span className="mono">{code}</span></small>}
+    </div>
+  );
+}
+
+export function PageIntro({ children }: { children: ReactNode }) {
+  return <p className="page-intro">{children}</p>;
+}
+
+export function Tabs<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (next: T) => void }) {
+  return (
+    <div className="tabs" role="tablist" aria-label={label}>
+      {options.map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={value === id} onClick={() => onChange(id)}>{text}</button>)}
+    </div>
+  );
+}
+
+export function DataTable({ title, head, rows, empty }: { title: string; head: string[]; rows: { key: Key; cells: ReactNode[] }[]; empty: ReactNode }) {
+  return (
+    <Panel title={title}>
+      {rows.length ? (
+        <div className="table-wrap full">
+          <table>
+            <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{rows.map((row) => <tr key={row.key}>{row.cells.map((cell, n) => <td key={n}><Fragment>{cell}</Fragment></td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      ) : <Empty>{empty}</Empty>}
+    </Panel>
+  );
 }

@@ -12,7 +12,7 @@ soltar imagens e/ou arquivos ──▶ envio em partes ──▶ importação se
 
 1. **Solte os arquivos.** Imagens soltas são empacotadas no navegador em um zip sem compressão; arquivos compactados vão como estão.
    Aceitos pelo conteúdo, não pela extensão: `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`. `.7z` e `.rar` são recusados com mensagem clara.
-2. **Escolha a IA de visão** que lê as imagens (lista de `GET /shipments/vision`: os modelos do LiteLLM que a chave do AssetForge pode usar, com o apelido `assetforge-vision` primeiro, como padrão; os que o gateway marca como só texto ficam desabilitados).
+2. **Escolha a IA de visão** que lê as imagens (lista de `GET /shipments/vision`: os modelos do gateway que a chave do AssetForge pode usar, com o apelido `assetforge-vision` primeiro, como padrão; os que o gateway marca como só texto ficam desabilitados).
 3. **Envio.** O arquivo é fatiado em partes de 8 MiB, quatro em paralelo, cada uma com SHA-256; um envio interrompido continua de
    onde parou. Limite: 5 GB por arquivo (`ASSETFORGE_MAX_ARCHIVE_GB`), sem limite de quantidade de arquivos.
 4. **Importação.** Nada é extraído para o disco. Cada imagem é lida em memória e validada (PNG/JPEG/WEBP, 64–4096 px, até 10 MB) e
@@ -50,7 +50,7 @@ python scripts/upload_archive.py lote.zip --url ... --resume upl_xxxxxxxxxxxx   
 ## Trabalhando com muitos itens
 Os itens carregam uma página por vez (**Mostrar** 5, 10, 25, 50, 100 ou Todos; 5 por padrão, lembrado pelo navegador), em **Lista** ou
 grade. Marque itens, ou *Selecionar a página* e depois *Selecionar todos os N desta aba*, e aplique uma ação a todos: **Ler com a IA**
-(o modelo de visão do LiteLLM escolhido lê de novo e preenche *o que é*; nunca enfileira jobs 3D sozinho), **Excluir**, **Incluir**
+(o modelo de visão escolhido lê de novo e preenche *o que é*; nunca enfileira jobs 3D sozinho), **Excluir**, **Incluir**
 ou **Apagar** (as imagens saem junto, a não ser que um job 3D ainda as use). API: `GET /shipments/{id}?status=&q=&limit=&offset=`
 (com `items_total`) e `POST /shipments/{id}/items/bulk {action, ids | all + status/q}`.
 
@@ -59,7 +59,7 @@ Quando o servidor tem uma origem só de leitura (`ASSETFORGE_IMPORT_SOURCES`, co
 `scripts/ops/nas_source.sh`), o Hank Assets mostra **Importar de uma pasta do NAS**. Navegue até a pasta e importe, em qualquer
 profundidade: **cada imagem vira um item próprio do Hank Assets** (com o nome da pasta de cima quando é a única imagem dela, senão
 `Pasta - imagem`; mapas de textura como normal/roughness/albedo ou o que estiver em `textures/` são pulados), lido pelo modelo do
-LiteLLM escolhido e gerado em 3D pela fila (marque "Enfileirar tudo ao terminar a leitura" para enfileirar todos); as malhas prontas (`.glb`, `.gltf`, `.obj`, `.fbx`) vão direto para a
+gateway escolhido e gerado em 3D pela fila (marque "Enfileirar tudo ao terminar a leitura" para enfileirar todos); as malhas prontas (`.glb`, `.gltf`, `.obj`, `.fbx`) vão direto para a
 **Biblioteca** (a mesma malha em vários formatos: GLB, depois glTF, FBX, OBJ), convertidas para GLB (OBJ/glTF com trimesh, FBX com assimp; o FBX original continua disponível), com a tag
 `imported` e a imagem da pasta como miniatura. A origem nunca é alterada. Importar de novo pula as malhas iguais e cria uma nova
 versão quando o arquivo mudou. API: `GET /shipments/sources`, `GET /shipments/sources/{nome}?path=...`, `POST /shipments/from-folder`.

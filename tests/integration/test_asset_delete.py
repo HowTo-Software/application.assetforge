@@ -35,6 +35,11 @@ def test_delete_removes_rows_and_files_and_reports_space(app, client, admin, mak
     with app.state.db.session() as db:
         assert db.get(Asset, a1) is None and db.query(AssetVersion).filter_by(asset_id=a1).count() == 0
 
+    # the history keeps both jobs and says which one still has a model to show
+    jobs = client.get(f"{API}/jobs", headers=admin).json()["items"]
+    assert {j["asset_id"]: j["asset_exists"] for j in jobs} == {a1: False, a2: True}
+    assert client.get(f"{API}/jobs/{next(j['id'] for j in jobs if j['asset_id'] == a1)}", headers=admin).json()["asset_exists"] is False
+
     one = client.delete(f"{API}/assets/{a2}", headers=admin)
     assert one.status_code == 200 and one.json()["deleted"] == [a2] and not (root / a2).exists()
     assert client.delete(f"{API}/assets/{a2}", headers=admin).status_code == 404
@@ -64,3 +69,19 @@ def test_viewer_cannot_delete_and_ids_are_validated(client, admin, make_worker, 
     bad = client.post(f"{API}/assets/delete", headers=admin, json={"asset_ids": ["../../etc"]}).json()
     assert bad["deleted"] == [] and bad["skipped"]  # a path-like id is skipped, nothing outside assets/ is touched
     assert client.post(f"{API}/assets/delete", headers=admin, json={"asset_ids": []}).status_code == 422
+
+
+def test_library_size_is_measured_again_only_after_a_while(app, client, admin, make_worker, job_body, tmp_path, monkeypatch):
+    storage, now = app.state.storage, [1000.0]
+    monkeypatch.setattr("assetforge_api.storage.time.monotonic", lambda: now[0])
+    storage._used = None
+    assert storage.used_bytes() == 0
+    a = _asset(client, admin, make_worker, job_body, tmp_path, "Casa E")
+    assert storage.used_bytes() == 0  # just measured
+    now[0] += 16
+    assert storage.used_bytes() == storage.asset_bytes(a) > 0  # something changed: 15 s are enough
+    (storage.assets / a / "v1" / "extra.json").write_text("{}")
+    now[0] += 200
+    before = storage.used_bytes()
+    now[0] += 101
+    assert storage.used_bytes() == before + 2  # nothing was reported as changed: 5 minutes

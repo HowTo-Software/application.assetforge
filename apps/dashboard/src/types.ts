@@ -3,6 +3,8 @@ export interface Job {
   id: string;
   batch_id: string | null;
   asset_id: string;
+  /** false when the model was deleted from the Library */
+  asset_exists?: boolean;
   name: string;
   job_type: string;
   category: string;

@@ -59,28 +59,27 @@ ficar irreconhecível com 3.000 triângulos, use 10.000 ou mais.
 determinística pela seed). Essa imagem alimenta um motor. Só as máquinas com os pesos do Z-Image executam esta etapa.
 
 ## Visão (leitura de imagens)
-A leitura de imagens passa pelo gateway LiteLLM (abaixo), com o apelido `assetforge-vision`. Ela responde a duas tarefas: a antiga *describe*,
+A leitura de imagens passa pelo HTS AI Gateway (abaixo), com o apelido `assetforge-vision`. Ela responde a duas tarefas: a antiga *describe*,
 estruturada, e a **identify**, de vocabulário aberto (assunto, descrição, faixa). O serviço local Qwen2.5-VL de `generators/vision`
 (`Dockerfile.vlm`, `Dockerfile.vlm-gpu`) fica só para benchmarks offline (`scripts/vlm`); a API não o chama mais. Para usar um modelo local,
-coloque-o atrás do gateway (por exemplo o Ollama da máquina de GPU) e aponte `assetforge-vision` para ele no `litellm.yaml`.
+coloque-o atrás do gateway (por exemplo o Ollama da máquina de GPU) e aponte `assetforge-vision` para ele lá.
 
-## Gateway LiteLLM (o único caminho da IA)
-`ASSETFORGE_LLM_GATEWAY_URL` e `ASSETFORGE_LLM_GATEWAY_KEY` são o **único** caminho para a IA: toda consulta de IA da API vai para o gateway
-LiteLLM (protocolo OpenAI, `/v1/chat/completions`), o mesmo padrão do AI Stream Clipper. Sem eles, as funções de IA ficam desligadas (o
-planejador de texto usa as regras determinísticas). Não existem mais chaves diretas do Gemini/Grok, URLs de visão locais nem planejador Ollama:
+## HTS AI Gateway (o único caminho da IA)
+`ASSETFORGE_LLM_GATEWAY_URL` e `ASSETFORGE_LLM_GATEWAY_KEY`, definidas no ambiente do servidor, são o **único** caminho para a IA: uma conexão só
+(protocolo OpenAI, `/v1/chat/completions`), como nos outros aplicativos HTS AI. Sem elas, as funções de IA ficam desligadas e o planejador de texto
+usa as regras determinísticas. O AssetForge não guarda chaves de IA: outras chaves, limites, orçamentos e reservas são do gateway.
 
-* **Leitura de imagens** (Hank Assets, `/vision/*`): o gateway é a IA de visão (`device: gateway` em `/vision/status`). A mesma validação estrita
-  de esquema vale; o que o modelo escreve nunca é executado.
-* **Planejador de texto** (`/plan`) e o **pool de chaves** (especificação por IA, revisão visual): o gateway vira uma chave gerenciada do tipo
-  `litellm`, criada e cifrada a partir do ambiente, com a maior prioridade e sem limite local (o gateway aplica os próprios orçamentos). Outras
-  chaves de gateway (por exemplo um segundo gateway como reserva) podem ser cadastradas em **IA na nuvem**; um 429 ou orçamento esgotado põe a
-  chave em espera e a próxima é tentada. Chaves dos antigos provedores diretos que ainda estejam no banco aparecem como "provedor removido" e
-  nunca são usadas.
-* **Apelidos próprios**: o AssetForge só conhece `assetforge-vision` (imagens) e `assetforge` (texto). Quem opera o gateway troca o modelo real
-  sem mexer no AssetForge (`model_group_alias` no `litellm.yaml`). Cada chamada reserva `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` (padrão 3072)
-  além da resposta, porque modelos de raciocínio pensam antes.
-* **Falha do gateway** nunca entrega dado sem validação: a leitura de imagem informa o erro, o planejador cai nas regras determinísticas.
-* A chave do gateway é segredo (nunca no Git nem em logs). `/vision/status` mostra se o gateway responde com a chave e se oferece os dois apelidos.
+* **Leitura de imagens** (Hank Assets, `/vision/*`), **planejador de texto** (`/plan`) e **especificação por IA com revisão visual** usam essa mesma
+  conexão. A mesma validação estrita de esquema vale para toda resposta; o que o modelo escreve nunca é executado.
+* **Apelidos próprios**: o AssetForge pede `assetforge-vision` (imagens) e `assetforge` (texto). Quem opera o gateway troca o modelo real sem mexer
+  no AssetForge. Cada chamada reserva `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` (padrão 3072) além da resposta, porque modelos de raciocínio
+  pensam antes.
+* **Quando o gateway recusa**, o AssetForge espera em vez de insistir: o tempo que o gateway pedir (ou 60 s) depois de um limite de requisições, até
+  o próximo dia UTC com o orçamento esgotado, 10 minutos com a chave recusada e 30 segundos em qualquer outra falha. Os jobs que precisam da IA
+  são adiados, não falham. A correção da chave vale a partir do próximo reinício.
+* **Uma falha nunca entrega dado sem validação**: a leitura de imagem informa o erro e o planejador cai nas regras determinísticas.
+* A chave é segredo (nunca no Git, nos logs nem na API). A página **HTS AI Gateway** mostra se a conexão responde, os modelos que ela oferece e as
+  requisições e os tokens do AssetForge; o endereço só aparece para administradores.
 * **Fora do gateway** (por enquanto): a geração de imagem por texto (`reference.generate`, Z-Image) e a reconstrução 3D rodam nos workers de GPU.
 
 ## Paralelismo adaptativo na GPU

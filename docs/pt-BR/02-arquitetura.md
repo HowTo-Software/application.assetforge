@@ -3,12 +3,12 @@
 ```
  Navegador ──HTTP/SSE──▶  API (FastAPI) ──SQL──▶ SQL Server (SQLite em dev/testes)
  Agente IA ─HTTP────▶      │  scheduler + reaper (dentro do processo da API)
+                           │  cliente do HTS AI Gateway: lê imagens, planeja, revisa
                            │  storage: assets/<id>/v<n>/…  (disco local ou volume)
         ▲ lease / heartbeat / eventos / upload (HTTP, um token por worker)
         │
  Workers (cpu · intel · hybrid · nvidia) — cada job roda em um subprocesso isolado
         │
-        ├── serviço de visão (VLM local, Qwen2.5-VL) — lê as imagens e nomeia o assunto
         └── contêineres de motor (TRELLIS.2 / Pixal3D, CUDA) — imagem → 3D
 ```
 
@@ -16,10 +16,10 @@
 
 | Caminho | Função |
 |---|---|
-| `apps/api` | App FastAPI, scheduler, reaper, storage, autenticação, SSE. Routers: `assets`, `jobs`, `workers`, `uploads`, `shipments`, `references`, `vision`, `ai`, `auth`, `system`. |
-| `apps/dashboard` | React + TypeScript + Vite + Three.js. Páginas: Dashboard, Engine Lab, Hank Assets, Preparação, Biblioteca, Infraestrutura (workers, fila, lote, IA). |
+| `apps/api` | App FastAPI, scheduler, reaper, storage, autenticação, SSE. Routers: `assets`, `jobs`, `workers`, `uploads`, `shipments`, `references`, `vision`, `ai`, `diagnostics`, `auth`, `system`. `ai/` é a única conexão com o HTS AI Gateway. |
+| `apps/dashboard` | React + TypeScript + Vite + Three.js. As páginas estão em `src/nav.ts`; as cores HTS AI, em `src/styles/tokens.css`. |
 | `workers/cpu` | O agente de worker (`assetforge_worker`): portão de política, reserva de recursos, executor de jobs, job de motor NVIDIA (`engine_job.py`), renderizador de miniaturas. |
-| `generators/*` | `procedural` (edifícios, texturas, planner), `vision` (serviço VLM), `intel_ai` (provider ComfyUI, desabilitado por padrão), `trellis2`, `mesh`, `image`, `animation`. |
+| `generators/*` | `procedural` (edifícios, texturas, planner), `vision` (esquemas de resposta; VLM local para benchmarks), `intel_ai` (provider ComfyUI, desabilitado por padrão), `trellis2`, `mesh`, `image`, `animation`. |
 | `pipeline/*` | `optimization`, `validation`, `export` (motor GLB, scripts Blender). |
 | `packages/asset-contract` | Contrato Pydantic compartilhado por API e workers: parâmetros de job, manifesto, orçamentos, catálogo de motores. |
 | `deployment`, `scripts`, `tests` | Dockerfiles e composes, scripts operacionais, suíte de testes. |
@@ -57,7 +57,7 @@ lista "ceder" em execução; roda com prioridade reduzida; o Docker aplica limit
 **Escolha de máquina.** Cada job de reconstrução pode listar `machines` (por exemplo a máquina RTX 4090 e/ou a DGX Spark). O scheduler
 casa com a máquina que o worker informa pela telemetria `engine_gpu` ou pelo nome.
 
-**Identificação de vocabulário aberto.** O serviço de visão responde `task=identify` com um nome livre do assunto (inglês e português).
+**Identificação de vocabulário aberto.** O modelo de visão no gateway responde `task=identify` com um nome livre do assunto (inglês e português).
 A faixa grosseira (`tier_of` / `infer_tier`) é derivada internamente; o campo do contrato `category: "auto"` significa "ninguém precisa escolher".
 
 **Renderização da miniatura.** O worker renderiza a miniatura a partir do GLB: *splat* de vértices para malhas muito densas; nas

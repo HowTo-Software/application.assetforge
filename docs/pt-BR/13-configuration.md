@@ -5,6 +5,8 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | Variável | Tipo | Padrão | Significado |
 |---|---|---|---|
 | `ASSETFORGE_ENV` | `str` | `"development"` | `development`, `production` ou `test`. Em `production` o servidor se recusa a iniciar sem `SECRET_KEY` e, na primeira inicialização, sem `ADMIN_PASSWORD`. |
+| `ASSETFORGE_LOG_LEVEL` | `str` | `Field(default="INFO", pattern="^(DEBUG\|INFO\|WARNING\|ERROR)$")` | `DEBUG`, `INFO`, `WARNING` ou `ERROR`. `DEBUG` também registra cada requisição; um administrador pode ligá-lo por um tempo na página Diagnóstico. |
+| `ASSETFORGE_LOG_JSON` | `bool` | `False` | Registra um objeto JSON por linha em vez de texto. |
 | `ASSETFORGE_DATABASE_URL` | `str` | `"sqlite:///./data/assetforge.sqlite3"` | URL do SQLAlchemy. SQLite em desenvolvimento e testes; SQL Server (`mssql+pyodbc://`) em uso real. |
 | `ASSETFORGE_STORAGE_ROOT` | `Path` | `Path("./data/storage")` | Pasta (ou volume) onde ficam assets, referências e envios. |
 | `ASSETFORGE_DB_POOL_SIZE` | `int` | `Field(default=20, ge=1, le=200)` | SQL Server connections kept ready; ~10 polling workers + dashboards + uploads need more than the old 5 |
@@ -45,8 +47,8 @@ Toda configuração é uma variável de ambiente com o prefixo `ASSETFORGE_` (ou
 | `ASSETFORGE_IMPORT_MIN_FREE_GB` | `float` | `10.0` | A importação é recusada se o disco de armazenamento ficaria com menos espaço livre que isso. |
 | `ASSETFORGE_BOOTSTRAP_ENROLLMENT_TOKENS` | `str` | (vazio) | Tokens de registro de uso único (separados por vírgula) criados na inicialização, para que instalações em uma máquina não precisem de passo manual. 🔒 *segredo* |
 | `ASSETFORGE_GPU_MAX_PARALLEL` | `int` | `Field(default=4, ge=1, le=16)` | Máximo de jobs ao mesmo tempo em UM worker de GPU. A admissão por memória e um governador de vazão (mantém o nível só enquanto os jobs/hora medidos sobem) decidem quantos rodam de fato. |
-| `ASSETFORGE_LLM_GATEWAY_URL` | `str` | (vazio) | URL do gateway LiteLLM (protocolo OpenAI), por exemplo `http://192.168.1.201:4000`. Com URL e chave, toda consulta de IA passa por ele; é o único caminho da IA, então vazio = IA desligada. |
-| `ASSETFORGE_LLM_GATEWAY_KEY` | `str` | `Field(default="", repr=False)` | Chave do time AssetForge no gateway LiteLLM. Segredo: nunca no Git. 🔒 *segredo* |
+| `ASSETFORGE_LLM_GATEWAY_URL` | `str` | (vazio) | URL do HTS AI Gateway (protocolo OpenAI), por exemplo `http://gateway-host:4000`. Com URL e chave, toda consulta de IA passa por ele; é o único caminho da IA, então vazio = IA desligada. |
+| `ASSETFORGE_LLM_GATEWAY_KEY` | `str` | `Field(default="", repr=False)` | Chave do AssetForge no HTS AI Gateway. Segredo: nunca no Git. 🔒 *segredo* |
 | `ASSETFORGE_LLM_GATEWAY_VISION_MODEL` | `str` | `"assetforge-vision"` | Apelido do AssetForge no gateway para os modelos que leem imagens. |
 | `ASSETFORGE_LLM_GATEWAY_TEXT_MODEL` | `str` | `"assetforge"` | Apelido do AssetForge no gateway para os modelos de texto. |
 | `ASSETFORGE_LLM_GATEWAY_TIMEOUT_S` | `float` | `Field(default=300.0, ge=5.0, le=900.0)` | Tempo limite de uma chamada ao gateway, em segundos. |

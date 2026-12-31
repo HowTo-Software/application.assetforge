@@ -24,8 +24,8 @@ cor do telhado (4/6), tipo de telhado (5/6) e **inventa parede inferior** em 4/6
 5 das 6 casas ficaram reconhecíveis ao montar no kit; o sobrado azul saiu errado. **Não é um fluxo 100% automático: é "ler, revisar, gerar".**
 Só o 7B (Apache-2.0) é liberado para uso comercial.
 
-## Na produção: pelo gateway LiteLLM
-A API não chama mais um serviço Qwen próprio: toda leitura de imagem vai ao gateway LiteLLM com o apelido `assetforge-vision`
+## Na produção: pelo HTS AI Gateway
+A API não chama mais um serviço Qwen próprio: toda leitura de imagem vai ao HTS AI Gateway com o apelido `assetforge-vision`
 (`ASSETFORGE_LLM_GATEWAY_URL` / `ASSETFORGE_LLM_GATEWAY_KEY`). Para usar um modelo local, sirva-o atrás do gateway e aponte o apelido para ele.
 O serviço `assetforge_vision.server` e os scripts ficam só para medir modelos offline:
 ```bash

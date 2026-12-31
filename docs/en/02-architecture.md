@@ -3,12 +3,12 @@
 ```
  Browser ──HTTP/SSE──▶  API (FastAPI) ──SQL──▶ SQL Server (SQLite in dev/tests)
  AI agent ─HTTP────▶     │  scheduler + reaper (inside the API process)
+                         │  HTS AI Gateway client: reads images, plans, reviews
                          │  storage: assets/<id>/v<n>/…  (local disk or volume)
         ▲ lease / heartbeat / events / upload (HTTP, one token per worker)
         │
  Workers (cpu · intel · hybrid · nvidia) — each job runs as an isolated subprocess
         │
-        ├── vision service (local VLM, Qwen2.5-VL) — reads images, names the subject
         └── engine containers (TRELLIS.2 / Pixal3D, CUDA) — image → 3D
 ```
 
@@ -16,10 +16,10 @@
 
 | Path | Role |
 |---|---|
-| `apps/api` | FastAPI app, scheduler, reaper, storage, auth, SSE. Routers: `assets`, `jobs`, `workers`, `uploads`, `shipments`, `references`, `vision`, `ai`, `auth`, `system`. |
-| `apps/dashboard` | React + TypeScript + Vite + Three.js. Pages: Dashboard, Engine Lab, Hank Assets, Preparation, Library, Infrastructure (workers, queue, batch, AI). |
+| `apps/api` | FastAPI app, scheduler, reaper, storage, auth, SSE. Routers: `assets`, `jobs`, `workers`, `uploads`, `shipments`, `references`, `vision`, `ai`, `diagnostics`, `auth`, `system`. `ai/` is the one connection to the HTS AI Gateway. |
+| `apps/dashboard` | React + TypeScript + Vite + Three.js. Pages are listed in `src/nav.ts`; the HTS AI colours are in `src/styles/tokens.css`. |
 | `workers/cpu` | The worker agent (`assetforge_worker`): policy gate, resource reservation, job runner, NVIDIA engine job (`engine_job.py`), preview renderer. |
-| `generators/*` | `procedural` (buildings, textures, planner), `vision` (VLM service), `intel_ai` (ComfyUI provider, disabled by default), `trellis2`, `mesh`, `image`, `animation`. |
+| `generators/*` | `procedural` (buildings, textures, planner), `vision` (answer schemas; local VLM for benchmarks), `intel_ai` (ComfyUI provider, disabled by default), `trellis2`, `mesh`, `image`, `animation`. |
 | `pipeline/*` | `optimization`, `validation`, `export` (GLB engine, Blender scripts). |
 | `packages/asset-contract` | Pydantic contract shared by API and workers: job parameters, manifest, budgets, engine catalogue. |
 | `deployment`, `scripts`, `tests` | Dockerfiles and compose files, operational scripts, the test suite. |
@@ -57,7 +57,7 @@ processes running; it runs at reduced priority; Docker enforces hard limits. Run
 **Machine choice.** Each reconstruction job may list `machines` (for example the RTX 4090 box and/or the DGX Spark). The scheduler
 matches it with the machine a worker reports through its `engine_gpu` telemetry or name.
 
-**Open-vocabulary identification.** The vision service answers `task=identify` with a free subject name (English and Portuguese). The
+**Open-vocabulary identification.** The vision model on the gateway answers `task=identify` with a free subject name (English and Portuguese). The
 coarse tier (`tier_of` / `infer_tier`) is derived internally; the contract field `category: "auto"` means "nobody has to choose".
 
 **Preview rendering.** Thumbnails are rendered by the worker from the GLB: a vertex splat for very dense meshes, otherwise random

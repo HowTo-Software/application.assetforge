@@ -20,20 +20,25 @@ const LocaleContext = createContext<{ language: Language; setLanguage: (language
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>(() => {
     try {
-      return localStorage.getItem(storageKey) === "en" ? "en" : "pt-BR";
+      const chosen = localStorage.getItem(storageKey);
+      if (chosen === "en" || chosen === "pt-BR") return chosen;
     } catch {
-      return "pt-BR";
+      // Storage unavailable: follow the browser.
     }
+    return navigator.language.toLowerCase().startsWith("pt") ? "pt-BR" : "en";
   });
   useEffect(() => {
     document.documentElement.lang = language;
-    try {
-      localStorage.setItem(storageKey, language);
-    } catch {
-      // Keep the active language when storage is unavailable.
-    }
   }, [language]);
-  const value = useMemo(() => ({ language, setLanguage, t: language === "en" ? translateEnglish : portuguese }), [language]);
+  const choose = (next: Language) => {
+    setLanguage(next);
+    try {
+      localStorage.setItem(storageKey, next);
+    } catch {
+      // The choice lasts until reload.
+    }
+  };
+  const value = useMemo(() => ({ language, setLanguage: choose, t: language === "en" ? translateEnglish : portuguese }), [language]);
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
 }
 

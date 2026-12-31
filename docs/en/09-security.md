@@ -26,10 +26,12 @@ Jobs run in subprocesses with a timeout and a private temp directory. Worker con
 (`network_mode: none`).
 
 ## Secrets
-* Keep `SECRET_KEY`, `ADMIN_PASSWORD`, worker tokens and the vision token out of git. `.env*` files hold them; `backup.sh` copies `.env`
+* Keep `SECRET_KEY`, `ADMIN_PASSWORD`, worker tokens and the gateway key out of git. `.env*` files hold them; `backup.sh` copies `.env`
   into a mode-700 directory.
 * This repository is public: never commit addresses, credentials, key files or panel passwords. If a secret leaks, rotate it (new tokens,
   new `SECRET_KEY` invalidates all sessions) and clean the history.
+* Logs are cleaned before they are written: keys, passwords, tokens and `Authorization` values are replaced, and query strings are never logged.
+  Only administrators can read the server log in the dashboard.
 
 ## Reporting a vulnerability
 Open a private security advisory on the GitHub repository (Security tab) or contact the maintainers through the HowTo Software

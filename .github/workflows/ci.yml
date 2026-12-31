@@ -93,3 +93,31 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  functions:
+    # Every function of the dashboard in a real browser, against a real API and worker; only the AI is a stand-in.
+    name: Functions (browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
+      - run: pip install -r requirements.txt
+      - run: npm ci && npm run build && npx playwright install --with-deps chromium
+        working-directory: apps/dashboard
+      - run: PYTHON="$(command -v python)" npx playwright test
+        working-directory: apps/dashboard
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-results
+          path: apps/dashboard/test-results
+          retention-days: 7

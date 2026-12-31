@@ -55,6 +55,6 @@ Then ask: *"make a low-poly wooden chest (3000 triangles) and use it in the proj
 
 ## Limits and care
 * The token grants model generation on your infrastructure: treat it as a password and keep it out of repositories (the repository is public).
-* If the GPU workers are **disabled** in the dashboard (Infrastructure), the request queues and waits: `waiting_because` shows "disabled".
+* If the GPU workers are **disabled** in the dashboard (Workers page), the request queues and waits: `waiting_because` shows "disabled".
 * Reference images: up to 10 MB. Text prompt: up to 1600 characters, one object per request.
 * Tests: `tests/integration/test_mcp_server.py` (a real MCP client against the API).

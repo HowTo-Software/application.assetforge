@@ -290,7 +290,9 @@ def list_jobs(db: Session = Depends(get_db), status: str | None = None, batch_id
         stmt = stmt.where(Job.name.ilike(f"%{q}%"))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(stmt.order_by(Job.created_at.desc(), Job.id).limit(limit).offset(offset)).all()
-    return {"total": total, "items": [job_out(db, j) for j in rows]}
+    made = {i for ids in chunked(j.asset_id for j in rows if j.status == "succeeded") for i in db.scalars(select(Asset.id).where(Asset.id.in_(ids)))}
+    # the history keeps jobs whose model was deleted from the Library
+    return {"total": total, "items": [job_out(db, j) | {"asset_exists": j.asset_id in made} for j in rows]}
 
 
 @router.get("/jobs/{job_id}", dependencies=[Depends(require_viewer)])
@@ -298,7 +300,7 @@ def get_job(job_id: str, db: Session = Depends(get_db)) -> dict:
     job = db.get(Job, job_id)
     if not job:
         raise HTTPException(404, "job not found")
-    return job_out(db, job, detail=True)
+    return job_out(db, job, detail=True) | {"asset_exists": job.status == "succeeded" and db.get(Asset, job.asset_id) is not None}
 
 
 @router.get("/jobs/{job_id}/logs", dependencies=[Depends(require_viewer)])

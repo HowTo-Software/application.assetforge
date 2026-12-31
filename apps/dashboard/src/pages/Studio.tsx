@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Box, ChevronDown, Download, Grid3x3, ImagePlus, Maximize2, Minimize2, Package, PanelRight, RotateCw, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, fileUrl, getToken, packageUrl, useDownloadToken } from "../api";
+import { api, fileUrl, packageUrl, referenceUrl, uploadReference, useDownloadToken } from "../api";
 import { GenAnimation } from "../components/GenAnimation";
 import { Viewer3D, type ViewerStats } from "../components/Viewer3D";
 import { ErrorNote, Thumb } from "../components/ui";
@@ -173,21 +173,13 @@ export function Studio({ reconstructionControls }: StudioProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconstruct, t]);
 
-  const upload = async (file: File): Promise<string> => {
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/v1/references", { method: "POST", headers: { Authorization: `Bearer ${getToken()}` }, body: fd });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : t("falha no upload ({0})", res.status));
-    return body.id as string;
-  };
   const generate = useMutation({
     mutationFn: async () => {
       const p = PRESETS[preset];
       const ids: string[] = [];
       for (const [n, it] of valid.entries()) {
         setProgress(t("Enviando {0}/{1}…", n + 1, valid.length));
-        const ref = await upload(it.file);
+        const ref = await uploadReference(it.file);
         const created = await api<{ id: string }>("/jobs", {
           method: "POST",
           json: {
@@ -229,7 +221,7 @@ export function Studio({ reconstructionControls }: StudioProps) {
   const firstRef = reconstructionRef ?? generatedReference ?? (typeof jp?.reference_id === "string" ? jp.reference_id : Array.isArray(jp?.reference_ids) ? (jp.reference_ids[0] as string) : null);
   const animSource: string | null =
     firstRef && token
-      ? `/api/v1/references/${firstRef}?token=${encodeURIComponent(token)}`
+      ? referenceUrl(firstRef, token)
       : typeof jp?.archetype === "string"
         ? `/kit/${jp.archetype}.jpg`
         : lastPreview;

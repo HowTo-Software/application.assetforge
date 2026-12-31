@@ -1,39 +1,30 @@
-import { LanguageSelect, useLocale } from "../i18n";
-import { Triangle } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, setToken } from "../api";
+import { ErrorNote } from "../components/ui";
+import { LanguageSelect, useLocale } from "../i18n";
 
 export function Login({ onDone }: { onDone: () => void }) {
   const { t } = useLocale();
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const signIn = useMutation({
+    mutationFn: () => api<{ access_token: string }>("/auth/login", { method: "POST", json: { username, password } }),
+    onSuccess: (r) => {
+      setToken(r.access_token);
+      onDone();
+    },
+  });
   return (
     <div className="login">
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError(null);
-          try {
-            const r = await api<{ access_token: string }>("/auth/login", { method: "POST", json: { username, password } });
-            setToken(r.access_token);
-            onDone();
-          } catch (err) {
-            setError((err as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <div className="brand" style={{ padding: 0 }}>
-          <div className="brand-mark">
-            <Triangle size={15} fill="currentColor" />
-          </div>
-          <span>AssetForge</span>
-          <div className="spacer" />
+      <form onSubmit={(event) => { event.preventDefault(); signIn.mutate(); }}>
+        <div className="login-head">
+          <img src="/logo.svg" alt="" />
           <LanguageSelect />
+        </div>
+        <div>
+          <h1>AssetForge</h1>
+          <p className="muted">{t("Entre para criar e organizar modelos 3D.")}</p>
         </div>
         <label className="field">
           {t("Usuário")}
@@ -43,10 +34,8 @@ export function Login({ onDone }: { onDone: () => void }) {
           {t("Senha")}
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
         </label>
-        {error && <div className="error-note">{error}</div>}
-        <button className="primary" disabled={busy || !password} type="submit">
-          {t("Entrar")}
-        </button>
+        <ErrorNote error={signIn.error} />
+        <button className="primary" disabled={signIn.isPending || !password} type="submit">{t("Entrar")}</button>
       </form>
     </div>
   );

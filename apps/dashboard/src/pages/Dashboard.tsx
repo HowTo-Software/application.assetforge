@@ -30,8 +30,8 @@ export function Dashboard() {
         <Panel title={t("Recursos dos workers (medidos)")}>
           <Meter label="CPU" value={r.cpu_percent} na={t("nenhum worker online")} />
           <Meter label="RAM" value={r.ram_used_mb} max={r.ram_total_mb} unit="MB" na={t("nenhum worker online")} />
-          <Meter label="GPU" value={r.gpu_percent} na={t("sem worker GPU (Milestone 2)")} />
-          <Meter label="VRAM" value={r.vram_used_mb} max={r.vram_total_mb} unit="MB" na={t("sem worker GPU (Milestone 2)")} />
+          <Meter label="GPU" value={r.gpu_percent} na={t("sem worker com GPU")} />
+          <Meter label="VRAM" value={r.vram_used_mb} max={r.vram_total_mb} unit="MB" na={t("sem worker com GPU")} />
         </Panel>
         <Panel title={t("Armazenamento do servidor")}>
           <Meter label={t("Disco")} value={usedPct} />
@@ -55,7 +55,7 @@ export function Dashboard() {
                   <div className="seg-ok" style={{ height: `${(h.succeeded / maxBar) * 100}%` }} />
                   <div className="seg-err" style={{ height: `${(h.failed / maxBar) * 100}%` }} />
                   <div className="seg-can" style={{ height: `${(h.cancelled / maxBar) * 100}%` }} />
-                  {tot === 0 && <div style={{ height: 2, background: "var(--border)" }} />}
+                  {tot === 0 && <div className="seg-none" />}
                 </div>
               );
             })}
@@ -71,7 +71,7 @@ export function Dashboard() {
       </div>
       <div className="grid g2">
         <Panel title={t("Jobs recentes")} actions={<Link to="/queue">{t("ver fila →")}</Link>}>
-          <div className="panel-body flush table-wrap">
+          <div className="table-wrap full">
             {jobs.data?.items.length ? (
               <table>
                 <tbody>
@@ -88,7 +88,7 @@ export function Dashboard() {
                         {j.status === "running" ? (
                           <>
                             <Progress value={j.progress} />
-                            <div className="muted" style={{ fontSize: 11 }}>{stageLabel(j.current_stage, t)}</div>
+                            <div className="muted" style={{ fontSize: 12 }}>{stageLabel(j.current_stage, t)}</div>
                           </>
                         ) : (
                           <span className="muted">{timeAgo(j.finished_at ?? j.created_at, undefined, t)}</span>
@@ -99,7 +99,7 @@ export function Dashboard() {
                 </tbody>
               </table>
             ) : (
-              <Empty>{t("Nenhum job ainda. Crie o primeiro no Asset Generator.")}</Empty>
+              <Empty>{t("Nenhum job ainda. Crie o primeiro em Reconstrução 3D.")}</Empty>
             )}
           </div>
         </Panel>

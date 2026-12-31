@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { themeColor } from "../theme";
 
 interface Cloud {
   /** target positions (x, y, z) and colours (r, g, b) of every point */
@@ -132,7 +133,7 @@ export function GenAnimation({ progress, source }: { progress: number; source?: 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0);
     el.appendChild(renderer.domElement);
-    const accent = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#ffd028");
+    const accent = new THREE.Color(themeColor("--accent"));
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
     camera.position.set(0, 0.3, 8.8);

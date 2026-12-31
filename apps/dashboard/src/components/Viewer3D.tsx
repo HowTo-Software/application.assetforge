@@ -1,4 +1,5 @@
 import { useLocale } from "../i18n";
+import { themeColor, useIsDark } from "../theme";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -19,10 +20,6 @@ interface Props {
   studio?: boolean;
   onStats?: (s: ViewerStats) => void;
   onCapture?: (image: string) => void;
-}
-
-function cssVar(name: string, fallback: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
 /** Interactive glTF viewer (orbit/zoom/pan). Everything shown is loaded from the real exported GLB. */
@@ -62,7 +59,7 @@ export function Viewer3D({ url, wireframe, showBounds, autoRotate, studio, onSta
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    const bg = cssVar("--viewer-bg", "#1b1e24");
+    const bg = themeColor("--viewer-bg");
     if (!studio) {
       scene.background = new THREE.Color(bg);
       scene.fog = new THREE.Fog(bg, 120, 420);
@@ -81,7 +78,7 @@ export function Viewer3D({ url, wireframe, showBounds, autoRotate, studio, onSta
     Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: ext * 4 });
     sun.shadow.bias = -0.0004;
     scene.add(sun);
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 64), studio ? new THREE.ShadowMaterial({ opacity: 0.35 }) : new THREE.MeshStandardMaterial({ color: cssVar("--viewer-ground", "#46543f"), roughness: 1 }));
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 64), studio ? new THREE.ShadowMaterial({ opacity: 0.35 }) : new THREE.MeshStandardMaterial({ color: themeColor("--viewer-ground"), roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.02;
     ground.receiveShadow = true;
@@ -127,6 +124,17 @@ export function Viewer3D({ url, wireframe, showBounds, autoRotate, studio, onSta
       state.current = null;
     };
   }, []);
+
+  // the scene follows the theme; the studio stage is transparent and already does
+  const dark = useIsDark();
+  useEffect(() => {
+    const st = state.current;
+    if (!st || studio) return;
+    const bg = new THREE.Color(themeColor("--viewer-bg"));
+    st.scene.background = bg;
+    if (st.scene.fog) st.scene.fog.color.copy(bg);
+    (st.ground.material as THREE.MeshStandardMaterial).color.set(themeColor("--viewer-ground"));
+  }, [dark, studio]);
 
   // model loading
   useEffect(() => {

@@ -2,7 +2,7 @@
 
 ## Verificações diárias
 * Página **Visão geral**: workers online, tamanho da fila, falhas recentes.
-* **Infraestrutura → Workers**: último heartbeat e telemetria (RAM/VRAM livres, temperatura). Um worker mudo por mais tempo que o lease é
+* Página **Workers**: último heartbeat e telemetria (RAM/VRAM livres, temperatura). Um worker mudo por mais tempo que o lease é
   tratado como ausente; o job dele volta à fila.
 * `GET /health` (veja a [Referência da API](12-api-reference.md)) para checar se a API está viva.
 
@@ -41,8 +41,24 @@ opções do volume, nunca no `.env`). Para só a API, copia e compara os assets 
 volume local, que não é alterado. `backup.sh` e `restore.sh` usam o volume que a API realmente monta.
 
 ## Logs e diagnóstico
-`docker logs <contêiner>` para cada serviço. Os logs dos jobs e os eventos de etapa estão no painel. O log de auditoria registra logins e
-ações administrativas. Para questões de hardware, `scripts/diagnose_hardware.py` gera um relatório.
+**Diagnóstico** (só administradores) é o primeiro lugar a olhar:
+
+* **Funções** usa cada parte do servidor uma vez e dá a cada uma um resultado com nome, tempo e, na falha, o motivo: login, arquivos do
+  painel, banco (leitura, gravação, esquema), armazenamento, fila (recuperação, despacho, leases, jobs que nenhum worker pode pegar), workers,
+  gateway, Memória IA, gerador e importações. *Incluir respostas da IA* também pede ao gateway uma resposta de texto e uma de imagem, o que gasta alguns tokens.
+  O mesmo teste é `POST /diagnostics/checks`, e o resultado pode ser baixado como relatório.
+* **Registros do servidor** mostra as últimas 2.000 linhas do processo da API, com filtro por nível e texto.
+* **Este navegador** lista os últimos 300 pedidos da aba aberta, com status, tempo e ID da requisição.
+
+Toda resposta leva um `X-Request-ID`, as mensagens de erro do painel o mostram, e toda linha de log causada por aquela requisição o tem: procure o ID nos
+registros do servidor para achar a causa. Quem chama pode mandar o próprio `X-Request-ID`.
+
+`ASSETFORGE_LOG_LEVEL` define o nível normal da API e dos workers, e `ASSETFORGE_LOG_JSON=true` imprime um objeto JSON por linha. **Registro detalhado
+por 30 min**, na página Diagnóstico, põe a API em `DEBUG` sem reiniciar e volta sozinho (`PUT /diagnostics/logs/verbose` aceita até 240 minutos). Chaves, senhas e tokens são removidos de toda
+linha, e a query string nunca é registrada.
+
+`docker logs <contêiner>` tem as mesmas linhas de cada serviço. Os logs dos jobs e os eventos de etapa estão no painel. O log de auditoria registra
+logins e ações administrativas. Para questões de hardware, `scripts/diagnose_hardware.py` gera um relatório.
 
 ## Janelas de manutenção
 Os workers respeitam janelas de horário e limites de CPU apenas ao *iniciar* trabalho. Para tirar uma máquina do ar, drene-a, espere o

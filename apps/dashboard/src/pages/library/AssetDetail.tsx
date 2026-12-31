@@ -1,228 +1,19 @@
-import { useLocale, type Translate } from "../i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Download, Grid3x3, Heart, List, Package, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, Download, Heart, Package, RefreshCw, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ApiError, api, fileUrl, getToken, packageUrl, useDownloadToken } from "../api";
-import { Viewer3D, type ViewerStats } from "../components/Viewer3D";
-import { AssetComparison } from "../components/AssetComparison";
-import { OptimizationComparison } from "../components/OptimizationComparison";
-import { Empty, ErrorNote, Panel, Thumb } from "../components/ui";
-import { formatBytes, timeAgo } from "../lib";
-import type { Asset } from "../types";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ApiError, api, fileUrl, packageUrl, useDownloadToken, useMe } from "../../api";
+import { AssetComparison } from "../../components/AssetComparison";
+import { useDialogs } from "../../components/dialogs";
+import { OptimizationComparison } from "../../components/OptimizationComparison";
+import { Empty, ErrorNote, Panel, Tabs } from "../../components/ui";
+import { Viewer3D, type ViewerStats } from "../../components/Viewer3D";
+import { useLocale } from "../../i18n";
+import { formatBytes, timeAgo } from "../../lib";
+import type { Asset } from "../../types";
+import { deleteMessage, useDeleteAssets } from "./deletion";
 
-interface DeleteResult {
-  deleted: string[];
-  skipped: { id: string; name?: string; reason: string }[];
-  freed_bytes: number;
-}
-
-/** Confirmation + request shared by the grid ("Apagar selecionados") and the detail panel. Deleting is permanent: files leave the disk. */
-function useDeleteAssets(onDone: (r: DeleteResult) => void) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: string[]) => api<DeleteResult>("/assets/delete", { method: "POST", json: { asset_ids: ids } }),
-    onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: ["assets"] });
-      qc.invalidateQueries({ queryKey: ["asset"] });
-      qc.invalidateQueries({ queryKey: ["summary"] });
-      onDone(r);
-    },
-  });
-}
-
-function confirmDelete(names: string[], t: Translate): boolean {
-  const list = names.slice(0, 6).join(", ") + (names.length > 6 ? t(" e mais {0}", names.length - 6) : "");
-  return window.confirm(
-    t("Apagar {0} ({1})?\n\nTodas as versões e arquivos (GLB, FBX, BLEND, texturas e ZIP) saem do disco. Isso não pode ser desfeito.", names.length === 1 ? t("este modelo") : t("{0} modelos", names.length), list),
-  );
-}
-
-function deleteMessage(r: DeleteResult, t: Translate): string {
-  const parts = [];
-  if (r.deleted.length) parts.push(t("{0} apagado(s), {1} liberados", r.deleted.length, formatBytes(r.freed_bytes)));
-  if (r.skipped.length) parts.push(t("{0} não apagado(s): {1}", r.skipped.length, r.skipped.map((x) => `${x.name ?? x.id} (${x.reason})`).join("; ")));
-  return parts.join(" · ");
-}
-
-const REVIEW: Record<string, string> = { pending: "Pendente", approved: "Aprovado", rejected: "Rejeitado" };
-
-export function Library() {
-  const { language, t } = useLocale();
-  const { assetId } = useParams();
-  const [queryParams] = useSearchParams();
-  const requestedVersion = Number(queryParams.get("version"));
-  const initialVersion = Number.isSafeInteger(requestedVersion) && requestedVersion > 0 ? requestedVersion : undefined;
-  const nav = useNavigate();
-  const [view, setView] = useState<"grid" | "list">("grid");
-  const [q, setQ] = useState("");
-  const [category, setCategory] = useState("");
-  const [review, setReview] = useState("");
-  const [favOnly, setFavOnly] = useState(false);
-  const [experimentsOnly, setExperimentsOnly] = useState(false);
-  const [sort, setSort] = useState("-created_at");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [notice, setNotice] = useState<string | null>(null);
-  const me = useQuery({ queryKey: ["me"], queryFn: () => api<{ username: string; role: string }>("/auth/me") });
-  const canDelete = me.data?.role === "admin" || me.data?.role === "operator";
-  const del = useDeleteAssets((r) => {
-    setNotice(deleteMessage(r, t));
-    setSelected(new Set());
-    if (assetId && r.deleted.includes(assetId)) nav("/library");
-  });
-  const query = `/assets?limit=200&sort=${sort}${q ? `&q=${encodeURIComponent(q)}` : ""}${category ? `&category=${category}` : ""}${review ? `&review_status=${review}` : ""}${favOnly ? "&favorite=true" : ""}${experimentsOnly ? "&tag=city-experimentos" : ""}`;
-  const list = useQuery({ queryKey: ["assets", query], queryFn: () => api<{ total: number; items: Asset[]; facets: { category: Record<string, number> } }>(query), refetchInterval: 8000 });
-  const items = list.data?.items ?? [];
-  const toggle = (id: string) =>
-    setSelected((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  const downloadZip = async () => {
-    const res = await fetch("/api/v1/assets/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
-      body: JSON.stringify({ asset_ids: [...selected], include: "package" }),
-    });
-    if (!res.ok) return alert(t("Falha no download: {0}", res.status));
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(await res.blob());
-    a.download = "assetforge_assets.zip";
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  const deleteSelected = () => {
-    const names = items.filter((a) => selected.has(a.id)).map((a) => a.name);
-    if (names.length && confirmDelete(names, t)) del.mutate([...selected]);
-  };
-  const allVisible = items.length > 0 && items.every((a) => selected.has(a.id));
-  return (
-    <div className={`lib-layout ${assetId ? "" : "no-detail"}`}>
-      <div className="grid" style={{ gap: 12, minWidth: 0 }}>
-        <div className="row wrap">
-          <input style={{ width: 240 }} placeholder={t("Buscar por nome, id, categoria…")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("Buscar assets")} />
-          <select style={{ width: 170 }} value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t("Categoria")}>
-            <option value="">{t("todas as categorias")}</option>
-            {Object.entries(list.data?.facets.category ?? {}).map(([c, n]) => (
-              <option key={c} value={c}>
-                {c} ({n})
-              </option>
-            ))}
-          </select>
-          <select style={{ width: 140 }} value={review} onChange={(e) => setReview(e.target.value)} aria-label={t("Revisão")}>
-            <option value="">{t("qualquer revisão")}</option>
-            {Object.entries(REVIEW).map(([k, v]) => (
-              <option key={k} value={k}>
-                {t(v)}
-              </option>
-            ))}
-          </select>
-          <select style={{ width: 150 }} value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t("Ordenar")}>
-            <option value="-created_at">{t("mais recentes")}</option>
-            <option value="name">{t("nome")}</option>
-            <option value="-triangle_count">{t("mais triângulos")}</option>
-            <option value="triangle_count">{t("menos triângulos")}</option>
-          </select>
-          <label className="check">
-            <input type="checkbox" checked={favOnly} onChange={(e) => setFavOnly(e.target.checked)} /> {t("favoritos")}
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={experimentsOnly} onChange={(e) => setExperimentsOnly(e.target.checked)} /> {t("Experimentos CITY+++")}
-          </label>
-          <div className="spacer" />
-          <span className="muted">{list.data?.total ?? 0} assets</span>
-          <button className="icon" onClick={() => setView(view === "grid" ? "list" : "grid")} aria-label={t("Alternar grade/lista")} title={t("Alternar grade/lista")}>
-            {view === "grid" ? <List size={15} /> : <Grid3x3 size={15} />}
-          </button>
-          <button disabled={!items.length} onClick={() => setSelected(allVisible ? new Set() : new Set(items.map((a) => a.id)))}>
-            {allVisible ? t("Limpar seleção") : t("Selecionar todos")}
-          </button>
-          <button disabled={!selected.size} onClick={downloadZip}>
-            <Package size={14} />{" "}{t("Baixar")}{" "}{selected.size || ""} (ZIP)
-          </button>
-          {canDelete && (
-            <button className="danger" disabled={!selected.size || del.isPending} onClick={deleteSelected} title={t("Apaga do disco os modelos selecionados")}>
-              <Trash2 size={14} /> {del.isPending ? t("Apagando…") : t("Apagar {0}", selected.size || "")}
-            </button>
-          )}
-        </div>
-        {notice && (
-          <div className="note" role="status">
-            {notice} <button className="icon ghost" onClick={() => setNotice(null)} aria-label={t("Fechar aviso")}><X size={12} /></button>
-          </div>
-        )}
-        <ErrorNote error={del.error} />
-        {items.length === 0 ? (
-          <Empty>{list.isLoading ? t("Carregando…") : t("Nenhum asset encontrado.")}</Empty>
-        ) : view === "grid" ? (
-          <div className="cards">
-            {items.map((a) => (
-              <div key={a.id} className={`card ${assetId === a.id ? "selected" : ""}`} onClick={() => nav(`/library/${a.id}`)}>
-                <Thumb assetId={a.id} alt={a.name} hasThumb={a.has_thumbnail} />
-                <div className="corner">
-                  {a.favorite && <span className="chip">♥</span>}
-                  {a.review_status !== "pending" && <span className={`chip ${a.review_status === "approved" ? "check-ok" : "check-fail"}`}>{t(REVIEW[a.review_status] ?? a.review_status)}</span>}
-                </div>
-                <input className="check-box" type="checkbox" checked={selected.has(a.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(a.id)} aria-label={t("Selecionar {0}", a.name)} />
-                <div className="meta">
-                  <div className="title">{a.name}</div>
-                  <div className="sub">
-                    <span>{a.category}</span>
-                    <span>{a.triangle_count.toLocaleString(language)} △</span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Panel>
-            <div className="panel-body flush table-wrap" style={{ margin: -14 }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th />
-                    <th>{t("Nome")}</th>
-                    <th>{t("Categoria")}</th>
-                    <th>{t("Triângulos")}</th>
-                    <th>{t("Dimensões (m)")}</th>
-                    <th>{t("Versão")}</th>
-                    <th>{t("Revisão")}</th>
-                    <th>{t("Criado")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((a) => (
-                    <tr key={a.id} className={`clickable ${assetId === a.id ? "selected" : ""}`} onClick={() => nav(`/library/${a.id}`)}>
-                      <td onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" checked={selected.has(a.id)} onChange={() => toggle(a.id)} aria-label={t("Selecionar {0}", a.name)} />
-                      </td>
-                      <td>
-                        {a.favorite ? "♥ " : ""}
-                        {a.name}
-                        <div className="muted mono">{a.id}</div>
-                      </td>
-                      <td>{a.category}</td>
-                      <td className="mono">{a.triangle_count.toLocaleString(language)}</td>
-                      <td className="mono">{a.dimensions_m?.map((d) => d.toFixed(1)).join(" × ") ?? "—"}</td>
-                      <td>v{a.current_version}</td>
-                      <td>{t(REVIEW[a.review_status] ?? a.review_status)}</td>
-                      <td className="muted">{timeAgo(a.created_at, undefined, t)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
-        )}
-      </div>
-      {assetId && <AssetDetail key={`${assetId}:${initialVersion ?? ""}`} id={assetId} initialVersion={initialVersion} onClose={() => nav("/library")} />}
-    </div>
-  );
-}
-
-function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersion?: number; onClose: () => void }) {
+export function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersion?: number; onClose: () => void }) {
   const { language, t } = useLocale();
   const qc = useQueryClient();
   const token = useDownloadToken();
@@ -254,19 +45,19 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
     },
   });
   const nav = useNavigate();
-  const me = useQuery({ queryKey: ["me"], queryFn: () => api<{ username: string; role: string }>("/auth/me") });
-  const canDelete = me.data?.role === "admin" || me.data?.role === "operator";
+  const { canOperate } = useMe();
+  const { prompt, toast } = useDialogs();
   const del = useDeleteAssets((r) => {
     if (r.deleted.includes(id)) {
       nav("/library");
       return;
     }
-    window.alert(deleteMessage(r, t));
+    toast(deleteMessage(r, t));
   });
   const regen = useMutation({
     mutationFn: async () => {
       if (!a?.manifest) throw new Error(t("sem manifesto"));
-      const seedText = window.prompt(t("Seed para a nova versão (vazio = mesma seed)"), String(a.seed ?? ""));
+      const seedText = await prompt({ title: t("Gerar nova versão"), text: t("A versão atual continua disponível."), label: t("Seed para a nova versão (vazio = mesma seed)"), value: String(a.seed ?? ""), type: "number", optional: true, action: t("Gerar") });
       if (seedText === null) return null;
       const { summary: _s, ...params } = a.manifest.generation_params as Record<string, unknown>;
       void _s;
@@ -274,7 +65,11 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
       const formats = [...new Set((a.files ?? []).filter((f) => ["glb", "blend", "fbx"].includes(f.format) && f.role !== "texture").map((f) => f.format))];
       return api("/jobs", { method: "POST", json: { name: a.name, asset_id: a.id, params, quality_profile: a.manifest.quality_profile, formats } });
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
+    onSuccess: (job) => {
+      if (!job) return;
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+      toast(t("Nova versão na fila."));
+    },
   });
   if (asset.error instanceof ApiError && asset.error.status === 404) return <Panel title="Asset"><Empty>{t("Asset não encontrado.")}</Empty></Panel>;
   if (!a) return <Panel title="Asset"><Empty>{t("Carregando…")}</Empty></Panel>;
@@ -293,8 +88,8 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
       }
       actions={
         <span className="row" style={{ gap: 4 }}>
-          {canDelete && (
-            <button className="icon ghost danger" disabled={del.isPending} onClick={() => confirmDelete([a.name], t) && del.mutate([a.id])} aria-label={t("Apagar este modelo")} title={t("Apagar este modelo (remove os arquivos do disco)")}>
+          {canOperate && (
+            <button className="icon ghost danger" disabled={del.isPending} onClick={() => del.ask([a])} aria-label={t("Apagar este modelo")} title={t("Apagar este modelo (remove os arquivos do disco)")}>
               <Trash2 size={15} />
             </button>
           )}
@@ -304,22 +99,8 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
         </span>
       }
     >
-      <div className="tabs" role="tablist">
-        {(
-          [
-            ["preview", t("Preview 3D")],
-            ["compare", t("Comparar")],
-            ["info", t("Geometria e materiais")],
-            ["validation", t("Validação")],
-            ["versions", t("Versões")],
-            ["files", t("Arquivos")],
-          ] as const
-        ).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
-            {t(l)}
-          </button>
-        ))}
-      </div>
+      <Tabs label={a.name} value={tab} onChange={setTab} options={[["preview", t("Preview 3D")], ["compare", t("Comparar")], ["info", t("Geometria e materiais")],
+        ["validation", t("Validação")], ["versions", t("Versões")], ["files", t("Arquivos")]]} />
       {tab === "compare" && (m?.generator_id === "asset.prepare" && a.files?.some((file) => file.name === "quality.json")
         ? <OptimizationComparison key={`${id}-${ver}`} asset={a} version={ver} token={token} />
         : <AssetComparison key={`${id}-${ver}`} asset={a} version={ver} token={token} />)}
@@ -392,7 +173,7 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
             <dt>{t("Licença")}</dt>
             <dd>{t(m.license)}</dd>
             <dt>LODs</dt>
-            <dd>{m.lods.map((l) => `LOD${l.level}: ${l.triangles}`).join(", ")}{" "}{t("(LODs adicionais: Milestone 3)")}</dd>
+            <dd>{m.lods.map((l) => `LOD${l.level}: ${l.triangles}`).join(", ")}</dd>
             <dt>{t("Colisão")}</dt>
             <dd>{m.colliders.map((c) => `${c.type} ${c.size.map((s) => s.toFixed(1)).join("×")}`).join(", ")}</dd>
             <dt>{t("Pontos de conexão")}</dt>
@@ -420,7 +201,6 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
                 ))}
             </div>
           </div>
-          <p className="note">{t("Edição de escala, rotação, pivô, materiais e geometria (Asset Inspector) chega no Milestone 3; operações destrutivas criarão novas versões.")}</p>
         </div>
       )}
       {tab === "validation" && a.validation && (
@@ -486,7 +266,7 @@ function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersi
           ))}
         </section>
       )}
-      <ErrorNote error={patch.error ?? regen.error} />
+      <ErrorNote error={patch.error ?? regen.error ?? del.error} />
       <div className="row wrap">
         <button className={a.review_status === "approved" ? "primary" : ""} onClick={() => patch.mutate({ review_status: a.review_status === "approved" ? "pending" : "approved" })}>
           <Check size={14} /> {t("Aprovar")}

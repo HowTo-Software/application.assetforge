@@ -1,0 +1,58 @@
+/* Sidebar, top bar and sign-in */
+.app { display: flex; height: 100dvh; }
+.main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.content { flex: 1; min-height: 0; padding: 14px 22px 40px; overflow: auto; }
+.content.flush { padding: 0; overflow: hidden; }
+
+.side { display: flex; flex-direction: column; flex: none; width: var(--side); padding: 0 10px 10px; border-right: 1px solid var(--border); background: var(--side-bg); }
+.app.collapsed .side { display: none; }
+.brand { display: flex; align-items: center; height: var(--top); flex: none; padding-left: 4px; }
+.brand a { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; color: var(--text); font-size: 17px; font-weight: 700; }
+.brand a:hover { text-decoration: none; }
+.brand img { width: 28px; height: 28px; }
+.brand i { background: linear-gradient(135deg, var(--blue), var(--teal)); background-clip: text; color: transparent; font-style: normal; font-weight: 400; }
+.side-new { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; color: var(--accent); font-weight: 600; }
+.side-new:hover { background: var(--hover); text-decoration: none; }
+.plus { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--grad); color: #fff; }
+.side-search { justify-content: flex-start; margin: 6px 0 8px; padding: 5px 10px; border-color: var(--border); color: var(--muted); }
+.side-search span { flex: 1; text-align: left; }
+.side nav { flex: 1; min-height: 0; overflow-y: auto; }
+.nav-group h2 { padding: 10px 10px 3px; color: var(--muted); font-size: 12.5px; }
+.nav-item { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 7px 10px; border-radius: 9px; color: var(--text-2); }
+.nav-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-item:hover { background: var(--hover); color: var(--text); text-decoration: none; }
+.nav-item.active { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.nav-item.active svg { color: var(--accent); }
+.account { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 10px 0 0 8px; border-top: 1px solid var(--border); }
+.account > div { min-width: 0; line-height: 1.25; }
+.account :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account small { color: var(--muted); }
+.avatar { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--grad); color: #fff; font-size: 13px; font-weight: 600; }
+
+.topbar { display: flex; align-items: center; gap: 10px; height: var(--top); flex: none; padding: 0 16px 0 22px; }
+.topbar h1 { overflow: hidden; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.menu-button { display: none; }
+.app.collapsed .menu-button { display: inline-flex; }
+.language-select { width: auto; border-color: transparent; background-color: transparent; color: var(--text-2); }
+.live { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.live.ok::before { background: var(--ok); }
+.scrim { display: none; }
+
+.login { display: grid; place-items: center; min-height: 100%; padding: 24px; }
+.login form { display: grid; gap: 18px; width: min(360px, 100%); }
+.login-head { display: flex; align-items: center; justify-content: space-between; }
+.login-head img { width: 52px; height: 52px; }
+.login h1 { font-size: 26px; letter-spacing: -0.01em; }
+.login button { min-height: 38px; }
+
+@media (max-width: 860px) {
+  .menu-button { display: inline-flex; }
+  .side, .app.collapsed .side { display: flex; position: fixed; inset: 0 auto 0 0; z-index: 30; width: min(300px, 86vw); visibility: hidden; transform: translateX(-100%); transition: transform 0.18s, visibility 0.18s; box-shadow: var(--shadow); }
+  .side-open .side { visibility: visible; transform: none; }
+  .side-open .scrim { display: block; position: fixed; inset: 0; z-index: 29; border: 0; border-radius: 0; background: rgba(0, 0, 0, 0.45); }
+  .topbar { padding: 0 10px; gap: 6px; }
+  .topbar .wide, .live { display: none; }
+  .content { padding: 10px 12px 32px; }
+  .content.flush { overflow: auto; }
+}

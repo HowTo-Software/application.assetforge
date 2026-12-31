@@ -2,7 +2,7 @@
 
 # Hank Assets (antes "Remessas"): envio em massa, leitura aberta pela IA e fila de modelos 3D
 
-**Tela:** menu **Hank Assets** (`/hank`; `/shipments` redireciona). Solte imagens soltas (empacotadas no navegador em um zip sem compressão) e/ou arquivos compactados; escolha o **modelo do LiteLLM que lê as imagens** (lista de `GET /shipments/vision`: os modelos que a chave do AssetForge pode usar; padrão `assetforge-vision`), a **IA que gera o 3D** e a **máquina**. Cada asset aparece como um cartão com a imagem, **o que é**, a descrição, cores, materiais e partes; dá para **corrigir** o assunto e a descrição, **ler de novo com outro modelo** (`POST /shipments/{id}/reanalyze`, os itens corrigidos à mão ficam como estão) e **gerar os modelos 3D**.
+**Tela:** menu **Hank Assets** (`/hank`; `/shipments` redireciona). Solte imagens soltas (empacotadas no navegador em um zip sem compressão) e/ou arquivos compactados; escolha o **modelo do gateway que lê as imagens** (lista de `GET /shipments/vision`: os modelos que a chave do AssetForge pode usar; padrão `assetforge-vision`), a **IA que gera o 3D** e a **máquina**. Cada asset aparece como um cartão com a imagem, **o que é**, a descrição, cores, materiais e partes; dá para **corrigir** o assunto e a descrição, **ler de novo com outro modelo** (`POST /shipments/{id}/reanalyze`, os itens corrigidos à mão ficam como estão) e **gerar os modelos 3D**.
 
 ## Sem categorias fixas
 Ninguém escolhe mais "prédio, veículo, personagem, objeto". O serviço de visão faz uma leitura **aberta** (`task=identify`, `assetforge_vision/identify.py`): nome livre do assunto em inglês e português (cachorro, gato, revólver, moto, avião…), `kind` aberto, descrição para artista 3D, cores, materiais, partes e confiança. O agendador e a tabela da IA automática ainda precisam de um grupo grosseiro (`building/vehicle/npc/prop`); ele é **derivado** das palavras do assunto (`tier_of`) e fica escondido. Sem leitura, o item vira `prop` genérico e **não trava** a fila. Na criação 3D normal, o tipo é "Reconhecer sozinho" (`category: "auto"` no contrato, inferido do texto do prompt). Um serviço de visão antigo, que não conhece `identify`, cai na leitura de lista fechada (`task=analysis`).
@@ -21,7 +21,7 @@ POST /uploads → PUT /uploads/{id}/chunks/{n} … → POST /uploads/{id}/comple
 POST /shipments {upload_id, engine, default_category, analyze, auto_enqueue}
    ▼  em segundo plano, 1 thread de baixa prioridade na API
 varredura do arquivo → leitura segura em memória → validação das imagens → agrupamento em assets → detecção de duplicadas
-   → (opcional) leitura de cada imagem por um modelo do LiteLLM (categoria e assunto) → itens "prontos"
+   → (opcional) leitura de cada imagem por um modelo do gateway (categoria e assunto) → itens "prontos"
    ▼
 revisão no painel (categoria e IA por item ou em massa) → POST /shipments/{id}/enqueue  (ou auto_enqueue)
    ▼
@@ -60,7 +60,7 @@ Vale para as remessas **e** para a criação 3D normal (Reconstrução 3D): marq
 * Os limites de cada máquina continuam do agendador (RAM/VRAM livres, temperatura); escolher uma máquina não os contorna.
 
 ## Leitura pela IA
-Cada imagem frontal pronta é enviada ao gateway LiteLLM (apelido `assetforge-vision`; `ASSETFORGE_LLM_GATEWAY_URL/KEY`), uma por vez para não competir com os jobs. A resposta passa pelo esquema estrito; se vier inválida, há uma segunda tentativa. Mapeamento: house→building, vehicle→vehicle, character→npc, tree/prop→prop; `other` fica sem categoria. Se o serviço cair no meio, a remessa continua utilizável e o painel avisa até onde a leitura foi.
+Cada imagem frontal pronta é enviada ao HTS AI Gateway (apelido `assetforge-vision`; `ASSETFORGE_LLM_GATEWAY_URL/KEY`), uma por vez para não competir com os jobs. A resposta passa pelo esquema estrito; se vier inválida, há uma segunda tentativa. Mapeamento: house→building, vehicle→vehicle, character→npc, tree/prop→prop; `other` fica sem categoria. Se o serviço cair no meio, a remessa continua utilizável e o painel avisa até onde a leitura foi.
 **O que isto não é:** não melhora a precisão do modelo de visão. As medições do Qwen2.5-VL 7B (81% dos campos; janelas, volumes e parede inferior mal lidos) valem para a categoria e o assunto só indiretamente; a evolução da leitura (várias leituras e votação, outros modelos) é um trabalho à parte.
 
 ## Limites das máquinas

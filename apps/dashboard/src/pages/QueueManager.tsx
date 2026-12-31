@@ -1,9 +1,10 @@
 import { portuguese, useLocale, type Translate } from "../i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, RotateCcw, Trash2, X, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, useDownloadToken } from "../api";
+import { api, referenceUrl, useDownloadToken, useMe } from "../api";
+import { useDialogs } from "../components/dialogs";
 import { Empty, ErrorNote, Progress, StatusBadge, Thumb } from "../components/ui";
 import { formatDuration, stageLabel, timeAgo } from "../lib";
 import type { Job, JobLog, Worker } from "../types";
@@ -42,10 +43,13 @@ export function QueueManager() {
   const { t } = useLocale();
   const qc = useQueryClient();
   const [params] = useSearchParams();
+  const { confirm } = useDialogs();
+  const { canOperate } = useMe();
   const batch = params.get("batch") ?? "";
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(params.get("job"));
+  useEffect(() => { if (params.get("job")) setOpen(params.get("job")); }, [params]);
   const jobs = useQuery({
     queryKey: ["jobs", status, batch, q],
     queryFn: () => api<{ total: number; items: Job[] }>(`/jobs?limit=200${status ? `&status=${status}` : ""}${batch ? `&batch_id=${batch}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
@@ -72,7 +76,7 @@ export function QueueManager() {
             {t(l)}
           </button>
         ))}
-        <input style={{ width: 220 }} placeholder={t("Buscar por nome…")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input style={{ width: 220 }} placeholder={t("Buscar por nome…")} aria-label={t("Buscar por nome…")} value={q} onChange={(e) => setQ(e.target.value)} />
         {batch && (
           <span className="chip">
             {t("lote")} {batch} <Link to="/queue">✕</Link>
@@ -80,20 +84,23 @@ export function QueueManager() {
         )}
         <div className="spacer" />
         <span className="muted">{jobs.data?.total ?? 0} jobs</span>
-        <button className="danger" disabled={clear.isPending} title={t("Apaga do histórico; os modelos da Biblioteca ficam")}
-          onClick={() => { if (window.confirm(t("Apagar todos os pedidos {0}? Os modelos da Biblioteca ficam.", clearStatuses.map((s) => t(STATUS_WORD[s])).join(" / ")))) clear.mutate(clearStatuses); }}>
+        <button className="danger" disabled={clear.isPending || !canOperate} title={t("Apaga do histórico; os modelos da Biblioteca ficam")}
+          onClick={async () => {
+            const which = clearStatuses.map((s) => t(STATUS_WORD[s])).join(" / ");
+            if (await confirm({ title: t("Apagar todos os pedidos {0}?", which), text: t("Eles saem do histórico. Os modelos da Biblioteca ficam."), action: t("Apagar"), danger: true })) clear.mutate(clearStatuses);
+          }}>
           <Trash2 size={14} /> {status === "succeeded" ? t("Limpar concluídos") : status === "failed" ? t("Limpar falhas") : status === "cancelled" ? t("Limpar cancelados") : t("Limpar falhas e cancelados")}
         </button>
       </div>
       {clear.data && <div className="muted">{t("{0} pedidos apagados.", clear.data.deleted)}</div>}
-      <ErrorNote error={cancel.error ?? retry.error ?? patch.error ?? remove.error ?? clear.error} />
+      <ErrorNote error={jobs.error ?? cancel.error ?? retry.error ?? patch.error ?? remove.error ?? clear.error} />
       <div className="q-list">
         {items.length === 0 ? (
           <Empty>{t("Nenhum pedido neste filtro.")}</Empty>
         ) : (
           items.map((j) => (
-            <div key={j.id} className={`q-item st-${j.status}`} onClick={() => setOpen(j.id)}>
-              <div className="q-thumb">{j.status === "succeeded" && j.job_type !== "reference.generate" ? <Thumb assetId={j.asset_id} alt={j.name} /> : <span className={j.status === "running" ? "spin" : "q-dot"} />}</div>
+            <div key={j.id} className={`q-item st-${j.status}`} tabIndex={0} aria-label={j.name} onClick={() => setOpen(j.id)} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpen(j.id)}>
+              <div className="q-thumb">{j.status === "succeeded" && j.asset_exists ? <Thumb assetId={j.asset_id} alt={j.name} /> : <span className={j.status === "running" ? "spin" : "q-dot"} />}</div>
               <div className="q-main">
                 <div className="q-title">
                   {j.name} <span className="chip">{t(KIND[j.job_type] ?? j.job_type)}</span>
@@ -111,6 +118,7 @@ export function QueueManager() {
               </div>
               <div className="q-actions" onClick={(e) => e.stopPropagation()}>
                 <StatusBadge state={j.state} />
+                {canOperate && <>
                 {j.status === "queued" && (
                   <>
                     <button className="icon" title={t("Aumentar prioridade")} onClick={() => patch.mutate({ id: j.id, priority: Math.min(100, j.priority + 1) })}><ArrowUp size={13} /></button>
@@ -126,6 +134,7 @@ export function QueueManager() {
                 {(j.status === "failed" || j.status === "cancelled" || j.status === "succeeded") && (
                   <button className="icon danger" title={t("Apagar do histórico (o modelo da Biblioteca fica)")} onClick={() => remove.mutate(j.id)}><Trash2 size={14} /></button>
                 )}
+                </>}
               </div>
             </div>
           ))
@@ -141,6 +150,11 @@ function JobDrawer({ id, onClose, wname }: { id: string; onClose: () => void; wn
   const job = useQuery({ queryKey: ["job", id], queryFn: () => api<Job>(`/jobs/${id}`), refetchInterval: 2000 });
   const logs = useQuery({ queryKey: ["job", id, "logs"], queryFn: () => api<{ items: JobLog[] }>(`/jobs/${id}/logs?limit=1000`), refetchInterval: 2000 });
   const j = job.data;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !document.querySelector("dialog[open]")) onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const token = useDownloadToken();
   const reference = typeof j?.result?.reference_id === "string" ? j.result.reference_id : null;
   return (
@@ -154,6 +168,7 @@ function JobDrawer({ id, onClose, wname }: { id: string; onClose: () => void; wn
             <X size={16} />
           </button>
         </div>
+        <ErrorNote error={job.error ?? logs.error} />
         {j && (
           <>
             <div className="row wrap" style={{ marginBottom: 10 }}>
@@ -162,8 +177,8 @@ function JobDrawer({ id, onClose, wname }: { id: string; onClose: () => void; wn
               {j.job_type === "experimental.reconstruct" && (
                 <Link to={`/engines?job=${encodeURIComponent(j.id)}`} className="btn">{t("Abrir no estúdio")}</Link>
               )}
-              {reference && token && <a className="btn" href={`/api/v1/references/${encodeURIComponent(reference)}?token=${encodeURIComponent(token)}`}>{t("Abrir referência")}</a>}
-              {j.status === "succeeded" && j.job_type !== "reference.generate" && (
+              {reference && token && <a className="btn" href={referenceUrl(reference, token)}>{t("Abrir referência")}</a>}
+              {j.asset_exists && (
                 <Link to={`/library/${j.asset_id}?version=${j.asset_version}`} className="btn">
                   {t("Abrir asset v")}{j.asset_version}
                 </Link>
@@ -171,7 +186,7 @@ function JobDrawer({ id, onClose, wname }: { id: string; onClose: () => void; wn
             </div>
             <Progress value={j.progress} tone={j.status === "succeeded" ? "ok" : ""} />
             {j.error && <div className="error-note">{j.error}</div>}
-            <h3 style={{ margin: "14px 0 6px" }}>{t("Etapas")}</h3>
+            <h3>{t("Etapas")}</h3>
             <div className="stage-list">
               {(j.plan ?? []).map((p) => {
                 const st = j.stages?.[p.name];
@@ -179,14 +194,14 @@ function JobDrawer({ id, onClose, wname }: { id: string; onClose: () => void; wn
                   <div className="stage" key={p.name}>
                     <span className={`dot ${st?.status === "done" ? "ok" : st?.status === "failed" ? "err" : st?.status === "running" ? "warn" : ""}`} />
                     <span style={{ width: 170 }}>{stageLabel(p.name, t)}</span>
-                    <span className="muted">{st?.status === "done" ? t("concluída") : st?.status === "running" ? t("em andamento") : st?.status === "failed" ? "falhou" : "pendente"}</span>
+                    <span className="muted">{st?.status === "done" ? t("concluída") : st?.status === "running" ? t("em andamento") : st?.status === "failed" ? t("falhou") : t("pendente")}</span>
                     {st?.detail && <span className="muted mono">{st.detail}</span>}
                   </div>
                 );
               })}
               {!(j.plan ?? []).length && <span className="muted">{t("O worker ainda não reportou etapas.")}</span>}
             </div>
-            <h3 style={{ margin: "14px 0 6px" }}>{t("Tentativas")}</h3>
+            <h3>{t("Tentativas")}</h3>
             <table>
               <thead>
                 <tr>
@@ -204,13 +219,13 @@ function JobDrawer({ id, onClose, wname }: { id: string; onClose: () => void; wn
                     <td className="muted">{timeAgo(a.started_at, undefined, t)}</td>
                     <td>
                       <span className={`badge st-${a.outcome === "succeeded" ? "succeeded" : a.outcome === "running" ? "running" : "failed"}`}>{a.outcome}</span>
-                      {a.error && <div className="muted" style={{ fontSize: 11 }}>{a.error.slice(0, 120)}</div>}
+                      {a.error && <div className="muted" style={{ fontSize: 12 }}>{a.error.slice(0, 120)}</div>}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <h3 style={{ margin: "14px 0 6px" }}>Logs</h3>
+            <h3>Logs</h3>
             <div className="logbox" role="log">
               {(logs.data?.items ?? []).map((l) => (
                 <div key={l.id} className={l.source === "server" ? "l-server" : `l-${l.level}`}>
@@ -219,7 +234,7 @@ function JobDrawer({ id, onClose, wname }: { id: string; onClose: () => void; wn
               ))}
               {!logs.data?.items.length && <span className="muted">{t("sem logs")}</span>}
             </div>
-            <h3 style={{ margin: "14px 0 6px" }}>{t("Parâmetros")}</h3>
+            <h3>{t("Parâmetros")}</h3>
             <pre className="logbox">{JSON.stringify(j.params, null, 2)}</pre>
           </>
         )}

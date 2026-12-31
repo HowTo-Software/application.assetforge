@@ -1,4 +1,5 @@
-"""Starts a REAL local AssetForge stack for end-to-end tests: API (+ built dashboard) and one CPU worker.
+"""Starts a REAL local AssetForge stack for end-to-end tests: API (+ built dashboard) and one CPU worker. Only the AI is a stand-in
+(tests/support/fake_gateway.py, on the next port), and a small folder plays the NAS source of imports.
 
 Used by Playwright (`apps/dashboard/playwright.config.ts`) and runnable by hand:
     python tests/e2e/stack.py [--port 8130] [--blender /path/to/blender]
@@ -23,6 +24,16 @@ ROOT = Path(__file__).resolve().parents[2]
 PKG_DIRS = ["apps/api", "workers/cpu", "generators/procedural", "generators/vision", "generators/intel_ai", "generators/mesh", "pipeline/validation", "pipeline/optimization",
             "pipeline/export", "packages/asset-contract"]
 ADMIN_PASSWORD = "e2e-admin-password"
+GATEWAY_KEY = "sk-e2e-gateway-key"
+
+
+def make_source(folder: Path) -> None:
+    """Two pictures in one sub-folder, as a NAS share would have them."""
+    from PIL import Image
+
+    (folder / "caixas").mkdir(parents=True)
+    for name, color in (("caixa-azul", (40, 80, 200)), ("caixa-verde", (40, 160, 80))):
+        Image.new("RGB", (96, 96), color).save(folder / "caixas" / f"{name}.png")
 
 
 def main() -> int:
@@ -32,11 +43,13 @@ def main() -> int:
     ap.add_argument("--engine", default="auto")
     args = ap.parse_args()
     tmp = Path(tempfile.mkdtemp(prefix="assetforge-e2e-"))
+    make_source(tmp / "nas")
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(str(ROOT / d) for d in PKG_DIRS), "PYTHONUNBUFFERED": "1",
            "ASSETFORGE_ENV": "test", "ASSETFORGE_DATABASE_URL": f"sqlite:///{(tmp / 'db.sqlite3').as_posix()}",
            "ASSETFORGE_STORAGE_ROOT": str(tmp / "storage"), "ASSETFORGE_ADMIN_PASSWORD": ADMIN_PASSWORD,
            "ASSETFORGE_SECRET_KEY": "e2e-secret-key-0123456789-0123456789", "ASSETFORGE_DASHBOARD_DIR": str(ROOT / "apps/dashboard/dist"),
-           "ASSETFORGE_LEASE_SECONDS": "30"}
+           "ASSETFORGE_LEASE_SECONDS": "30", "ASSETFORGE_IMPORT_SOURCES": f"nas={(tmp / 'nas').as_posix()}", "ASSETFORGE_IMPORT_MIN_FREE_GB": "0.1",
+           "ASSETFORGE_LLM_GATEWAY_URL": f"http://127.0.0.1:{args.port + 1}", "ASSETFORGE_LLM_GATEWAY_KEY": GATEWAY_KEY, "ASSETFORGE_MEMORY_NETWORK": "e2e"}
     if args.blender:
         env["BLENDER_BIN"] = args.blender
     procs: list[subprocess.Popen] = []
@@ -55,6 +68,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     base = f"http://127.0.0.1:{args.port}"
+    procs.append(subprocess.Popen([sys.executable, str(ROOT / "tests/support/fake_gateway.py"), "--port", str(args.port + 1), "--key", GATEWAY_KEY]))
     procs.append(subprocess.Popen([sys.executable, "-m", "uvicorn", "assetforge_api.main:create_app", "--factory", "--port", str(args.port),
                                    "--log-level", "warning"], env=env, cwd=ROOT))
     for _ in range(60):
