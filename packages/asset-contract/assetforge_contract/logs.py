@@ -23,10 +23,11 @@ NOISY = ("httpx", "httpcore", "multipart", "python_multipart", "PIL", "trimesh",
 _RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime", "taskName"}
 _SENSITIVE_KEY = re.compile(r"secret|passw|authorization|api[_-]?key|cookie|credential|(?:^|_)token$", re.I)
 # name=value and name: value, also inside JSON, a printed dict or JSON quoted again (\"name\": \"value\"). A cut value has no closing quote.
-# In JSON quoted again the closing quote has exactly as many backslashes as the opening one; a quote inside the value has more.
+# In JSON quoted again, with n backslashes at the opening quote: n close it, each backslash that ends the value adds 2n + 2, and a quote inside
+# the value has 2n + 1.
 _NAME = r"\b[a-z0-9_-]{0,40}(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|authorization)"
 _QUOTE = r"""\\*["']"""
-_VALUE = r"""(?P<open>\\+["']).*?(?:(?<!\\)(?P=open)|$)|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|(?:(?:basic|bearer|digest)\s+)?[^\s&,;]+"""
+_VALUE = r"""(?P<bs>\\+)(?P<q>["']).*?(?:(?<!\\)(?:(?P=bs)\\(?P=bs)\\)*(?P=bs)(?P=q)|$)|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|(?:(?:basic|bearer|digest)\s+)?[^\s&,;]+"""
 _RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]+"), "Bearer [redacted]"),
     (re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*"), "[redacted]"),
