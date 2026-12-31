@@ -1,0 +1,184 @@
+/* Classic studio: kit houses, image to house, building agent */
+.mode-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 4px;
+}
+.mode-seg button {
+  border: 0;
+  background: transparent;
+  justify-content: center;
+  border-radius: 9px;
+  padding: 8px 6px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.mode-seg button.on {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.kit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.kit-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+  background: var(--surface-2);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  text-align: left;
+  white-space: normal;
+}
+.kit-card img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--surface-3);
+}
+.kit-card span {
+  font-size: 12px;
+  line-height: 1.25;
+}
+.kit-card.on {
+  border-color: var(--accent);
+}
+.stage-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.stage-seg button {
+  flex-direction: column;
+  gap: 0;
+  padding: 6px 4px;
+  justify-content: center;
+  background: var(--surface-2);
+  white-space: normal;
+  text-align: center;
+}
+.stage-seg button small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.15;
+}
+.stage-seg button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+
+/* ---------- modo "Imagem -> casa (IA)" ---------- */
+.dropzone.small {
+  min-height: 130px;
+}
+.vis-prev {
+  position: relative;
+  width: 100%;
+}
+.vis-prev img {
+  width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  border-radius: 8px;
+  display: block;
+}
+.vis-prev .x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 3px;
+  border-radius: 50%;
+  background: color-mix(in srgb, #000 60%, transparent);
+  border: 0;
+}
+.vis-base {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 8px;
+}
+.vis-base img {
+  width: 72px;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.color-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.color-pick i {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  flex: none;
+}
+.seg.two {
+  grid-template-columns: 1fr 1fr;
+}
+
+.vis-other {
+  display: grid;
+  gap: 8px;
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.ai-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+.ai-form .ai-wide {
+  grid-column: 1 / -1;
+}
+@media (max-width: 640px) {
+  .ai-form {
+    grid-template-columns: 1fr;
+  }
+}
+.agent-rounds {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.agent-round summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.agent-round ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.agent-renders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+.agent-renders img {
+  width: 100%;
+  border-radius: 6px;
+  display: block;
+}

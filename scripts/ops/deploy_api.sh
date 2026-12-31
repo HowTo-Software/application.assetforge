@@ -2,7 +2,7 @@
 # Updates only the running AssetForge API (and the dashboard it serves) to the code in <source-dir>.
 #   bash scripts/ops/deploy_api.sh plan|apply <source-dir> [overrides-dir]          overrides-dir: default ~/assetforge-phase3
 # apply: builds assetforge-central:<tag> with deployment/Dockerfile.central-update on top of the running API image, writes
-# <overrides-dir>/api-image.override.yml (that image + the LiteLLM gateway settings from .env), recreates only the API with the compose
+# <overrides-dir>/api-image.override.yml (that image + the HTS AI Gateway settings from .env), recreates only the API with the compose
 # files it was started with, waits for it to be healthy and checks that the database has every column the new code expects
 # (the schema is created with create_all, which never alters a table). Any failure puts the previous image back.
 set -euo pipefail
@@ -19,7 +19,7 @@ prev=$(docker inspect -f '{{.Config.Image}}' "$API")
 
 write_ov() {  # image file
   cat > "$2" <<YML
-# written by scripts/ops/deploy_api.sh: the API image and the LiteLLM gateway settings (from .env); remove it to go back to the base files
+# written by scripts/ops/deploy_api.sh: the API image and the HTS AI Gateway settings (from .env); remove it to go back to the base files
 services:
   api:
     image: $1

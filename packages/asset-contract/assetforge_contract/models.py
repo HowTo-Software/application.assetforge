@@ -109,7 +109,7 @@ class AiParams(StrictModel):
 
 
 class AgentParams(StrictModel):
-    """AI assisted procedural modelling: the AI (through the API's LiteLLM gateway key pool) writes a full HouseSpec from 1-4 references, the kit
+    """AI assisted procedural modelling: the AI (through the API's HTS AI Gateway connection) writes a full HouseSpec from 1-4 references, the kit
     builds it in Blender, the AI compares renders with the references and corrects the spec, up to ``max_iterations`` times."""
 
     reference_ids: list[str] = Field(min_length=1, max_length=4)
@@ -124,7 +124,7 @@ class AgentParams(StrictModel):
     @model_validator(mode="before")
     @classmethod
     def _drop_legacy_provider(cls, data: Any) -> Any:
-        # Jobs queued before the LiteLLM-only change may still carry "provider": "gemini" | "grok"; the gateway now picks the model.
+        # Jobs queued before 0.4 may still carry "provider": "gemini" | "grok"; the gateway now picks the model.
         if isinstance(data, dict) and "provider" in data:
             data = {k: v for k, v in data.items() if k != "provider"}
         return data

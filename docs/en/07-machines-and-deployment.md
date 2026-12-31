@@ -51,7 +51,7 @@ Settings and secrets are generated in `/etc/assetforge/deploy.env` on the host, 
      --env-file .env.engine-worker -v assetforge-4090-state:/state -v ~/assetforge-models:/models:ro \
      assetforge-engine-worker:local
    ```
-6. Confirm in **Infrastructure → Workers** that the worker is online with the right machine and VRAM, then run a one-image job.
+6. Confirm in **Workers** that the worker is online with the right machine and VRAM, then run a one-image job.
 
 ## Machine choice and limits
 Jobs may restrict `machines`; the scheduler only offers a job to a worker whose machine (from telemetry or name) is allowed. Every

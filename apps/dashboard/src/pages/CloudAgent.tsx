@@ -3,19 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, ImagePlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, getToken } from "../api";
+import { api, uploadReference } from "../api";
 import { ErrorNote } from "../components/ui";
 import { MAX_IMAGE_MB, checkImageFile } from "../imageTo3d";
 import { POLISH, type PolishKey } from "../vision";
-
-export interface AiStatus {
-  configured: boolean;
-  available: number;
-  next_available_at: string | null;
-  blocked: string[];
-  agent_iterations: number;
-  target_score: number;
-}
+import type { AiStatus } from "./Gateway";
 
 interface Pic {
   key: string;
@@ -38,19 +30,10 @@ const CATEGORIES: [string, string][] = [
   ["transport_station", "Estação"],
   ["university", "Universidade"],
 ];
-/** Not buildings: the cloud agent writes a procedural BUILDING spec, so these cannot be produced here. They belong to the 3D reconstruction engines (Pixal3D / TRELLIS.2),
- *  which are not wired to this panel yet. Listed (disabled) so the roadmap is visible instead of silently missing. */
-const OTHER: [string, string][] = [
-  ["character", "NPC / personagem"],
-  ["vehicle", "Veículo"],
-  ["tree", "Vegetação / árvore"],
-  ["monument", "Monumento"],
-  ["prop", "Objeto urbano"],
-];
 const MAX_PICS = 4;
 
 export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?: string | null) => void }) {
-  const { language, t } = useLocale();
+  const { t } = useLocale();
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [pics, setPics] = useState<Pic[]>([]);
@@ -101,14 +84,7 @@ export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?:
   const go = useMutation({
     mutationFn: async () => {
       const ids: string[] = [];
-      for (const p of pics) {
-        const fd = new FormData();
-        fd.append("file", p.file);
-        const up = await fetch("/api/v1/references", { method: "POST", headers: { Authorization: `Bearer ${getToken()}` }, body: fd });
-        const ref = await up.json().catch(() => ({}));
-        if (!up.ok) throw new Error(typeof ref.detail === "string" ? ref.detail : t("falha no upload ({0})", up.status));
-        ids.push(ref.id as string);
-      }
+      for (const p of pics) ids.push(await uploadReference(p.file));
       const pl = POLISH[polish];
       const label = CATEGORIES.find(([k]) => k === category)?.[1] ?? category;
       return api<{ id: string }>("/jobs", {
@@ -136,20 +112,17 @@ export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?:
     },
   });
 
-  const blocked = !!s && (!s.configured || s.available === 0);
   return (
     <>
       <div className="st-title"><Bot size={16} />{" "}{t("Imagem → prédio (agente IA)")}</div>
       <div className="st-hint">
-        {t("A IA (pelo gateway LiteLLM) lê as referências e escreve a especificação completa; o kit monta em Blender, renderiza, a IA compara com as referências e corrige, até atingir a nota ou o limite de rodadas.")}
+        {t("A IA (pelo HTS AI Gateway) lê as referências e escreve a especificação completa; o kit monta em Blender, renderiza, a IA compara com as referências e corrige, até atingir a nota ou o limite de rodadas.")}
       </div>
       {s && !s.configured && (
-        <div className="st-warn">{t("Nenhuma chave de API cadastrada.")}{" "}<Link to="/ai">{t("Cadastre a chave do gateway LiteLLM")}</Link>{" "}{t("(a chave fica só no servidor).")}</div>
+        <div className="st-warn">{t("A IA está desligada neste servidor.")}{" "}<Link to="/gateway">{t("Ver a conexão com o HTS AI Gateway")}</Link></div>
       )}
-      {s && s.configured && s.available === 0 && (
-        <div className="st-warn">
-          {t("Todas as chaves estão no limite agora")}{s.next_available_at ? t("; volta por volta de {0}", new Date(s.next_available_at).toLocaleString(language)) : ""}{t(". O pedido entra na fila e retoma sozinho quando a cota renovar.")}
-        </div>
+      {s?.configured && !s.ready && (
+        <div className="st-warn">{t("O HTS AI Gateway não está disponível agora ({0}). O pedido entra na fila e continua sozinho quando ele voltar.", s.reason ?? "")}</div>
       )}
 
       <div className="dropzone small" role="button" tabIndex={0} aria-label={t("Escolher imagens de referência")}
@@ -185,14 +158,9 @@ export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?:
       <div className="st-fields">
         <label className="field" style={{ gridColumn: "1 / -1" }}>{t("Tipo (dica para a IA)")}
           <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            <optgroup label={t("Construções (kit procedural + IA)")}>
-              {CATEGORIES.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}
-            </optgroup>
-            <optgroup label={t("Outros — exigem o motor de reconstrução 3D (ainda não ligado ao painel)")}>
-              {OTHER.map(([k, l]) => <option key={k} value={k} disabled>{t(l)}{" "}{t("(em breve)")}</option>)}
-            </optgroup>
+            {CATEGORIES.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}
           </select>
-          <span className="hint">{t("NPCs, veículos, vegetação, monumentos e objetos urbanos serão gerados pelos motores de reconstrução (Pixal3D / TRELLIS.2), não por este agente de construções.")}</span>
+          <span className="hint">{t("Para personagens, veículos e objetos, use a Reconstrução 3D.")}</span>
         </label>
         <label className="field">{t("Rodadas de correção")}
           <select value={iters ?? ""} onChange={(e) => setIters(e.target.value === "" ? null : Number(e.target.value))}>
@@ -220,7 +188,7 @@ export function CloudAgent({ onCreated }: { onCreated: (ids: string[], preview?:
       </div>
       <ErrorNote error={go.error} />
       <button className="st-generate" disabled={!pics.length || go.isPending || (!!s && !s.configured)} onClick={() => go.mutate()}>
-        {go.isPending ? t("Enviando…") : blocked && s?.configured ? t("Enfileirar (aguarda a cota)") : t("Gerar com o agente")}
+        {go.isPending ? t("Enviando…") : s?.configured && !s.ready ? t("Enfileirar (aguarda a IA)") : t("Gerar com o agente")}
       </button>
     </>
   );

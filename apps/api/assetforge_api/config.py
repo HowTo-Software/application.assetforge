@@ -6,7 +6,7 @@ import secrets
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASSETFORGE_", env_file=".env", extra="ignore")
 
     env: str = "development"  # development | production | test
+    log_level: str = Field(default="INFO", pattern="^(DEBUG|INFO|WARNING|ERROR)$")  # DEBUG also logs every request; the Diagnostics page can switch it on for a while
+    log_json: bool = False  # one JSON object per line instead of text
     database_url: str = "sqlite:///./data/assetforge.sqlite3"
     storage_root: Path = Path("./data/storage")
     db_pool_size: int = Field(default=20, ge=1, le=200)  # SQL Server connections kept ready; ~10 polling workers + dashboards + uploads need more than the old 5
@@ -62,17 +64,21 @@ class Settings(BaseSettings):
     # comma-separated one-time worker enrollment tokens created at startup (single-node installs: no manual dashboard step)
     bootstrap_enrollment_tokens: str = ""
     gpu_max_parallel: int = Field(default=4, ge=1, le=16)  # most jobs at once on ONE GPU worker; the memory admission and the throughput governor decide how many really run
-    # LiteLLM gateway (OpenAI-compatible): the ONLY way to the AI. EVERY AI consultation of the API (reading images, the text planner, the key pool used
-    # by the spec / visual-review tasks) goes through it; without URL + key the AI features are off. AssetForge only knows its own aliases, the gateway
-    # operator decides which real model answers.
-    llm_gateway_url: str = ""  # e.g. http://192.168.1.201:4000 (internal) or https://ai.howto.software
-    llm_gateway_key: str = Field(default="", repr=False)  # the AssetForge team key of the gateway (secret)
+    # HTS AI Gateway (OpenAI protocol): the ONLY way to the AI. Without URL + key the AI features are off. AssetForge only knows its own aliases;
+    # the gateway owns keys, budgets, limits and fallbacks, and decides which real model answers.
+    llm_gateway_url: str = ""  # e.g. http://gateway-host:4000
+    llm_gateway_key: str = Field(default="", repr=False)  # AssetForge's own key on the gateway (secret)
     llm_gateway_vision_model: str = "assetforge-vision"
     llm_gateway_text_model: str = "assetforge"
     llm_gateway_timeout_s: float = Field(default=300.0, ge=5.0, le=900.0)
     llm_gateway_reasoning_tokens: int = Field(default=3072, ge=0, le=32768)  # added to every answer budget: reasoning models think first
     # Memória IA through the same gateway and key: reviews become experience about similar assets (assetforge_api/memory.py). Empty = off.
     memory_network: str = ""
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper(cls, v: str) -> str:
+        return str(v).upper()
 
     @property
     def llm_gateway_configured(self) -> bool:

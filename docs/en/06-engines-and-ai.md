@@ -59,27 +59,27 @@ unrecognisable at 3,000 triangles, use 10,000 or more.
 seed). That image is then fed to an engine. Only machines with the Z-Image weights run this step.
 
 ## Vision (reading images)
-Image reading goes through the LiteLLM gateway (below) with the `assetforge-vision` alias. It answers two tasks: the older structured
+Image reading goes through the HTS AI Gateway (below) with the `assetforge-vision` alias. It answers two tasks: the older structured
 *describe* task and the open-vocabulary **identify** task (subject, description, tier). The local Qwen2.5-VL service in `generators/vision`
 (`Dockerfile.vlm`, `Dockerfile.vlm-gpu`) is kept only for offline benchmarks (`scripts/vlm`); the API no longer calls it. To use a local model,
-put it behind the gateway (for example Ollama on the GPU box) and map `assetforge-vision` to it in `litellm.yaml`.
+put it behind the gateway (for example Ollama on the GPU box) and map `assetforge-vision` to it there.
 
-## LiteLLM gateway (the only AI path)
-`ASSETFORGE_LLM_GATEWAY_URL` and `ASSETFORGE_LLM_GATEWAY_KEY` are the **only** way to the AI: every AI consultation of the API goes to the
-LiteLLM gateway (OpenAI protocol, `/v1/chat/completions`), the same pattern as AI Stream Clipper. Without them the AI features are off (the
-text planner uses its deterministic rules). There are no direct Gemini/Grok keys, local vision URLs or Ollama planner any more:
+## HTS AI Gateway (the only AI path)
+`ASSETFORGE_LLM_GATEWAY_URL` and `ASSETFORGE_LLM_GATEWAY_KEY`, set in the server's environment, are the **only** way to the AI: one connection
+(OpenAI protocol, `/v1/chat/completions`), like the other HTS AI applications. Without them the AI features are off and the text planner uses its
+deterministic rules. AssetForge keeps no AI keys of its own: other keys, limits, budgets and fallbacks belong to the gateway.
 
-* **Image reading** (Hank Assets, `/vision/*`): the gateway is the vision AI (`device: gateway` in `/vision/status`). The same strict schema
-  validation applies; nothing the model writes is ever executed.
-* **Text planner** (`/plan`) and the **key pool** (AI specification, visual review): the gateway becomes a managed key of kind `litellm`,
-  created and encrypted from the environment, with the highest priority and no local limit (the gateway enforces its own budgets). More
-  gateway keys (for example a second gateway as backup) can be added in **Cloud AI**; a 429 or a spent budget cools the key and the next one
-  is tried. Keys of the old direct providers that are still in the database are listed as "removed provider" and never used.
-* **Own aliases**: AssetForge only knows `assetforge-vision` (images) and `assetforge` (text). Whoever runs the gateway swaps the real model
-  without touching AssetForge (`model_group_alias` in `litellm.yaml`). Every call reserves `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS`
-  (default 3072) on top of the answer, because reasoning models think first.
-* **A gateway failure** never hands out unvalidated data: image reading reports the error, the planner falls back to the deterministic rules.
-* The gateway key is a secret (never in Git or logs). `/vision/status` shows whether the gateway answers with the key and offers both aliases.
+* **Image reading** (Hank Assets, `/vision/*`), the **text planner** (`/plan`) and the **AI specification and visual review** all use this
+  connection. The same strict schema validation applies to every answer; nothing the model writes is ever executed.
+* **Own aliases**: AssetForge asks for `assetforge-vision` (images) and `assetforge` (text). Whoever runs the gateway swaps the real model without
+  touching AssetForge. Every call reserves `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` (default 3072) on top of the answer, because reasoning
+  models think first.
+* **When the gateway says no**, AssetForge waits instead of insisting: the time the gateway asks for (or 60 s) after a rate limit, until the next
+  UTC day after a spent budget, 10 minutes after a refused key and 30 seconds after any other failure. Jobs that need the AI are postponed, not
+  failed. Correcting the key takes effect at the next restart.
+* **A failure never hands out unvalidated data**: image reading reports the error and the planner falls back to the deterministic rules.
+* The key is a secret (never in Git, logs or the API). The **HTS AI Gateway** page shows whether the connection answers, the models it offers and
+  AssetForge's own requests and tokens; its address is shown to administrators only.
 * **Outside the gateway** (for now): text-to-image generation (`reference.generate`, Z-Image) and 3D reconstruction run on the GPU workers.
 
 ## Adaptive GPU parallelism

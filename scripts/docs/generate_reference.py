@@ -37,6 +37,8 @@ TEXT = {
 }
 DESCRIPTIONS = {
     "ENV": ("`development`, `production` or `test`. In `production` the server refuses to start without `SECRET_KEY`, and on the first start without `ADMIN_PASSWORD`.", "`development`, `production` ou `test`. Em `production` o servidor se recusa a iniciar sem `SECRET_KEY` e, na primeira inicialização, sem `ADMIN_PASSWORD`."),
+    "LOG_LEVEL": ("`DEBUG`, `INFO`, `WARNING` or `ERROR`. `DEBUG` also logs every request; an administrator can switch it on for a while on the Diagnostics page.", "`DEBUG`, `INFO`, `WARNING` ou `ERROR`. `DEBUG` também registra cada requisição; um administrador pode ligá-lo por um tempo na página Diagnóstico."),
+    "LOG_JSON": ("Log one JSON object per line instead of text.", "Registra um objeto JSON por linha em vez de texto."),
     "DATABASE_URL": ("SQLAlchemy URL. SQLite for development and tests; SQL Server (`mssql+pyodbc://`) for real use.", "URL do SQLAlchemy. SQLite em desenvolvimento e testes; SQL Server (`mssql+pyodbc://`) em uso real."),
     "STORAGE_ROOT": ("Folder (or volume) where assets, references and uploads are stored.", "Pasta (ou volume) onde ficam assets, referências e envios."),
     "SECRET_KEY": ("Signs the login tokens (JWT). Keep it private; changing it logs everyone out.", "Assina os tokens de login (JWT). Mantenha privada; trocá-la desloga todo mundo."),
@@ -77,8 +79,8 @@ DESCRIPTIONS = {
     "IMPORT_MIN_FREE_GB": ("An import is refused when the storage disk would drop below this free space.", "A importação é recusada se o disco de armazenamento ficaria com menos espaço livre que isso."),
     "BOOTSTRAP_ENROLLMENT_TOKENS": ("Comma-separated one-time enrollment tokens created at startup, so single-machine installs need no manual step.", "Tokens de registro de uso único (separados por vírgula) criados na inicialização, para que instalações em uma máquina não precisem de passo manual."),
     "GPU_MAX_PARALLEL": ("Most jobs that may run at once on ONE GPU worker. The memory admission and a throughput governor (it keeps the level only while measured jobs/hour rise) decide how many really run.", "Máximo de jobs ao mesmo tempo em UM worker de GPU. A admissão por memória e um governador de vazão (mantém o nível só enquanto os jobs/hora medidos sobem) decidem quantos rodam de fato."),
-    "LLM_GATEWAY_URL": ("LiteLLM gateway URL (OpenAI protocol), e.g. `http://192.168.1.201:4000`. With the URL and the key, every AI consultation goes through it; it is the only AI path, so empty = AI off.", "URL do gateway LiteLLM (protocolo OpenAI), por exemplo `http://192.168.1.201:4000`. Com URL e chave, toda consulta de IA passa por ele; é o único caminho da IA, então vazio = IA desligada."),
-    "LLM_GATEWAY_KEY": ("AssetForge team key on the LiteLLM gateway. Secret: never commit it.", "Chave do time AssetForge no gateway LiteLLM. Segredo: nunca no Git."),
+    "LLM_GATEWAY_URL": ("HTS AI Gateway URL (OpenAI protocol), e.g. `http://gateway-host:4000`. With the URL and the key, every AI consultation goes through it; it is the only AI path, so empty = AI off.", "URL do HTS AI Gateway (protocolo OpenAI), por exemplo `http://gateway-host:4000`. Com URL e chave, toda consulta de IA passa por ele; é o único caminho da IA, então vazio = IA desligada."),
+    "LLM_GATEWAY_KEY": ("AssetForge's own key on the HTS AI Gateway. Secret: never commit it.", "Chave do AssetForge no HTS AI Gateway. Segredo: nunca no Git."),
     "LLM_GATEWAY_VISION_MODEL": ("AssetForge's alias on the gateway for models that read images.", "Apelido do AssetForge no gateway para os modelos que leem imagens."),
     "LLM_GATEWAY_TEXT_MODEL": ("AssetForge's alias on the gateway for text models.", "Apelido do AssetForge no gateway para os modelos de texto."),
     "LLM_GATEWAY_TIMEOUT_S": ("Time limit of one gateway call, in seconds.", "Tempo limite de uma chamada ao gateway, em segundos."),

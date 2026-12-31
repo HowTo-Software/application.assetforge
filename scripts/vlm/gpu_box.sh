@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Benchmark offline do Qwen2.5-VL e TripoSR numa caixa SÓ-GPU (a API lê imagens só pelo gateway LiteLLM) (ex.: a 203, RTX 4090), sem docker compose (só docker). Rode na própria caixa, na pasta do projeto.
+# Benchmark offline do Qwen2.5-VL e TripoSR numa caixa SÓ-GPU (a API lê imagens só pelo HTS AI Gateway) (ex.: a 203, RTX 4090), sem docker compose (só docker). Rode na própria caixa, na pasta do projeto.
 #   ./scripts/vlm/gpu_box.sh build        constrói a imagem
 #   ./scripts/vlm/gpu_box.sh download     baixa os pesos do Qwen2.5-VL 7B para o volume (precisa de internet)
 #   ./scripts/vlm/gpu_box.sh benchmark <pasta>   mede velocidade/acerto na GPU (pasta/<casa>/06_casa_finalizada.png)

@@ -272,7 +272,7 @@ def test_shipment_is_resumed_after_a_restart(make_client, tmp_path):
         db.add(s)
         db.commit()
         sid = s.id
-    from assetforge_api.routers.shipments import resume_interrupted
+    from assetforge_api.shipment_import import resume_interrupted
 
     assert resume_interrupted(app) == 1
     assert wait_status(client, admin, sid, ("ready", "failed"))["status"] == "ready"
@@ -280,19 +280,19 @@ def test_shipment_is_resumed_after_a_restart(make_client, tmp_path):
 
 
 def test_local_vision_reading_sets_category_and_survives_an_outage(client, admin, app, monkeypatch):
-    from assetforge_api.routers import shipments as mod
+    from assetforge_api.ai import gateway, vision as mod
 
     calls = []
 
     def fake(settings, png_bytes, size, attempts=2, model=None):
         calls.append(size)
         if len(calls) == 3:
-            raise RuntimeError("serviço de visão não está pronto")  # the GPU box went away mid-shipment
+            raise gateway.GatewayError("serviço de visão não está pronto")  # the GPU box went away mid-shipment
         tier = "vehicle" if len(calls) == 1 else "building"
         return {"valid": True, "open": True, "kind": tier, "tier": tier, "subject": "red car", "subject_pt": "carro vermelho", "description": "A red car.",
                 "colors": ["red"], "isolated_object": True, "confidence": 0.9}
 
-    monkeypatch.setattr(mod, "analyze_png", fake)
+    monkeypatch.setattr(mod, "identify_with_retry", fake)
     app.state.settings.llm_gateway_url, app.state.settings.llm_gateway_key = "http://fake", "sk-fake"
     files = {"a.png": png("red"), "b.png": png("green"), "c.png": png("blue")}
     sid = create(client, admin, upload(client, admin, make_zip(files)), analyze=True, default_category=None)
@@ -304,7 +304,7 @@ def test_local_vision_reading_sets_category_and_survives_an_outage(client, admin
 
 
 def test_open_identification_derives_tier_and_can_be_edited_and_reread(client, admin, app, monkeypatch):
-    from assetforge_api.routers import shipments as mod
+    from assetforge_api.ai import gateway, vision as mod
 
     seen = []
 
@@ -313,7 +313,7 @@ def test_open_identification_derives_tier_and_can_be_edited_and_reread(client, a
         return {"valid": True, "open": True, "kind": "creature", "tier": "npc", "subject": "brown dog", "subject_pt": "cachorro marrom",
                 "description": "A short-legged brown dog.", "colors": ["brown"], "materials": ["fur"], "parts": ["ears"], "isolated_object": True, "confidence": 0.8}
 
-    monkeypatch.setattr(mod, "analyze_png", fake)
+    monkeypatch.setattr(mod, "identify_with_retry", fake)
     app.state.settings.llm_gateway_url, app.state.settings.llm_gateway_key = "http://fake", "sk-fake"
     sid = create(client, admin, upload(client, admin, make_zip({"x.png": png("red")})), analyze=True, default_category=None, vision="vision")
     shipment = wait_status(client, admin, sid, ("ready", "failed"))

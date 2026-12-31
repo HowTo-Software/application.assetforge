@@ -1,431 +1,35 @@
-"""Shipments ("remessas"): an uploaded archive of reference images -> asset items -> a queue of 3D reconstruction jobs.
+"""Shipments ("remessas"): an uploaded archive or a source folder of reference images -> asset items -> a queue of 3D reconstruction jobs.
 
-    upload (chunked, see uploads.py) -> POST /shipments -> background: scan, safe in-memory extraction, image validation, grouping into assets,
-    duplicate detection, optional reading by the local vision model (category, subject) -> items ``ready`` -> review/choose engines ->
-    POST /shipments/{id}/enqueue (or ``auto_enqueue``) -> one batch of ``experimental.reconstruct`` jobs. Placement on machines and their
-    CPU/RAM/VRAM limits stay the scheduler's job: this module only creates jobs, it never runs a model.
+    upload (chunked, see uploads.py) -> POST /shipments -> background import (../shipment_import.py) -> review / choose engines ->
+    POST /shipments/{id}/enqueue (or ``auto_enqueue``)
 
-Engine choice: per shipment (``auto`` or a specific engine), per category through bulk assignment, or per item. ``auto`` uses ENGINE_BY_CATEGORY,
-a provisional table from the three Gemini opinions recorded in docs/HANDOFF.md (advice, not a measured ranking); the scheduler then picks the worker.
+Engine choice: per shipment (``auto`` or a specific engine), per category through bulk assignment, or per item.
 """
 
 from __future__ import annotations
 
-import hashlib
-import logging
-import os
-import threading
-import uuid
-from pathlib import Path
+import shutil
 from typing import Annotated, Any, Literal
 
-from assetforge_contract import JobCreate
-from assetforge_contract.engines import CATEGORIES, ENGINES, RECONSTRUCT
+from assetforge_contract.engines import CATEGORIES, ENGINES
+from assetforge_vision.identify import kind_from_words, tier_of
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import AfterValidator, BaseModel, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import String, func, select
 from sqlalchemy.orm import Session
 
-from .. import folder_import
-from ..ai import gateway
-from ..archives import VIEWS, ArchiveError, Limits, group_images, group_items, iter_images, scan_archive
-from ..db import chunked, utcnow
-from ..models import Batch, Shipment, ShipmentItem, UploadSession, User, Worker, new_id
+from .. import folder_import, shipment_import
+from ..ai import gateway, vision
+from ..db import chunked
+from ..models import Batch, Job, Shipment, ShipmentItem, UploadSession, User, Worker, new_id
 from ..scheduler import cancel_job, machine_of
 from ..scheduler.core import MACHINES
 from ..security import get_db, require_operator, require_viewer
-from ..services import audit, emit_event
-from .jobs import create_job
-from .references import decode_reference
-from .uploads import data_path
+from ..services import audit
+from .jobs import batch_out
 
-log = logging.getLogger("assetforge.shipments")
 router = APIRouter(prefix="/shipments", tags=["shipments"])
-
-# Provisional: Gemini opinions on the 3 test models in docs/HANDOFF.md (residential 7.5 TRELLIS.2 vs 3.5 SV; truck 8.5 SV vs 6.5 TRELLIS.2; worker 9.2 SV vs 8.5).
-ENGINE_BY_CATEGORY = {"building": "trellis2-gguf", "vehicle": "pixal3d-sv", "npc": "pixal3d-sv", "prop": "trellis2-gguf"}
-CATEGORY_FROM_VLM = {"house": "building", "vehicle": "vehicle", "character": "npc", "tree": "prop", "prop": "prop"}
-ENGINE_CHOICES = ("auto", *ENGINES)
 Machines = list[Literal["4090", "spark"]]  # which GPU machine(s) may render; empty = automatic (the scheduler picks the best free one)
-MIB = 1024 * 1024
-
-
-# ----------------------------------------------------------------------------- engine / job helpers
-def effective_engine(shipment: Shipment, item: ShipmentItem) -> str:
-    chosen = item.engine or shipment.engine
-    if chosen != "auto":
-        return chosen
-    return ENGINE_BY_CATEGORY.get(item.category or shipment.default_category or "", "trellis2-gguf")
-
-
-def job_spec_for(shipment: Shipment, item: ShipmentItem, priority: int) -> dict[str, Any]:
-    category = item.category or shipment.default_category
-    if category not in CATEGORIES:
-        category = "prop"  # nothing to choose: an unidentified object is a generic prop for the scheduler
-    engine = effective_engine(shipment, item)
-    entry = ENGINES[engine]
-    missing = [v for v in entry["views"] if v not in item.views]
-    if missing:
-        raise ValueError(f"o motor {engine} precisa das vistas {', '.join(entry['views'])}; faltam: {', '.join(missing)}")
-    resolution = int(shipment.options.get("resolution", 1024))
-    if resolution not in entry["resolutions"]:
-        resolution = 1024 if 1024 in entry["resolutions"] else entry["resolutions"][0]
-    machines = item.machines or shipment.options.get("machines") or []
-    return {"name": item.name, "job_type": RECONSTRUCT, "formats": ["glb"], "priority": priority, "tags": ["remessa", shipment.id, *([str(item.analysis["subject"])[:40]] if (item.analysis or {}).get("subject") else [])], "machines": machines,
-            "idempotency_key": f"shipment-item:{item.id}",
-            "params": {"engine": engine, "category": category, "resolution": resolution,
-                       "references": {v: item.views[v] for v in entry["views"]},
-                       "polygon_budget": int(shipment.options.get("polygon_budget", 10_000))}}
-
-
-def enqueue_items(app, db: Session, shipment: Shipment, user_name: str, priority: int) -> dict[str, Any]:
-    """Create one batch for the shipment and a job per ready item. Safe to repeat: queued items are skipped and jobs carry an idempotency key."""
-    user = db.scalar(select(User).where(User.username == user_name)) or db.scalar(select(User).where(User.role == "admin"))
-    batch = db.get(Batch, shipment.batch_id) if shipment.batch_id else None
-    if batch is None:
-        batch = Batch(name=f"Remessa: {shipment.name}"[:160], spec={"shipment_id": shipment.id}, created_by=user_name)
-        db.add(batch)
-        db.flush()
-        shipment.batch_id = batch.id
-    created, failed = 0, []
-    items = list(db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == shipment.id, ShipmentItem.status == "ready").order_by(ShipmentItem.name)))
-    for n, item in enumerate(items, 1):
-        try:
-            spec = JobCreate.model_validate(job_spec_for(shipment, item, priority))
-            job = create_job(db, spec, user, app.state.settings, batch_id=batch.id)
-            item.job_id, item.status, item.error = job.id, "queued", ""
-            created += 1
-        except (ValueError, ValidationError, HTTPException) as exc:
-            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
-            item.error = str(detail)[:400]
-            failed.append({"item": item.name, "error": item.error})
-        if n % 100 == 0:
-            db.commit()
-    if created:
-        shipment.status = "queued"
-    audit(db, user_name, "shipment.enqueue", "shipment", shipment.id, jobs=created, failed=len(failed))
-    emit_event(db, "shipment.enqueued", shipment.id, jobs=created)
-    db.commit()
-    return {"batch_id": batch.id, "jobs_created": created, "not_queued": failed[:200], "not_queued_count": len(failed)}
-
-
-# ----------------------------------------------------------------------------- vision AI (LiteLLM gateway)
-def vision_services(settings) -> list[str]:
-    """The vision AIs: only the LiteLLM gateway (when configured)."""
-    return gateway.vision_backends(settings)
-
-
-def vision_model(value: Any) -> str | None:
-    """The LiteLLM model a shipment reads its images with; older shipments stored a service index (0), which means the default alias."""
-    return value if isinstance(value, str) and value else None
-
-
-def check_vision_model(settings, model: str | None) -> None:
-    """422 when the chosen model is not one the AssetForge key lists (when the gateway cannot be asked, the reading itself will say why)."""
-    if not model:
-        return
-    try:
-        names = {m["model"] for m in gateway.models(settings)}
-    except gateway.GatewayError:
-        return
-    if model not in names:
-        raise HTTPException(422, f"the LiteLLM key of AssetForge does not offer the model {model!r}")
-
-
-def _ask_service(settings, png: bytes, task: str, timeout_s: int, model: str | None = None) -> dict[str, Any]:
-    """One request to the gateway; returns the raw result {"answer": ...}. Raises RuntimeError with a readable reason."""
-    try:
-        return gateway.ask_vision(settings, png, task, timeout_s, model=model)
-    except gateway.GatewayError as exc:
-        raise RuntimeError(str(exc)) from exc
-
-
-def read_with_vision(settings, png: bytes, size: tuple[int, int] | None, timeout_s: int = 900, model: str | None = None) -> dict[str, Any]:
-    """Identify the object with a LiteLLM model: open vocabulary first (``task=identify``); when the answer does not fit it, the closed-list
-    reading (``task=analysis``) is the fallback. ``model``: one the key lists (None = the ``assetforge-vision`` alias)."""
-    from assetforge_vision.identify import parse_identification
-    from assetforge_vision.schema import DescriptionError
-
-    if not vision_services(settings):
-        raise RuntimeError("nenhuma IA de visão habilitada (ASSETFORGE_LLM_GATEWAY_URL / ASSETFORGE_LLM_GATEWAY_KEY vazios)")
-    raw = _ask_service(settings, png, "identify", timeout_s, model)
-    try:
-        ident = parse_identification(raw["answer"])
-        return {"valid": True, "open": True, **ident.to_dict(), "model": raw.get("model")}
-    except DescriptionError:
-        pass  # the model ignored the open format: ask the closed-list reading instead
-    from .vision import _describe_result
-
-    raw = _ask_service(settings, png, "analysis", timeout_s, model)
-    res = _describe_result(raw["answer"], size)
-    res["model"] = raw.get("model")
-    if res.get("valid"):
-        from assetforge_vision.identify import tier_of
-
-        res.update(open=False, kind=res.get("category"), tier=CATEGORY_FROM_VLM.get(res.get("category", "")) or tier_of("", res.get("subject") or ""))
-    return res
-
-
-def analyze_png(settings, png: bytes, size: tuple[int, int] | None, attempts: int = 2, model: str | None = None) -> dict[str, Any]:
-    """One extra attempt when the model answers something that fails the strict schema (measured: valid JSON is not guaranteed)."""
-    result: dict[str, Any] = {}
-    for _ in range(attempts):
-        result = read_with_vision(settings, png, size, model=model)
-        if result.get("valid"):
-            break
-    return result
-
-
-# ----------------------------------------------------------------------------- background pipeline
-def _low_priority(settings) -> None:
-    if settings.import_nice and hasattr(os, "setpriority") and hasattr(os, "PRIO_PROCESS"):
-        try:
-            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), settings.import_nice)
-        except OSError:
-            pass
-
-
-def _set_progress(db: Session, shipment: Shipment, **values) -> None:
-    shipment.progress = {**(shipment.progress or {}), **values}
-    db.commit()
-
-
-def _unique_names(groups, manifest: dict[str, dict[str, str]]) -> dict[str, str]:
-    used: set[str] = set()
-    out: dict[str, str] = {}
-    for g in groups:
-        base = (manifest.get(g.key, {}).get("name") or g.key.replace("/", " - "))[:110] or "asset"
-        name, n = base, 2
-        while name in used:
-            name, n = f"{base}-{n}", n + 1
-        used.add(name)
-        out[g.key] = name
-    return out
-
-
-def run_pipeline(app, shipment_id: str, enqueue: bool = True) -> None:
-    """Extraction (resumable: groups already turned into items are skipped), analysis and optional auto-enqueue. Runs in a low-priority pool thread."""
-    settings = app.state.settings
-    _low_priority(settings)
-    try:
-        with app.state.db.session() as db:
-            shipment = db.get(Shipment, shipment_id)
-            if shipment is None or shipment.status not in ("extracting", "analyzing"):
-                return
-            if shipment.status == "extracting":
-                _extract(app, db, shipment)
-            db.refresh(shipment)
-            if shipment.status == "analyzing":
-                _analyze(app, db, shipment)
-            db.refresh(shipment)
-            if enqueue and shipment.status == "ready" and shipment.options.get("auto_enqueue"):
-                enqueue_items(app, db, shipment, shipment.created_by, int(shipment.options.get("priority", 0)))
-    except Exception as exc:  # noqa: BLE001 - a crash must leave a readable failed state, never a silent hang
-        log.exception("shipment %s failed", shipment_id)
-        with app.state.db.session() as db:
-            shipment = db.get(Shipment, shipment_id)
-            if shipment is not None and shipment.status in ("extracting", "analyzing"):
-                shipment.status, shipment.error = "failed", f"{type(exc).__name__}: {exc}"[:500]
-                db.commit()
-
-
-def source_path(settings, shipment: Shipment) -> Path | None:
-    """The read-only source folder of a folder import (None for an uploaded archive). Raises SourceError."""
-    src = shipment.options.get("source")
-    return folder_import.resolve(settings, src["source"], src.get("path", "")) if src else None
-
-
-def _extract(app, db: Session, shipment: Shipment) -> None:
-    settings = app.state.settings
-    storage = app.state.storage
-    try:
-        folder = source_path(settings, shipment)
-    except folder_import.SourceError as exc:
-        shipment.status, shipment.error = "failed", str(exc)
-        db.commit()
-        return
-    path = folder or data_path_for(storage.root, shipment.upload_id)
-    free = storage.free_bytes()[1]
-    if free < int(settings.import_min_free_gb * 1024 * MIB):
-        shipment.status, shipment.error = "failed", "pouco espaço livre em disco para importar"
-        shipment.progress = {**(shipment.progress or {}), "refused": False}
-        db.commit()
-        return
-    limits = Limits(settings.import_max_files, int(settings.import_max_uncompressed_gb * 1024 * MIB), settings.max_reference_mb * MIB)
-    try:
-        scan = scan_archive(path, limits)
-    except ArchiveError as exc:
-        shipment.status, shipment.error = "failed", str(exc)
-        shipment.progress = {**(shipment.progress or {}), "refused": True}
-        db.commit()
-        return
-    groups = (group_items(scan.images) if folder is not None else group_images(scan.images)) if shipment.options.get("images", True) else []
-    names = _unique_names(groups, scan.manifest)
-    existing = {i.name: i for i in db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == shipment.id))}
-    seen_sha = {i.sha256: i.name for i in existing.values() if i.sha256 and i.status != "rejected"}
-    notes = [f"{n}: {why}" for n, why in scan.rejected[:15]]
-    progress = {"phase": "extracting", "archive_kind": scan.kind, "members": scan.members, "images": len(scan.images), "ignored": scan.ignored,
-                "rejected_members": len(scan.rejected), "assets_total": len(groups), "assets_done": len(existing), "duplicates": 0, "notes": notes}
-    _set_progress(db, shipment, **progress)
-
-    refs_dir = storage.root / "references"
-    refs_dir.mkdir(exist_ok=True)
-    pending: dict[str, dict[str, Any]] = {}  # group key -> {"left": n, "views": {view: ref}, "failed": {view: reason}, "sha": ...}
-    owner: dict[str, tuple[Any, str]] = {}  # member -> (group, view)
-    for g in groups:
-        name = names[g.key]
-        if name in existing:
-            continue
-        for member, reason in g.problems:
-            notes.append(f"{g.key}: {member_basename(member)} — {reason}")
-        if "front" not in g.views:
-            db.add(ShipmentItem(shipment_id=shipment.id, name=name, status="rejected", sources=g.members,
-                                error=(g.problems[0][1] if g.problems else "sem vista frontal")))
-            continue
-        pending[g.key] = {"left": len(g.views), "views": {}, "failed": {}, "group": g, "name": name}
-        for view, member in g.views.items():
-            owner[member] = (g, view)
-    db.commit()
-
-    def finish(key: str) -> None:
-        st = pending.pop(key)
-        g, name = st["group"], st["name"]
-        meta = scan.manifest.get(g.key, {})
-        category = meta.get("category", "").lower()
-        engine = meta.get("engine", "").lower()
-        if "front" not in st["views"]:
-            db.add(ShipmentItem(shipment_id=shipment.id, name=name, status="rejected", sources=g.members,
-                                error=f"vista frontal inválida: {st['failed'].get('front', 'erro')}"))
-            return
-        sha = st["sha"]
-        status, error = "ready", ""
-        if sha in seen_sha:
-            status, error = "duplicate", f"imagem frontal idêntica à do item '{seen_sha[sha]}'"
-            progress["duplicates"] += 1
-        else:
-            seen_sha[sha] = name
-        if st["failed"]:
-            error = "; ".join(f"{v}: {why}" for v, why in st["failed"].items()) + (" | " + error if error else "")
-        db.add(ShipmentItem(shipment_id=shipment.id, name=name, status=status, category=category if category in CATEGORIES else "",
-                            engine=engine if engine in ENGINES else "", views=st["views"], sources=g.members, sha256=sha, error=error))
-
-    done_since_commit = 0
-    for member, data, err in iter_images(path, scan.kind, set(owner), limits.max_member):
-        g, view = owner[member]
-        st = pending.get(g.key)
-        if st is None:
-            continue
-        if data is None:
-            st["failed"][view] = err
-        else:
-            try:
-                png, _ = decode_reference(data, settings.max_reference_mb)
-                ref = f"ref_{uuid.uuid4().hex[:12]}"
-                tmp = refs_dir / f".{ref}.tmp"
-                tmp.write_bytes(png)
-                tmp.replace(refs_dir / f"{ref}.png")
-                st["views"][view] = ref
-                if view == "front":
-                    st["sha"] = hashlib.sha256(png).hexdigest()
-            except HTTPException as exc:
-                st["failed"][view] = str(exc.detail)
-        st["left"] -= 1
-        if st["left"] == 0:
-            finish(g.key)
-            progress["assets_done"] += 1
-            done_since_commit += 1
-            if done_since_commit >= 20:
-                progress["notes"] = notes[:30]
-                _set_progress(db, shipment, **progress)
-                done_since_commit = 0
-                db.refresh(shipment)
-                if shipment.status == "cancelled":
-                    return
-    for key in list(pending):  # members that never showed up while reading (should not happen after a clean scan)
-        st = pending[key]
-        st["failed"].setdefault("front", "membro não encontrado ao ler o arquivo")
-        finish(key)
-    progress["notes"] = notes[:30]
-    progress["phase"] = "extracted"
-    if folder is not None and shipment.options.get("meshes", True) and shipment.status != "cancelled":
-        progress["phase"] = "meshes"
-        if (earlier := (shipment.progress or {}).get("import_batch")):
-            progress["import_batch"] = earlier  # a resumed import keeps queuing into (and cancelling) the same batch
-        _set_progress(db, shipment, **progress)
-
-        def cancelled() -> bool:
-            db.refresh(shipment)
-            return shipment.status == "cancelled"
-
-        folder_import.import_meshes(db, storage, settings, shipment.options["source"]["source"], shipment.options["source"].get("path", ""),
-                                    folder, progress, on_progress=lambda p: _set_progress(db, shipment, **p),
-                                    created_by=shipment.created_by, priority=int(shipment.options.get("priority", 0)), cancelled=cancelled)
-        progress["phase"] = "extracted"
-        if cancelled():
-            if progress.get("import_batch"):  # jobs queued between the cancel and the loop noticing it
-                from ..models import Job
-
-                for job in db.scalars(select(Job).where(Job.batch_id == progress["import_batch"], Job.status.in_(("queued", "running")))):
-                    cancel_job(db, job)
-            _set_progress(db, shipment, **progress)
-            return
-    if folder is None and not shipment.options.get("keep_archive") and not pending and shipment.status != "cancelled":
-        import shutil
-
-        shutil.rmtree(storage.root / "uploads" / shipment.upload_id, ignore_errors=True)
-        upload = db.get(UploadSession, shipment.upload_id)
-        if upload is not None:
-            upload.status = "deleted"
-        progress["archive_deleted"] = True
-    analyze = bool(shipment.options.get("analyze", True)) and bool(vision_services(settings))
-    shipment.status = "analyzing" if analyze else "ready"
-    _set_progress(db, shipment, **progress, analysis=("pendente" if analyze else "não executada (serviço de visão não habilitado ou desligado)"))
-
-
-def member_basename(member: str) -> str:
-    return member.rsplit("/", 1)[-1]
-
-
-def data_path_for(root: Path, upload_id: str) -> Path:
-    return root / "uploads" / upload_id / "data"
-
-
-def _analyze(app, db: Session, shipment: Shipment) -> None:
-    settings = app.state.settings
-    refs_dir = app.state.storage.root / "references"
-    items = list(db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == shipment.id, ShipmentItem.status == "ready").order_by(ShipmentItem.name)))
-    only = set(shipment.options.get("analyze_ids") or [])  # a bulk "read with the AI" reads just the chosen items
-    todo = [i for i in items if not i.analysis and (not only or i.id in only)]
-    done, failed, note = len(items) - len(todo), 0, ""
-    for n, item in enumerate(todo, 1):
-        front = refs_dir / f"{item.views.get('front', '')}.png"
-        if not front.is_file():
-            continue
-        try:
-            from PIL import Image
-
-            with Image.open(front) as im:
-                size = im.size
-            res = analyze_png(settings, front.read_bytes(), size, model=vision_model(shipment.options.get("vision")))
-        except RuntimeError as exc:  # the gateway is down or refused: keep the items usable and say so
-            note = f"leitura pela IA interrompida: {exc}"
-            break
-        item.analysis = {k: res.get(k) for k in ("valid", "open", "subject", "subject_pt", "kind", "tier", "description", "colors", "materials", "parts",
-                                                 "isolated_object", "confidence", "model", "error")}
-        if res.get("valid") and res.get("tier") and not item.category:
-            item.category = res["tier"]  # derived automatically: nobody picks it
-        elif not res.get("valid"):
-            failed += 1
-        done += 1
-        if n % 10 == 0:
-            _set_progress(db, shipment, analysis=f"{done}/{len(items)}")
-            db.refresh(shipment)
-            if shipment.status == "cancelled":
-                return
-    if only:
-        shipment.options = {k: v for k, v in shipment.options.items() if k != "analyze_ids"}
-    shipment.status = "ready"
-    _set_progress(db, shipment, analysis=note or f"{done}/{len(items)} lidos pela IA", analysis_invalid=failed)
 
 
 # ----------------------------------------------------------------------------- API
@@ -444,7 +48,7 @@ class ShipmentCreate(BaseModel):
     engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] = "auto"
     default_category: Literal["building", "vehicle", "npc", "prop"] | None = None
     analyze: bool = True
-    vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)  # LiteLLM model that reads the images (GET /shipments/vision); None = assetforge-vision
+    vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)  # gateway model that reads the images (GET /shipments/vision); None = assetforge-vision
     auto_enqueue: bool = False
     machines: Machines = Field(default_factory=list, max_length=2)
     keep_archive: bool = False  # by default the uploaded archive is deleted once every image has been imported (saves up to 5 GB per shipment)
@@ -514,8 +118,6 @@ def shipment_out(db: Session, s: Shipment) -> dict[str, Any]:
            "options": s.options, "progress": s.progress, "error": s.error or None, "batch_id": s.batch_id, "created_by": s.created_by,
            "created_at": s.created_at.isoformat() if s.created_at else None, "item_counts": counts, "ready_by_category": {k or "indefinida": v for k, v in by_category.items()}}
     if s.batch_id:
-        from .jobs import batch_out
-
         batch = db.get(Batch, s.batch_id)
         if batch:
             out["batch"] = batch_out(db, batch)
@@ -524,7 +126,7 @@ def shipment_out(db: Session, s: Shipment) -> dict[str, Any]:
 
 def item_out(i: ShipmentItem, s: Shipment) -> dict[str, Any]:
     return {"id": i.id, "name": i.name, "status": i.status, "category": i.category or None, "engine": i.engine or None, "machines": i.machines or [],
-            "effective_engine": effective_engine(s, i) if i.status == "ready" else None, "views": sorted(i.views), "sources": i.sources, "analysis": i.analysis or None,
+            "effective_engine": shipment_import.effective_engine(s, i) if i.status == "ready" else None, "views": sorted(i.views), "sources": i.sources, "analysis": i.analysis or None,
             "error": i.error or None, "job_id": i.job_id, "front_reference": i.views.get("front")}
 
 
@@ -538,7 +140,7 @@ def get_shipment(db: Session, shipment_id: str) -> Shipment:
 @router.get("/engines", dependencies=[Depends(require_viewer)])
 def engines(db: Session = Depends(get_db)) -> dict[str, Any]:
     workers = list(db.scalars(select(Worker).where(Worker.state == "enabled")))
-    options = [{"id": "auto", "label": "Automático (melhor por categoria)", "views": ["front"], "by_category": ENGINE_BY_CATEGORY,
+    options = [{"id": "auto", "label": "Automático (melhor por categoria)", "views": ["front"], "by_category": shipment_import.ENGINE_BY_CATEGORY,
                 "note": "tabela provisória baseada em 3 pareceres do Gemini; o agendador escolhe o worker livre"}]
     for key, entry in ENGINES.items():
         options.append({"id": key, **entry, "workers": sum(1 for w in workers if f"engine.{key}" in (w.capabilities or {}).get("features", [])),
@@ -550,12 +152,12 @@ def engines(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @router.get("/vision", dependencies=[Depends(require_viewer)])
 def vision_models(request: Request) -> dict[str, Any]:
-    """The LiteLLM models that can read the images: the ones the AssetForge key lists, the default alias first.
+    """The gateway models that can read the images: the ones the AssetForge key lists, the default alias first.
     ``vision`` is what the gateway says about image input (None = it does not say)."""
     settings = request.app.state.settings
     default = settings.llm_gateway_vision_model
-    if not vision_services(settings):
-        return {"enabled": False, "ready": False, "default": default, "items": [], "reason": "gateway LiteLLM não configurado"}
+    if not gateway.configured(settings):
+        return {"enabled": False, "ready": False, "default": default, "items": [], "reason": f"{gateway.NAME} não configurado"}
     try:
         items = gateway.models(settings)
     except gateway.GatewayError as exc:
@@ -598,7 +200,7 @@ def import_folder(body: FolderImport, request: Request, user: User = Depends(req
     for other in db.scalars(select(Shipment).where(Shipment.status.in_(("extracting", "analyzing")), Shipment.upload_id == "")):
         if other.options.get("source") == {"source": body.source, "path": rel}:
             raise HTTPException(409, f"this folder is already being imported ({other.id})")
-    check_vision_model(settings, body.vision)
+    vision.check_model(settings, body.vision)
     s = Shipment(id=new_id("shp_"), name=body.name or folder.name or body.source, upload_id="", engine=body.engine, default_category="",
                  created_by=user.username,
                  options={"source": {"source": body.source, "path": rel}, "images": body.images, "meshes": body.meshes, "analyze": body.analyze,
@@ -608,7 +210,7 @@ def import_folder(body: FolderImport, request: Request, user: User = Depends(req
     db.add(s)
     audit(db, user.username, "shipment.import_folder", "shipment", s.id, source=body.source, path=rel)
     db.commit()
-    request.app.state.import_pool.submit(run_pipeline, request.app, s.id)
+    shipment_import.start(request.app, s.id)
     return shipment_out(db, s)
 
 
@@ -621,7 +223,7 @@ def create_shipment(body: ShipmentCreate, request: Request, user: User = Depends
         raise HTTPException(409, "finish the upload first (POST /uploads/{id}/complete)")
     if db.scalar(select(Shipment.id).where(Shipment.upload_id == upload.id, Shipment.status.in_(("extracting", "analyzing")))):
         raise HTTPException(409, "this archive is already being processed")
-    check_vision_model(request.app.state.settings, body.vision)
+    vision.check_model(request.app.state.settings, body.vision)
     s = Shipment(id=new_id("shp_"), name=body.name, upload_id=upload.id, engine=body.engine, default_category=body.default_category or "", created_by=user.username,
                  options={"analyze": body.analyze, "auto_enqueue": body.auto_enqueue, "keep_archive": body.keep_archive,
                           "machines": sorted(set(body.machines)), "resolution": body.resolution, "priority": body.priority,
@@ -631,7 +233,7 @@ def create_shipment(body: ShipmentCreate, request: Request, user: User = Depends
     db.add(s)
     audit(db, user.username, "shipment.create", "shipment", s.id, upload=upload.id, filename=upload.filename)
     db.commit()
-    request.app.state.import_pool.submit(run_pipeline, request.app, s.id)
+    shipment_import.start(request.app, s.id)
     return shipment_out(db, s)
 
 
@@ -688,9 +290,9 @@ def items_bulk(shipment_id: str, body: ItemsBulk, request: Request, user: User =
     settings = request.app.state.settings
     changed = 0
     if body.action == "reanalyze":
-        if not vision_services(settings):
-            raise HTTPException(409, "nenhuma IA de visão habilitada (configure o gateway LiteLLM)")
-        check_vision_model(settings, body.vision)
+        if not gateway.configured(settings):
+            raise HTTPException(409, f"nenhuma IA de visão habilitada (configure o {gateway.NAME})")
+        vision.check_model(settings, body.vision)
         chosen = []
         for i in items:
             if i.status == "ready" and not (body.all and (i.analysis or {}).get("edited")):  # picked by hand: read even if edited
@@ -719,7 +321,7 @@ def items_bulk(shipment_id: str, body: ItemsBulk, request: Request, user: User =
     audit(db, user.username, f"shipment.items.{body.action}", "shipment", s.id, items=changed, all=body.all)
     db.commit()
     if body.action == "reanalyze" and changed:
-        request.app.state.import_pool.submit(run_pipeline, request.app, s.id, False)
+        shipment_import.start(request.app, s.id, enqueue=False)
     return {"action": body.action, "changed": changed, "skipped": len(items) - changed}
 
 
@@ -761,8 +363,6 @@ def patch_item(shipment_id: str, item_id: str, body: ItemPatch, user: User = Dep
             edited["subject"] = body.subject.strip()
             edited["subject_pt"] = ""
             if edited["subject"]:
-                from assetforge_vision.identify import kind_from_words, tier_of
-
                 edited["kind"] = kind_from_words(edited["subject"])  # the person's words replace the model's guess
                 edited["tier"] = tier_of(edited["kind"], edited["subject"])
                 item.category = edited["tier"]
@@ -806,7 +406,7 @@ def enqueue(shipment_id: str, body: EnqueueIn, request: Request, user: User = De
     s = get_shipment(db, shipment_id)
     if s.status in ("extracting", "failed", "cancelled"):
         raise HTTPException(409, f"the shipment is {s.status}")
-    return enqueue_items(request.app, db, s, user.username, body.priority)
+    return shipment_import.enqueue_items(request.app, db, s, user.username, body.priority)
 
 
 @router.post("/{shipment_id}/reanalyze", status_code=202)
@@ -815,9 +415,9 @@ def reanalyze(shipment_id: str, body: ReanalyzeIn, request: Request, user: User 
     s = get_shipment(db, shipment_id)
     if s.status not in ("ready", "queued"):
         raise HTTPException(409, "wait for the import to finish")
-    if not vision_services(request.app.state.settings):
+    if not gateway.configured(request.app.state.settings):
         raise HTTPException(409, "nenhuma IA de visão habilitada")
-    check_vision_model(request.app.state.settings, body.vision)
+    vision.check_model(request.app.state.settings, body.vision)
     s.options = {**s.options, "vision": body.vision}
     for item in db.scalars(select(ShipmentItem).where(ShipmentItem.shipment_id == s.id, ShipmentItem.status == "ready")):
         if (item.analysis or {}).get("edited"):
@@ -828,7 +428,7 @@ def reanalyze(shipment_id: str, body: ReanalyzeIn, request: Request, user: User 
     s.status = "analyzing"
     audit(db, user.username, "shipment.reanalyze", "shipment", s.id, vision=body.vision)
     db.commit()
-    request.app.state.import_pool.submit(run_pipeline, request.app, s.id)
+    shipment_import.start(request.app, s.id)
     return shipment_out(db, s)
 
 
@@ -839,7 +439,7 @@ def resume(shipment_id: str, request: Request, user: User = Depends(require_oper
         raise HTTPException(409, "only a shipment that stopped on a transient error can be resumed; a refused archive must be uploaded again")
     s.status, s.error = "extracting", ""
     db.commit()
-    request.app.state.import_pool.submit(run_pipeline, request.app, s.id)
+    shipment_import.start(request.app, s.id)
     return shipment_out(db, s)
 
 
@@ -849,8 +449,6 @@ def cancel(shipment_id: str, user: User = Depends(require_operator), db: Session
     cancelled = 0
     batches = [b for b in (s.batch_id, (s.progress or {}).get("import_batch")) if b]  # its 3D jobs and its mesh-import jobs
     if batches:
-        from ..models import Job
-
         for job in db.scalars(select(Job).where(Job.batch_id.in_(batches), Job.status.in_(("queued", "running")))):
             cancel_job(db, job)
             cancelled += 1
@@ -864,8 +462,6 @@ def cancel(shipment_id: str, user: User = Depends(require_operator), db: Session
 def delete_shipment(shipment_id: str, request: Request, user: User = Depends(require_operator), db: Session = Depends(get_db)) -> dict:
     """Delete a shipment: its items, the pictures nothing else uses and its uploaded archive. 3D jobs already finished and the
     Library assets (generated or imported) stay. Refused while it is importing/reading or while its 3D jobs are still active."""
-    from ..models import Job
-
     s = get_shipment(db, shipment_id)
     if s.status in ("extracting", "analyzing"):
         raise HTTPException(409, "cancel the shipment first")
@@ -880,8 +476,6 @@ def delete_shipment(shipment_id: str, request: Request, user: User = Depends(req
         if r.startswith("ref_"):
             (storage.root / "references" / f"{r}.png").unlink(missing_ok=True)
     if s.upload_id:
-        import shutil
-
         shutil.rmtree(storage.root / "uploads" / s.upload_id, ignore_errors=True)
         upload = db.get(UploadSession, s.upload_id)
         if upload is not None:
@@ -890,16 +484,3 @@ def delete_shipment(shipment_id: str, request: Request, user: User = Depends(req
     audit(db, user.username, "shipment.delete", "shipment", shipment_id, items=len(items))
     db.commit()
     return {"deleted": shipment_id, "items": len(items)}
-
-
-def resume_interrupted(app) -> int:
-    """Called at startup: shipments left in ``extracting``/``analyzing`` by a restart continue where they stopped (finished groups are skipped)."""
-    n = 0
-    with app.state.db.session() as db:
-        for s in db.scalars(select(Shipment).where(Shipment.status.in_(("extracting", "analyzing")))):
-            app.state.import_pool.submit(run_pipeline, app, s.id)
-            n += 1
-    return n
-
-
-_ = (data_path, utcnow, VIEWS)

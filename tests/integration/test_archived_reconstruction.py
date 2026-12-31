@@ -243,12 +243,12 @@ def test_gemini_review_uses_the_original_reference(client, app, admin, monkeypat
         }}))
         db.commit()
 
-    def review(self, task, system, prompt, images, *args, **kwargs):
+    def review(db, settings, task, system, prompt, images, *args, **kwargs):
         assert images[0] == assets.evaluation_image(original)
         assert len(images) == 2
-        return SimpleNamespace(data={"overall": 7}, provider="gemini", model="stub", cached=False)
+        return SimpleNamespace(data={"overall": 7}, provider="hts-gateway", model="stub", cached=False)
 
-    monkeypatch.setattr(assets.AiRouter, "generate_json", review)
+    monkeypatch.setattr(assets.answers, "generate_json", review)
     response = client.post(f"/api/v1/assets/{aid}/versions/1/evaluate", headers=admin, json={
         "renders": [base64.b64encode(prepared).decode()],
     })

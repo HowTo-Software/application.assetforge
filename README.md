@@ -6,7 +6,7 @@ A **self-hosted, distributed 3D asset factory** for games. Give it reference ima
 (GLB, optional BLEND/FBX, LODs, thumbnails, manifest and validation report), catalogues them in a library and spreads the work across
 your own machines. No paid cloud service.
 
-- **Hank Assets** — drop images or zips in bulk; a local vision AI names and describes each subject (open vocabulary: dog, revolver,
+- **Hank Assets** — drop images or zips in bulk; a vision AI names and describes each subject (open vocabulary: dog, revolver,
   motorbike…); one 3D model per asset is queued.
 - **3D Reconstruction** — image-to-3D with TRELLIS.2 and Pixal3D on NVIDIA GPUs; text-to-reference with Z-Image-Turbo.
 - **Procedural generators**, **asset preparation** (cleanup, LODs, collisions, bake, export) and a versioned **library** with a 3D viewer.

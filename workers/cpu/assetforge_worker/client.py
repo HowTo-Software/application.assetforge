@@ -34,20 +34,25 @@ class ServerClient:
         delay = 1.0
         extra_headers = kw.pop("headers", {})
         for attempt in range(retries + 1):
+            started = time.monotonic()
             try:
                 resp = self.http.request(method, self.base + path, headers={**self._headers, **extra_headers}, **kw)
             except httpx.TransportError as exc:
                 if attempt == retries:
                     raise
-                log.warning("server unreachable (%s); retry in %.0fs", type(exc).__name__, delay)
+                log.warning("server unreachable; retrying", extra={"path": path, "wait_s": delay, "err": type(exc).__name__})
                 time.sleep(delay)
                 delay = min(delay * 2, 30)
                 continue
+            log.debug("api call", extra={"method": method, "path": path, "http_status": resp.status_code, "ms": round((time.monotonic() - started) * 1000),
+                                         "api_request": resp.headers.get("X-Request-ID", "")})
             if resp.status_code == 409:
                 raise LeaseLost(resp.text)
             if resp.status_code == 401 and self.token:
                 raise AuthFailed(resp.text)
             if resp.status_code >= 500 and attempt < retries:
+                log.warning("server error; retrying", extra={"method": method, "path": path, "http_status": resp.status_code, "wait_s": delay,
+                                                             "api_request": resp.headers.get("X-Request-ID", "")})
                 time.sleep(delay)
                 delay = min(delay * 2, 30)
                 continue

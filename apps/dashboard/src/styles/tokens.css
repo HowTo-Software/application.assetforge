@@ -1,0 +1,39 @@
+/* Colours, type and shapes shared by the HTS AI apps. light-dark() keeps both themes in one place; read a colour from code with themeColor(). */
+:root {
+  color-scheme: light dark;
+  --blue: light-dark(#1d5fa8, #5b9be0);
+  --teal: light-dark(#0ea597, #19b3a5);
+  --grad: linear-gradient(135deg, #1d5fa8 0%, #0ea597 100%);
+  --accent: light-dark(#0b7f8c, #19b3a5);
+  --accent-hover: light-dark(#096d78, #2bc5b6);
+  --accent-soft: light-dark(rgba(14, 165, 151, 0.12), rgba(25, 179, 165, 0.16));
+  --on-accent: light-dark(#fff, #0d1f1d);
+  --bg: light-dark(#f6f5f2, #1b1d22);
+  --side-bg: light-dark(#efeee9, #16181c);
+  --surface: light-dark(#fff, #24272e);
+  --surface-2: light-dark(#f2f1ed, #2b2f37);
+  --surface-3: light-dark(#e6e4dd, #373c46);
+  --hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.06));
+  --border: light-dark(#e2e0d9, #33373f);
+  --border-strong: light-dark(#b9b5aa, #5a606c);
+  --text: light-dark(#1f2328, #e8eaed);
+  --text-2: light-dark(#4b5058, #c4c8ce);
+  --muted: light-dark(#666b73, #9aa0a9);
+  --code: light-dark(#f7f7f5, #1f2227);
+  --danger: light-dark(#b92828, #f08080);
+  --ok: light-dark(#14764a, #3cc488);
+  --warn: light-dark(#8a5a10, #e0a84a);
+  --viewer-bg: light-dark(#e4e9ec, #1a1d23);
+  --viewer-ground: light-dark(#a9b8ae, #38453f);
+  --shadow: 0 1px 2px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.3)), 0 6px 22px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+  --radius: 12px;
+  --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, Menlo, Consolas, monospace;
+  --side: 256px;
+  --top: 52px;
+  /* tile width of every card grid: follows the window width (4K screens get bigger tiles, laptops smaller ones) */
+  --tile: clamp(170px, 9vw + 70px, 440px);
+  --tile-sm: clamp(84px, 4vw + 40px, 200px);
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

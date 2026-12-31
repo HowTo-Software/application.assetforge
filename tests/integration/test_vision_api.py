@@ -1,4 +1,4 @@
-"""Vision endpoints against a stub of the LiteLLM gateway (a real HTTP server speaking the OpenAI protocol), plus the description -> kit job path."""
+"""Vision endpoints against a stub of the HTS AI Gateway (a real HTTP server speaking the OpenAI protocol), plus the description -> kit job path."""
 
 import io
 import json
@@ -69,7 +69,7 @@ def _ref(c, h):
 
 def _analyse(c, h) -> dict:
     start = c.post(f"{API}/vision/describe", headers=h, json={"reference_id": _ref(c, h)})
-    assert start.status_code == 202 and start.json()["id"].startswith("0.vis_")
+    assert start.status_code == 202 and start.json()["id"].startswith("vis_")
     for _ in range(100):
         r = c.get(f"{API}/vision/describe/{start.json()['id']}", headers=h).json()
         if r["status"] not in ("queued", "running"):
@@ -82,7 +82,7 @@ def test_status_reports_the_gateway_or_that_it_is_disabled(client, admin, vlm_cl
     assert client.get(f"{API}/vision/status", headers=admin).json()["enabled"] is False
     h = _login(vlm_client)
     s = vlm_client.get(f"{API}/vision/status", headers=h).json()
-    assert s["enabled"] and s["ready"] and s["model"] == "assetforge-vision" and s["device"] == "gateway"
+    assert s["enabled"] and s["ready"] and s["model"] == "assetforge-vision"
     assert client.post(f"{API}/vision/describe", headers=admin, json={"reference_id": "ref_000000000000"}).status_code == 503
 
 
@@ -90,8 +90,7 @@ def test_describe_validates_the_model_answer_and_picks_a_base_house(vlm_client):
     h = _login(vlm_client)
     r = _analyse(vlm_client, h)
     assert r["status"] == "succeeded" and r["valid"] and r["description"]["roof_type"] == "hip" and r["base"] == "ref05"
-    assert vlm_client.get(f"{API}/vision/describe/0.vis_bbbbbbbbbbbb", headers=h).status_code == 404  # unknown analysis
-    assert vlm_client.get(f"{API}/vision/describe/7.vis_aaaaaaaaaaaa", headers=h).status_code == 404  # unknown backend index
+    assert vlm_client.get(f"{API}/vision/describe/vis_bbbbbbbbbbbb", headers=h).status_code == 404  # unknown analysis
     assert vlm_client.get(f"{API}/vision/describe/not_an_id", headers=h).status_code == 422
     assert vlm_client.post(f"{API}/vision/describe", headers=h, json={"reference_id": "../etc"}).status_code == 422
 

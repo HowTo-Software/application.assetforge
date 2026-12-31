@@ -52,6 +52,14 @@ class PipelineError(Exception):
     """A deliberate, user-explainable failure (validation failed, Blender missing, ...)."""
 
 
+class QuotaWait(PipelineError):
+    """The AI cannot answer now: the job goes back to the queue without using an attempt."""
+
+    def __init__(self, message: str, retry_after_s: float | None) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+
+
 def find_blender() -> str | None:
     cand = os.environ.get("BLENDER_BIN")
     if cand and Path(cand).is_file():

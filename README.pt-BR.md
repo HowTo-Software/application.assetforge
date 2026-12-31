@@ -6,7 +6,7 @@ Uma **fábrica de assets 3D self-hosted e distribuída** para jogos. Entregue im
 prontos para jogo (GLB, BLEND/FBX opcionais, LODs, miniaturas, manifesto e relatório de validação), cataloga tudo em uma biblioteca e
 divide o trabalho entre as suas próprias máquinas. Sem serviço de nuvem pago.
 
-- **Hank Assets** — solte imagens ou zips em massa; uma IA de visão local nomeia e descreve cada assunto (vocabulário aberto: cachorro,
+- **Hank Assets** — solte imagens ou zips em massa; uma IA de visão nomeia e descreve cada assunto (vocabulário aberto: cachorro,
   revólver, moto…); um modelo 3D por asset entra na fila.
 - **Reconstrução 3D** — imagem para 3D com TRELLIS.2 e Pixal3D em GPUs NVIDIA; texto para referência com Z-Image-Turbo.
 - **Geradores procedurais**, **preparação de assets** (limpeza, LODs, colisões, bake, exportação) e uma **biblioteca** versionada com visualizador 3D.

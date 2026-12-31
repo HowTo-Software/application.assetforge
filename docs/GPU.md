@@ -10,7 +10,7 @@ A 252 (NVIDIA Spark) ainda NÃO é usada: sem acesso e sem mudanças até o usu�
 |---|---|---|---|
 | `triposr-gpu` | 8082 | TripoSR (image-to-3D) em CUDA | o mesmo token |
 Com `--cap-drop ALL`, limites de CPU/RAM e `/health` aberto (o resto exige `Authorization: Bearer`). A 206 usa **GPU primeiro e CPU como reserva**
-(`ASSETFORGE_CPU3D_PROVIDERS=triposr=gpu|cpu`). A leitura de imagens não usa mais um serviço próprio nesta caixa: passa pelo gateway LiteLLM
+(`ASSETFORGE_CPU3D_PROVIDERS=triposr=gpu|cpu`). A leitura de imagens não usa mais um serviço próprio nesta caixa: passa pelo HTS AI Gateway
 (`assetforge-vision`); o `gpu_box.sh benchmark` continua para medir o Qwen2.5-VL offline.
 
 ## Medido (mesmas imagens)

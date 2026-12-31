@@ -55,6 +55,6 @@ Depois peça: *"gere um baú de madeira low poly (3000 triângulos) e use no pro
 
 ## Limites e cuidados
 * O token dá acesso a gerar modelos na sua infraestrutura: trate como senha, não coloque em repositório (o repositório é público).
-* Se os workers de GPU estiverem **desativados** no painel (Infraestrutura), o pedido entra na fila e fica esperando: `waiting_because` mostra "desativado".
+* Se os workers de GPU estiverem **desativados** no painel (página Workers), o pedido entra na fila e fica esperando: `waiting_because` mostra "desativado".
 * Imagens de referência: até 10 MB. Prompt de texto: até 1600 caracteres, um objeto por pedido.
 * Testes: `tests/integration/test_mcp_server.py` (cliente MCP real contra a API).

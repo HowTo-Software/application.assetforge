@@ -9,16 +9,12 @@ Access: **public** = no login; **viewer / operator / admin** = minimum role of t
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| `DELETE` | `/ai/keys/{key_id}` | admin | delete key |
-| `GET` | `/ai/keys` | admin | list keys |
+| `GET` | `/ai/models` | viewer | Chat models the AssetForge key may call |
 | `GET` | `/ai/requests` | viewer | history |
 | `GET` | `/ai/settings` | viewer | read settings |
-| `GET` | `/ai/status` | viewer | For the Studio: is at least one key usable right now (without revealing anything about the keys)? |
-| `GET` | `/ai/usage` | viewer | usage |
-| `PATCH` | `/ai/keys/{key_id}` | admin | patch key |
-| `POST` | `/ai/keys` | admin | add key |
-| `POST` | `/ai/keys/{key_id}/test` | admin | test key |
-| `POST` | `/ai/models` | admin | Test a gateway key BEFORE saving it and list the models (aliases) it can use |
+| `GET` | `/ai/status` | viewer | Is the gateway connected and does it offer AssetForge's models? Its address is only shown to administrators |
+| `GET` | `/ai/usage` | viewer | AssetForge's own requests and tokens, today (UTC) and in the last 7 days. Spending and limits are on the gateway |
+| `POST` | `/ai/test` | admin | Ask the text model for one word (spends a few tokens) |
 | `PUT` | `/ai/settings` | admin | write settings |
 
 ## assets
@@ -45,6 +41,14 @@ Access: **public** = no login; **viewer / operator / admin** = minimum role of t
 | `POST` | `/auth/download-token` | viewer | Short-lived token for GET-only endpoints used where headers are impossible (<img>, WebGL loaders, SSE) |
 | `POST` | `/auth/login` | public | login |
 | `POST` | `/auth/users` | admin | create user |
+
+## diagnostics
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| `GET` | `/diagnostics/logs` | admin | Latest log lines of this API process, newest first. Secrets are already removed |
+| `POST` | `/diagnostics/checks` | admin | Use every part of the server once; ``deep`` also asks the AI for two short answers |
+| `PUT` | `/diagnostics/logs/verbose` | admin | Log everything for a number of minutes, then return to the configured level |
 
 ## queue
 
@@ -88,7 +92,7 @@ Access: **public** = no login; **viewer / operator / admin** = minimum role of t
 | `GET` | `/shipments/engines` | viewer | engines |
 | `GET` | `/shipments/sources` | viewer | Read-only folders this server can import from (ASSETFORGE_IMPORT_SOURCES) |
 | `GET` | `/shipments/sources/{source}` | viewer | Sub-folders of a source folder with how many images and meshes each one holds |
-| `GET` | `/shipments/vision` | viewer | The LiteLLM models that can read the images: the ones the AssetForge key lists, the default alias first |
+| `GET` | `/shipments/vision` | viewer | The gateway models that can read the images: the ones the AssetForge key lists, the default alias first |
 | `GET` | `/shipments/{shipment_id}` | viewer | The shipment with one page of its items (filtered by status/category/text); ``items_total`` counts every match |
 | `PATCH` | `/shipments/{shipment_id}` | operator | patch shipment |
 | `PATCH` | `/shipments/{shipment_id}/items/{item_id}` | operator | patch item |
@@ -116,7 +120,7 @@ Access: **public** = no login; **viewer / operator / admin** = minimum role of t
 | `GET` | `/models` | viewer | AI models installed on workers (reported through capabilities). Empty until Milestone 2 workers exist |
 | `GET` | `/presets` | viewer | list presets |
 | `POST` | `/art-profiles` | operator | save art profile |
-| `POST` | `/plan` | viewer | Text description -> validated generator parameters (LiteLLM gateway if configured, deterministic rules otherwise) |
+| `POST` | `/plan` | viewer | Text description -> validated generator parameters (HTS AI Gateway if configured, deterministic rules otherwise) |
 | `POST` | `/presets` | operator | save preset |
 
 ## uploads
@@ -134,7 +138,7 @@ Access: **public** = no login; **viewer / operator / admin** = minimum role of t
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | `GET` | `/vision/describe/{job_id}` | viewer | describe status |
-| `GET` | `/vision/status` | viewer | status |
+| `GET` | `/vision/status` | viewer | Can images be read right now? |
 | `POST` | `/vision/describe` | operator | describe |
 | `POST` | `/vision/preview` | viewer | Validate an (edited) description and say which kit house it will be built on |
 

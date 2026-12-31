@@ -51,7 +51,7 @@ Configurações e segredos são gerados em `/etc/assetforge/deploy.env` na máqu
      --env-file .env.engine-worker -v assetforge-4090-state:/state -v ~/assetforge-models:/models:ro \
      assetforge-engine-worker:local
    ```
-6. Confirme em **Infraestrutura → Workers** que o worker está online com a máquina e a VRAM corretas e rode um job de uma imagem.
+6. Confirme em **Workers** que o worker está online com a máquina e a VRAM corretas e rode um job de uma imagem.
 
 ## Escolha de máquina e limites
 Os jobs podem restringir `machines`; o scheduler só oferece o job a um worker cuja máquina (pela telemetria ou pelo nome) seja permitida.

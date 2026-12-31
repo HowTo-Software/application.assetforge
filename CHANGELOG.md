@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Changed
+- **Breaking:** the AI is reached through one HTS AI Gateway connection, set with `ASSETFORGE_LLM_GATEWAY_URL` and
+  `ASSETFORGE_LLM_GATEWAY_KEY`. Keys, limits, budgets and fallbacks belong to the gateway. When it refuses, AI jobs are postponed.
+- The dashboard has the HTS AI look: grouped menu, light and dark themes, a phone layout, **Ctrl+K** search and its own dialogs. The page
+  *Cloud AI* is now **HTS AI Gateway** (`/gateway`; `/ai` and `/infra` redirect). Pages load on demand: the first download went from 1,076 kB
+  to 304 kB.
+- The import pipeline, the library and Hank Assets were split into smaller modules.
+
+### Added
+- **Diagnostics** (administrators): a named check of every part of the server, the server logs, this browser's requests, a report to download
+  and verbose logs for a limited time without a restart.
+- Every answer has an `X-Request-ID`, which is in every log line of that request and in the error shown to the person.
+- The API and the workers log in one format (`ASSETFORGE_LOG_LEVEL`, `ASSETFORGE_LOG_JSON`), with keys, passwords and tokens removed.
+- `npm run check:functions` uses every function of the dashboard in a real browser and gives each one a named result. CI runs it.
+- A test that fails when a text of the dashboard or a server check has no English translation.
+
+### Removed
+- **Breaking:** the AI key pool and its endpoints (`/ai/keys*`, `POST /ai/models`). `GET /ai/models` and `POST /ai/test` are new. An existing
+  `ai_keys` table is left alone and no longer read; it can be dropped.
+- The `cryptography` dependency and `scripts/ai/compare_building_providers.py`.
+
+### Fixed
+- The reason of a gateway failure never reached the log.
+- Hank Assets put the 12-hour session token in the address of its pictures; it uses the short-lived download token now.
+- Every open Overview tab made the server measure the whole asset store every 5 seconds.
+- Deleting the asset that was open asked for it again and failed; a deleted shipment stayed on screen, and opening another one showed the
+  previous one for a moment.
+- Engine, machine and polygon choices in Hank Assets went back to the old value until the server answered.
+- The queue showed broken pictures for jobs whose model had been deleted.
+- Controls without a name for screen readers, untranslated texts, and numbers in the wrong format in English.
+
+## Before 0.5.0
+
 ### Changed
 - **Breaking:** the database is Microsoft SQL Server (2022 or newer) and PostgreSQL is no longer supported; there is no data migration.
   `ASSETFORGE_DATABASE_URL` takes `mssql+pyodbc://…`, and `scripts/db/create_assetforge_db.sql` creates the database. SQLite stays for

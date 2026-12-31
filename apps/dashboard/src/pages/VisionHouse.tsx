@@ -2,7 +2,7 @@ import { useLocale } from "../i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, Hammer, ImagePlus, Wand2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, getToken } from "../api";
+import { api, uploadReference } from "../api";
 import { ErrorNote } from "../components/ui";
 import { MAX_IMAGE_MB, checkImageFile } from "../imageTo3d";
 import { COLOR_HEX, COLOR_LABEL, DEFAULT_DESCRIPTION, POLISH, PORCHES, POSITIONS, ROOF_TYPES, VOLUMES, WALL_MATERIALS, type HouseDescription, type PolishKey } from "../vision";
@@ -11,7 +11,6 @@ import { STAGES } from "./KitGenerator";
 interface VisionStatus {
   enabled: boolean;
   ready?: boolean;
-  loaded?: boolean;
   model?: string;
   reason?: string | null;
 }
@@ -100,7 +99,7 @@ export function VisionHouse({ onCreated }: { onCreated: (ids: string[], preview?
     }
     if (a.status === "succeeded" && a.valid && a.description) {
       setDesc({ ...DEFAULT_DESCRIPTION, ...a.description });
-      setAiNote(t("Lido pela IA do LiteLLM em {0} s. Confira os campos: o modelo costuma errar janelas, volumes e o tipo de telhado.", Math.round(a.seconds ?? 0)));
+      setAiNote(t("Lido pela IA em {0} s. Confira os campos: o modelo costuma errar janelas, volumes e o tipo de telhado.", Math.round(a.seconds ?? 0)));
     } else {
       setDesc({ ...DEFAULT_DESCRIPTION });
       setAiNote(a.status === "failed" ? t("A análise falhou ({0}). Preencha à mão.", a.error ?? "—") : t("A resposta do modelo não passou na validação ({0}). Preencha à mão.", a.error ?? t("inválida")));
@@ -138,13 +137,9 @@ export function VisionHouse({ onCreated }: { onCreated: (ids: string[], preview?
 
   const analyze = useMutation({
     mutationFn: async () => {
-      const fd = new FormData();
-      fd.append("file", file!);
-      const up = await fetch("/api/v1/references", { method: "POST", headers: { Authorization: `Bearer ${getToken()}` }, body: fd });
-      const ref = await up.json().catch(() => ({}));
-      if (!up.ok) throw new Error(typeof ref.detail === "string" ? ref.detail : t("falha no upload ({0})", up.status));
-      setRefId(ref.id as string);
-      return api<{ id: string }>("/vision/describe", { method: "POST", json: { reference_id: ref.id } });
+      const id = await uploadReference(file!);
+      setRefId(id);
+      return api<{ id: string }>("/vision/describe", { method: "POST", json: { reference_id: id } });
     },
     onSuccess: (r) => {
       setStartedAt(Date.now());
@@ -215,7 +210,7 @@ export function VisionHouse({ onCreated }: { onCreated: (ids: string[], preview?
       <div className="st-title">
         <Eye size={16} /> {t("Imagem → casa (IA)")}
       </div>
-      <div className="st-hint">{t("Um modelo de visão do LiteLLM (apelido assetforge-vision) lê a imagem e descreve a casa. Você confere, corrige, e o kit procedural monta o modelo e os 6 estados de obra.")}</div>
+      <div className="st-hint">{t("Um modelo de visão do HTS AI Gateway lê a imagem e descreve a casa. Você confere, corrige, e o kit procedural monta o modelo e os 6 estados de obra.")}</div>
       {off && <div className="st-warn">{t("Serviço de visão indisponível:")}{" "}{status.data?.reason ?? t("desligado")}{t(". Você ainda pode preencher a descrição à mão.")}</div>}
 
       <div
@@ -301,7 +296,7 @@ export function VisionHouse({ onCreated }: { onCreated: (ids: string[], preview?
           </button>
         </div>
       )}
-      {running && <div className="st-hint">{t("O 7B em CPU leva uns 3 a 4 minutos por imagem. A análise continua no servidor mesmo se você trocar de aba.")}</div>}
+      {running && <div className="st-hint">{t("A análise continua no servidor mesmo se você trocar de aba.")}</div>}
       <ErrorNote error={analyze.error ?? analysis.error} />
 
       {desc && (

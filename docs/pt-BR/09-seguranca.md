@@ -26,10 +26,12 @@ Os jobs rodam em subprocessos com timeout e diretório temporário próprio. Os 
 (`network_mode: none`).
 
 ## Segredos
-* Mantenha `SECRET_KEY`, `ADMIN_PASSWORD`, tokens de worker e o token de visão fora do git. Os arquivos `.env*` os guardam; o `backup.sh`
+* Mantenha `SECRET_KEY`, `ADMIN_PASSWORD`, tokens de worker e a chave do gateway fora do git. Os arquivos `.env*` os guardam; o `backup.sh`
   copia o `.env` para um diretório com modo 700.
 * Este repositório é público: nunca versione endereços, credenciais, chaves ou senhas de painel. Se um segredo vazar, gire-o (novos tokens;
   uma nova `SECRET_KEY` invalida todas as sessões) e limpe o histórico.
+* Os logs são limpos antes de serem gravados: chaves, senhas, tokens e valores de `Authorization` são trocados, e a query string nunca é registrada.
+  Só administradores leem o log do servidor no painel.
 
 ## Reportar uma vulnerabilidade
 Abra um aviso de segurança privado no repositório do GitHub (aba Security) ou contate os mantenedores pela organização HowTo Software.

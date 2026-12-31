@@ -44,7 +44,7 @@ def test_bulk_exclude_include_and_delete(app, client, admin):
 
 
 def test_bulk_read_with_the_ai_fills_what_it_is_and_never_auto_queues(app, client, admin, monkeypatch):
-    from assetforge_api.routers import shipments as mod
+    from assetforge_api.ai import vision as mod
 
     seen = []
 
@@ -53,7 +53,7 @@ def test_bulk_read_with_the_ai_fills_what_it_is_and_never_auto_queues(app, clien
         return {"valid": True, "open": True, "kind": "prop", "tier": "prop", "subject": "red box", "subject_pt": "caixa vermelha",
                 "description": "A red box.", "colors": ["red"], "isolated_object": True, "confidence": 0.9}
 
-    monkeypatch.setattr(mod, "analyze_png", fake)
+    monkeypatch.setattr(mod, "identify_with_retry", fake)
     sid = _shipment(client, admin)  # analyze=False in the helper: nothing was read yet
     from assetforge_api.models import Shipment
 

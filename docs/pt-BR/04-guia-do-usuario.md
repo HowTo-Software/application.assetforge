@@ -1,15 +1,21 @@
 # 4. Guia do usuário
 
-O painel tem seis seções no menu lateral. A interface é em português por padrão e tem um modo em inglês.
+O menu lateral tem três grupos. A interface segue o idioma do navegador (português ou inglês) até você escolher um, e tem tema claro e escuro.
+**Ctrl+K** abre uma busca por todas as páginas e ações.
 
-| Menu | Rota | Finalidade |
-|---|---|---|
-| Visão geral | `/dashboard` | Saúde do sistema: workers online, fila, jobs e assets recentes. |
-| Reconstrução 3D | `/engines` | O Engine Lab: roda uma reconstrução manualmente, com controle total. |
-| Hank Assets | `/hank` | Envio em massa e geração 3D automática. Veja [Hank Assets](05-hank-assets.md). |
-| Preparação de assets | `/prepare` | Limpeza, LODs, colisões, bake e exportação de um asset existente. |
-| Biblioteca | `/library` | Todos os assets produzidos, com visualizador 3D. |
-| Infraestrutura | `/infra` | Workers, fila, lotes e configurações de IA (também em `/workers`, `/queue`, `/batch`, `/ai`). |
+| Grupo | Menu | Rota | Finalidade |
+|---|---|---|---|
+| Criar | Reconstrução 3D | `/engines` | O Engine Lab: roda uma reconstrução manualmente, com controle total. |
+| Criar | Hank Assets | `/hank` | Envio em massa e geração 3D automática. Veja [Hank Assets](05-hank-assets.md). |
+| Criar | Gerador procedural | `/generator` | Prédios a partir de parâmetros, sem IA. |
+| Criar | Lotes | `/batch` | Grupos de jobs gerados juntos. |
+| Produção | Visão geral | `/dashboard` | Saúde do sistema: workers online, fila, jobs e assets recentes. |
+| Produção | Fila | `/queue` | Todos os jobs com status, tentativas e máquina. |
+| Produção | Biblioteca | `/library` | Todos os assets produzidos, com visualizador 3D. |
+| Produção | Preparação de assets | `/prepare` | Limpeza, LODs, colisões, bake e exportação de um asset existente. |
+| Servidor | Workers | `/workers` | As máquinas que rodam os jobs. |
+| Servidor | HTS AI Gateway | `/gateway` | A conexão de IA, os modelos em uso, requisições e tokens. |
+| Servidor | Diagnóstico | `/diagnostics` | Teste das funções, registros do servidor e pedidos deste navegador. Só administradores. |
 
 ## Entrar
 Use a conta admin definida na instalação. Senhas erradas repetidas do mesmo usuário e endereço são bloqueadas por cinco minutos
@@ -30,12 +36,13 @@ de exportação (GLB sempre; BLEND/FBX exigem Blender). O resultado é uma nova 
 Cada asset mostra miniatura colorida, visualizador Three.js, versões, manifesto, relatório de validação e downloads. Você pode editar
 o assunto e a descrição e apagar um asset de que não precisa mais.
 
-## Infraestrutura
+## Páginas de produção e servidor
 * **Workers**: estado online/offline, tipo (`cpu`, `intel`, `hybrid`, `nvidia`), núcleos/RAM/VRAM reservados (editáveis), última
   telemetria, pausar/drenar e cadastro de token.
 * **Fila**: todos os jobs com status, tentativas, máquina e cancelar/repetir.
-* **Lote**: grupos de jobs gerados juntos.
-* **IA**: configurações dos serviços locais de visão e linguagem.
+* **HTS AI Gateway**: se a única conexão de IA do servidor responde, os modelos que ela oferece, as requisições e os tokens do AssetForge e os
+  padrões da revisão. A conexão em si é definida no ambiente do servidor ([Motores e IA](06-motores-e-ia.md)).
+* **Diagnóstico**: veja [Operação](08-operacao.md#logs-e-diagnóstico).
 
 ## Dicas
 * Um job *falho* guarda a mensagem de erro e o log; leia antes de repetir.

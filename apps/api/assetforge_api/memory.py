@@ -1,6 +1,6 @@
 """What reviewers teach: approvals and rejections go to Memória IA, and come back as experience about similar assets.
 
-Everything goes through the LLM gateway with the key AssetForge already has (``ASSETFORGE_LLM_GATEWAY_URL`` / ``_KEY``); the gateway
+Everything goes through the HTS AI Gateway with the key AssetForge already has (``ASSETFORGE_LLM_GATEWAY_URL`` / ``_KEY``); the gateway
 holds the Memória IA credential. Off until ``ASSETFORGE_MEMORY_NETWORK`` names the network to use.
 
 Only the category, the engine and numbers are sent: never names, notes, images, files or who reviewed. The answer is advice for people; it
@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from .ai.providers import gateway_base
+from .ai.gateway import base_url
 
 log = logging.getLogger("assetforge.memory")
 
@@ -46,7 +46,7 @@ def review_event(settings, asset, version, status: str, revision: int) -> dict[s
 
 
 def _post(settings, path: str, body: dict, timeout: float, transport: httpx.BaseTransport | None) -> dict[str, Any]:
-    url = gateway_base(settings.llm_gateway_url).removesuffix("/v1") + "/connectors/memoria/v1" + path
+    url = base_url(settings.llm_gateway_url).removesuffix("/v1") + "/connectors/memoria/v1" + path
     with httpx.Client(timeout=timeout, transport=transport) as client:
         r = client.post(url, json=body, headers={"Authorization": f"Bearer {settings.llm_gateway_key.strip()}", "X-Memoria-Agent": "assetforge-api"})
     r.raise_for_status()
@@ -66,16 +66,21 @@ def send(settings, event: dict[str, Any], transport: httpx.BaseTransport | None 
     return True
 
 
+def query(settings, category: str, engine: str, *, timeout: float = 2.0, transport: httpx.BaseTransport | None = None) -> list[dict[str, Any]]:
+    """Asks the memory; raises when it does not answer."""
+    words = " ".join(t.split(":", 1)[1] for t in topic(category, engine))
+    # Consolidated experience stays a candidate until the network's owner confirms it, so candidates are asked for explicitly.
+    items = _post(settings, "/context", {"query": words, "networks": [settings.memory_network.strip()], "budget": 400, "limit": 3,
+                                         "candidates": True}, timeout, transport)["items"]
+    return [{"summary": str(i["summary"]), "confirmed": i["level"] == "fact"} for i in items]
+
+
 def experience(settings, category: str, engine: str, transport: httpx.BaseTransport | None = None) -> list[dict[str, Any]]:
     """What past reviews say about this kind of asset; empty when there is nothing yet or the memory does not answer."""
     if not enabled(settings):
         return []
-    query = " ".join(t.split(":", 1)[1] for t in topic(category, engine))
     try:
-        # Consolidated experience stays a candidate until the network's owner confirms it, so candidates are asked for explicitly.
-        items = _post(settings, "/context", {"query": query, "networks": [settings.memory_network.strip()], "budget": 400, "limit": 3,
-                                             "candidates": True}, 2.0, transport)["items"]
-        return [{"summary": str(i["summary"]), "confirmed": i["level"] == "fact"} for i in items]
+        return query(settings, category, engine, transport=transport)
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         log.info("no experience from memory", extra={"err": type(exc).__name__})
         return []

@@ -12,7 +12,7 @@ drop images and/or archives ──▶ chunked upload ──▶ safe import ─�
 
 1. **Drop files.** Loose images are packed in the browser into an uncompressed zip; archives go as they are.
    Accepted by content, not extension: `.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`, `.tar.xz`. `.7z` and `.rar` are refused with a clear message.
-2. **Choose the vision AI** that reads the images (list from `GET /shipments/vision`: the LiteLLM models the AssetForge key may call, the `assetforge-vision` alias first as the default; models the gateway marks as text-only are greyed out).
+2. **Choose the vision AI** that reads the images (list from `GET /shipments/vision`: the gateway models the AssetForge key may call, the `assetforge-vision` alias first as the default; models the gateway marks as text-only are greyed out).
 3. **Upload.** The file is sliced into 8 MiB parts, four sent in parallel, each with a SHA-256; an interrupted upload resumes where it
    stopped. Limit: 5 GB per file (`ASSETFORGE_MAX_ARCHIVE_GB`), no limit on the number of files.
 4. **Import.** Nothing is extracted to disk. Each image is read in memory and validated (PNG/JPEG/WEBP, 64–4096 px, up to 10 MB), then
@@ -52,7 +52,7 @@ python scripts/upload_archive.py batch.zip --url ... --resume upl_xxxxxxxxxxxx  
 ## Working with many items
 Items load one page at a time (**Show** 5, 10, 25, 50, 100 or All; 5 by default, remembered by the browser) in a **List** or a grid.
 Tick items, or *Select this page* and then *Select all N in this tab*, and apply one action to all of them: **Read with AI** (the chosen
-LiteLLM vision model reads them again and fills in *what it is*; it never queues 3D jobs by itself), **Exclude**, **Include** or
+gateway vision model reads them again and fills in *what it is*; it never queues 3D jobs by itself), **Exclude**, **Include** or
 **Delete** (their pictures go too, unless a 3D job still uses them). API: `GET /shipments/{id}?status=&q=&limit=&offset=` (with
 `items_total`) and `POST /shipments/{id}/items/bulk {action, ids | all + status/q}`.
 
@@ -60,7 +60,7 @@ LiteLLM vision model reads them again and fills in *what it is*; it never queues
 When the server has a read-only source (`ASSETFORGE_IMPORT_SOURCES`, set up by `scripts\ops\add-nas-source.ps1` →
 `scripts/ops/nas_source.sh`), Hank Assets shows **Import from a NAS folder**. Browse to a folder and import it, at any depth:
 **every picture becomes its own Hank Assets item** (named after its top folder when it is the only picture there, else
-`Folder - picture`; texture maps such as normal/roughness/albedo or anything under `textures/` are skipped), which the chosen LiteLLM
+`Folder - picture`; texture maps such as normal/roughness/albedo or anything under `textures/` are skipped), which the chosen gateway
 model reads and the queue builds in 3D (tick "Queue everything when reading finishes" to queue them all); the finished meshes (`.glb`, `.gltf`, `.obj`, `.fbx`) go straight to the
 **Library** (the same mesh in several formats: GLB, then glTF, FBX, OBJ), converted to GLB (OBJ/glTF with trimesh, FBX with assimp; the original FBX stays downloadable), tagged `imported`, with
 the folder's picture as thumbnail. The source is never written to. Importing again skips unchanged meshes and adds a new version

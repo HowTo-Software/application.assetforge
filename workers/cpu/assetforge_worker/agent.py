@@ -21,6 +21,7 @@ import psutil
 from assetforge_export.ai_pipeline import plan_for
 from assetforge_export.pipeline import find_blender
 from assetforge_export.proc import JobCancelled, SubprocessFailed, SubprocessTimeout, run_supervised
+from assetforge_contract import logs
 from assetforge_contract.engines import RECONSTRUCT
 
 from .ai import AiRuntime, Cpu3dRuntime
@@ -141,7 +142,7 @@ class Agent:
                 with self._lock:
                     for jid in resp.get("cancel", []) + resp.get("lost", []):
                         if jid in self.active:
-                            log.warning("job %s cancelled/lost according to server", jid)
+                            log.warning("job cancelled or lost according to the server", extra={"job": jid})
                             self.active[jid].set()
             except AuthFailed:
                 log.error("server rejected our token (worker deleted or credentials rotated); exiting")
@@ -197,6 +198,7 @@ class Agent:
     def execute(self, leased: dict, cancel: threading.Event) -> None:
         job_id, token = leased["job_id"], leased["lease_token"]
         job = leased["job"]
+        started = time.monotonic()
         workdir = Path(tempfile.mkdtemp(prefix=f"{job_id}-", dir=self.cfg.work_dir))
         buf: list[dict] = []
         buf_lock = threading.Lock()
@@ -215,7 +217,7 @@ class Agent:
             except LeaseLost:
                 cancel.set()
             except Exception as exc:  # noqa: BLE001
-                log.warning("could not send events for %s: %s", job_id, exc)
+                log.warning("could not send job events", extra={"job": job_id, "err": str(exc)})
                 with buf_lock:
                     buf[:0] = batch  # keep for the next flush
 
@@ -229,6 +231,7 @@ class Agent:
                 with buf_lock:
                     buf.append(ev if ev["type"] != "stage" else {k: ev[k] for k in ("type", "name", "status", "detail") if k in ev})
             elif line.strip():
+                log.debug("job output", extra={"job": job_id, "line": line[:500]})
                 with buf_lock:
                     buf.append({"type": "log", "level": "debug", "message": line[:1000]})
 
@@ -254,7 +257,7 @@ class Agent:
                 self.client.download_input(job_id, token, workdir / "input.tar")
             (workdir / "job.json").write_text(json.dumps(job), encoding="utf-8")
             threading.Thread(target=flusher, daemon=True).start()
-            log.info("job %s started: %s", job_id, job["name"])
+            log.info("job started", extra={"job": job_id, "job_type": job["job_type"], "job_name": job["name"], "attempt": leased.get("attempt")})
             cmd = [sys.executable, "-m", "assetforge_worker.run_job", str(workdir), "--engine", self.cfg.engine]
             env = {**os.environ, "PYTHONUNBUFFERED": "1", "OMP_NUM_THREADS": str(job["requirements"].get("cpu_cores", 1))}
             if self.blender:
@@ -274,7 +277,7 @@ class Agent:
                         self.ai.provider().client.interrupt()  # stop the GPU work too, not only our subprocess
                 done.set()
                 flush()
-                log.info("job %s cancelled", job_id)
+                log.info("job cancelled", extra={"job": job_id})
                 try:
                     self.client.cancelled(job_id, token)
                 except LeaseLost:
@@ -291,17 +294,17 @@ class Agent:
             done.set()
             flush()
             if error:
-                log.error("job %s failed: %s", job_id, error[:300])
+                log.error("job failed", extra={"job": job_id, "retryable": retryable, "err": error[:300]})
                 self._report_failure(job_id, token, error, retryable, quota_wait)
                 return
             result = json.loads((workdir / "result.json").read_text(encoding="utf-8"))
             self._upload_all(job_id, token, result["files"], workdir / "out")
             resp = self.client.complete(job_id, token, result)
-            log.info("job %s completed -> asset %s v%s", job_id, resp.get("asset_id"), resp.get("version"))
+            log.info("job completed", extra={"job": job_id, "asset": resp.get("asset_id"), "version": resp.get("version"), "seconds": round(time.monotonic() - started, 1)})
         except LeaseLost as exc:
-            log.warning("job %s: lease lost (%s); discarding results", job_id, str(exc)[:120])
+            log.warning("lease lost; results discarded", extra={"job": job_id, "err": str(exc)[:120]})
         except Exception as exc:  # noqa: BLE001
-            log.exception("job %s crashed in the agent", job_id)
+            log.exception("job crashed in the agent", extra={"job": job_id})
             self._report_failure(job_id, token, f"agent error: {type(exc).__name__}: {exc}", True)
         finally:
             if (workdir / "python.request.json").is_file():
@@ -332,12 +335,12 @@ class Agent:
         try:
             self.client.fail(job_id, token, error, retryable, quota_wait_s)
         except Exception as exc:  # noqa: BLE001
-            log.warning("could not report failure of %s: %s", job_id, exc)
+            log.warning("could not report the failure", extra={"job": job_id, "err": str(exc)})
 
 
 def main() -> None:
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)  # one INFO line per lease poll (every 2 s) drowned the worker's own log
+    level = os.environ.get("ASSETFORGE_LOG_LEVEL") or os.environ.get("LOG_LEVEL") or "INFO"
+    logs.setup_logging("assetforge-worker", level, os.environ.get("ASSETFORGE_LOG_JSON", "").lower() in ("1", "true", "yes"))
     agent = Agent(WorkerConfig.from_env())
     signal.signal(signal.SIGINT, lambda *_: (agent.stop.set(), agent.wake.set()))
     try:

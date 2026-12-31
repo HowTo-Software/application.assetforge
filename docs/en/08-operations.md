@@ -2,7 +2,7 @@
 
 ## Daily checks
 * **Overview** page: workers online, queue depth, recent failures.
-* **Infrastructure → Workers**: last heartbeat and telemetry (free RAM/VRAM, temperature). A worker silent for longer than its
+* **Workers** page: last heartbeat and telemetry (free RAM/VRAM, temperature). A worker silent for longer than its
   lease is treated as gone; its job is re-queued.
 * `GET /health` (see the [API reference](12-api-reference.md)) for liveness.
 
@@ -41,7 +41,23 @@ password stays in the volume options, never in `.env`). It stops only the API, c
 on the NAS, falling back to the untouched local volume on any failure. `backup.sh` and `restore.sh` follow whichever volume the API really mounts.
 
 ## Logging and diagnostics
-`docker logs <container>` for each service. Job logs and stage events are in the dashboard. The audit log records sign-ins and
+**Diagnostics** (administrators only) is the first place to look:
+
+* **Functions** uses every part of the server once and gives each one a named result with its time and, on failure, the reason: login, dashboard
+  files, database (read, write, schema), storage, queue (recovery, dispatch, leases, jobs no worker can take), workers, gateway, Memória IA,
+  generator and imports. *Include AI answers* also asks the gateway for one text and one image answer, which spends a few tokens. The same check is
+  `POST /diagnostics/checks`, and the result can be downloaded as a report.
+* **Server logs** shows the latest 2,000 lines of the API process, with a filter by level and text.
+* **This browser** lists the latest 300 requests of the open tab, with status, time and request ID.
+
+Every answer carries an `X-Request-ID`, error messages in the dashboard show it, and every log line caused by that request has it: search the server
+logs for the ID to find the cause. A caller may send its own `X-Request-ID`.
+
+`ASSETFORGE_LOG_LEVEL` sets the normal level of the API and the workers, and `ASSETFORGE_LOG_JSON=true` prints one JSON object per line. **Verbose logging for
+30 min** on the Diagnostics page switches the API to `DEBUG` without a restart and goes back by itself (`PUT /diagnostics/logs/verbose` takes up to 240 minutes). Keys, passwords and tokens are
+removed from every line, and query strings are never logged.
+
+`docker logs <container>` has the same lines for each service. Job logs and stage events are in the dashboard. The audit log records sign-ins and
 administrative actions. For hardware questions, `scripts/diagnose_hardware.py` collects a report.
 
 ## Maintenance windows

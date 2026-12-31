@@ -1,41 +1,79 @@
-"""LiteLLM gateway: the single door of AssetForge to every AI model.
+"""HTS AI Gateway: the single door of AssetForge to every AI model.
 
-LiteLLM speaks the OpenAI protocol (``/v1/chat/completions``). AssetForge only knows its own aliases (``assetforge-vision`` for reading images,
-``assetforge`` for text); the gateway operator maps them to real models and can change them without touching AssetForge. With a URL and a key
-(``ASSETFORGE_LLM_GATEWAY_URL`` / ``_KEY``) the API sends here the image reading, the text planner and the key pool of the spec / review tasks;
-without them the AI features are off (there is no other AI path).
-The key is only held in memory and is never logged or returned.
+The gateway speaks the OpenAI protocol (``/v1/models``, ``/v1/chat/completions``) and owns keys, budgets, rate limits and fallbacks. AssetForge
+only knows its two aliases there (``assetforge-vision`` reads images, ``assetforge`` answers text), so its operator can change the real models
+at any time. URL and key come from the environment (``ASSETFORGE_LLM_GATEWAY_URL`` / ``_KEY``); without them the AI features are off.
+
+The key is only held in memory and is never logged or returned. Every failure is a :class:`GatewayError` whose text is safe to show.
 """
 
 from __future__ import annotations
 
 import base64
 import io
+import json
 import logging
 import re
-import threading
 import time
-import uuid
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-from .providers import gateway_base
-
 log = logging.getLogger("assetforge.gateway")
 
-BACKEND = "litellm"  # the pseudo vision service that stands for the gateway in the list of vision AIs
+NAME = "HTS AI Gateway"
+PROVIDER = "hts-gateway"  # how answers and the request history name it
 RETRY_STATUS = {429, 500, 502, 503, 504}
-ANSWER_TOKENS = {"identify": 900, "analysis": 1400, "house": 1400}
+RETRY_WAIT_S = 2.0
 # models that cannot answer a chat with an image (embeddings, speech, image generation...), when the gateway does not say their mode
 NON_CHAT = re.compile(r"embed|rerank|tts|transcri|whisper|speech|image|dall-e|moderation|autocomplete", re.I)
 CHAT_MODES = {None, "", "chat", "completion", "responses"}
-MODEL_NAME = r"^[A-Za-z0-9._:/@+-]{1,160}$"  # a LiteLLM model name as AssetForge accepts it from the panel
+MODEL_NAME = r"^[A-Za-z0-9._:/@+-]{1,160}$"  # a gateway model name as AssetForge accepts it from the dashboard
+_BUDGET = re.compile(r"budget_exceeded|ExceededBudget|budget has been exceeded", re.I)
+_CALL_ID = "x-litellm-call-id"  # the gateway kept this header name for existing clients; it is the id shown in its usage page
+
+Image = bytes | tuple[bytes, str]  # raw bytes are re-encoded to a small JPEG; (bytes, mime) is sent as it is
 
 
 class GatewayError(RuntimeError):
-    """The gateway refused or could not answer (the message is safe to show: it never contains the key)."""
+    """The gateway refused or could not answer."""
+
+    kind = "error"
+
+    def __init__(self, message: str, retry_after_s: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+
+
+class NotConfigured(GatewayError):
+    kind = "off"
+
+
+class AuthError(GatewayError):
+    kind = "auth"
+
+
+class QuotaError(GatewayError):
+    """Rate limit (``retry_after_s``) or a spent budget (``budget``: it renews with its period, not in seconds)."""
+
+    kind = "quota"
+
+    def __init__(self, message: str, retry_after_s: float | None = None, budget: bool = False) -> None:
+        super().__init__(message, retry_after_s)
+        self.budget = budget
+
+
+class RequestRejected(GatewayError):
+    """HTTP 400: the request itself is wrong (e.g. a schema that is too complex). Waiting does not help."""
+
+    kind = "rejected"
+
+
+class OutputError(GatewayError):
+    """The call worked but the answer is unusable (empty, cut or not JSON)."""
+
+    kind = "output"
 
 
 @dataclass
@@ -45,185 +83,182 @@ class Reply:
     seconds: float
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    total_tokens: int = 0
+    call_id: str = ""
 
 
 def configured(settings) -> bool:
-    return bool(getattr(settings, "llm_gateway_configured", False))
+    return bool(settings.llm_gateway_configured)
 
 
-def _base(settings) -> str:
-    return gateway_base(settings.llm_gateway_url)
+def base_url(url: str) -> str:
+    base = url.strip().rstrip("/")
+    return base if base.endswith("/v1") else base + "/v1"
 
 
-def _headers(settings) -> dict[str, str]:
-    return {"Authorization": f"Bearer {settings.llm_gateway_key.strip()}"}
+def _require(settings) -> None:
+    if not configured(settings):
+        raise NotConfigured(f"{NAME} não configurado (ASSETFORGE_LLM_GATEWAY_URL / ASSETFORGE_LLM_GATEWAY_KEY)")
 
 
-def vision_backends(settings) -> list[str]:
-    """The vision AIs: only the gateway (index 0), or none when it is not configured."""
-    return [BACKEND] if configured(settings) else []
+def _client(settings, timeout_s: float, transport: httpx.BaseTransport | None) -> httpx.Client:
+    return httpx.Client(base_url=base_url(settings.llm_gateway_url), timeout=timeout_s, transport=transport,
+                        headers={"Authorization": f"Bearer {settings.llm_gateway_key.strip()}"})
 
 
-def image_data_url(data: bytes, side: int = 1280) -> str:
-    """Reference image -> JPEG data URL no larger than ``side`` pixels (keeps the request small for the gateway and the model behind it)."""
-    from PIL import Image
+def _failure(r: httpx.Response, what: str) -> GatewayError:
+    text = f"{what}: HTTP {r.status_code}: {r.text[:300]}"
+    if r.status_code == 429 or (r.status_code in (400, 403) and _BUDGET.search(r.text)):
+        after = r.headers.get("retry-after", "")
+        return QuotaError(text, float(after) if after.replace(".", "", 1).isdigit() else None, budget=r.status_code != 429)
+    if r.status_code in (401, 403):
+        return AuthError(f"{what}: chave recusada ({r.status_code}); confira ASSETFORGE_LLM_GATEWAY_KEY")
+    if r.status_code == 400:
+        return RequestRejected(text)
+    return GatewayError(text)
+
+
+def image_data_url(image: Image, side: int = 1280) -> str:
+    """A data URL. Raw bytes become a JPEG no larger than ``side`` pixels (keeps the request small for the gateway and the model behind it)."""
+    if isinstance(image, tuple):
+        data, mime = image
+        return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+    from PIL import Image as Pillow
 
     try:
-        with Image.open(io.BytesIO(data)) as im:
+        with Pillow.open(io.BytesIO(image)) as im:
             im = im.convert("RGB")
             if max(im.size) > side:
                 im.thumbnail((side, side))
             out = io.BytesIO()
             im.save(out, "JPEG", quality=88)
     except Exception as exc:  # noqa: BLE001 - any decoder error means "not an image"
-        raise GatewayError(f"imagem ilegível ({type(exc).__name__})") from exc
+        raise RequestRejected(f"imagem ilegível ({type(exc).__name__})") from exc
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
-def chat(settings, system: str, prompt: str, images: list[bytes] | None = None, *, model: str | None = None, max_tokens: int = 1024,
+def chat(settings, system: str, prompt: str, images: list[Image] | None = None, *, model: str | None = None, max_tokens: int | None = 1024,
          temperature: float = 0.0, response_format: dict | None = None, timeout_s: float | None = None,
          transport: httpx.BaseTransport | None = None) -> Reply:
-    """One ``chat/completions`` call. One retry after 429/5xx; every failure becomes a :class:`GatewayError` with a readable reason."""
-    if not configured(settings):
-        raise GatewayError("gateway LiteLLM não configurado (ASSETFORGE_LLM_GATEWAY_URL / ASSETFORGE_LLM_GATEWAY_KEY)")
+    """One ``chat/completions`` call, with one retry after a short rate limit, a server error or a broken connection."""
+    _require(settings)
     model = model or (settings.llm_gateway_vision_model if images else settings.llm_gateway_text_model)
     content: Any = prompt
     if images:
-        content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": image_data_url(b)}} for b in images]
-    messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]
-    body: dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature,
-                            "max_tokens": max_tokens + settings.llm_gateway_reasoning_tokens}
+        content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": image_data_url(i)}} for i in images]
+    body: dict[str, Any] = {"model": model, "temperature": temperature,
+                            "messages": ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": content}]}
+    if max_tokens is not None:  # reasoning models spend tokens thinking before they answer
+        body["max_tokens"] = max_tokens + settings.llm_gateway_reasoning_tokens
     if response_format:
         body["response_format"] = response_format
-    last = ""
-    for attempt in range(2):
-        t0 = time.monotonic()
+    what, started = f"gateway {model}", time.monotonic()
+    error = GatewayError(what)
+    for attempt in (1, 2):
         try:
-            with httpx.Client(timeout=timeout_s or settings.llm_gateway_timeout_s, transport=transport) as client:
-                r = client.post(f"{_base(settings)}/chat/completions", json=body, headers=_headers(settings))
+            with _client(settings, timeout_s or settings.llm_gateway_timeout_s, transport) as client:
+                r = client.post("chat/completions", json=body)
         except httpx.HTTPError as exc:
-            last = f"{type(exc).__name__}"
+            error, status, call_id = GatewayError(f"{what}: {type(exc).__name__}"), None, ""
         else:
-            if r.status_code == 200:
-                try:
-                    j = r.json()
-                    choice = j["choices"][0]
-                    text = str(choice["message"].get("content") or "")
-                except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
-                    raise GatewayError(f"resposta inesperada do gateway: {r.text[:160]!r}") from exc
-                if not text.strip():
-                    why = "limite de tokens atingido antes da resposta (aumente ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS)" if choice.get("finish_reason") == "length" else "resposta vazia"
-                    raise GatewayError(f"gateway {model}: {why}")
-                usage = j.get("usage") or {}
-                return Reply(text, str(j.get("model") or model), round(time.monotonic() - t0, 1), int(usage.get("prompt_tokens") or 0),
-                             int(usage.get("completion_tokens") or 0))
-            last = f"HTTP {r.status_code}: {r.text[:200]}"
-            if r.status_code in (401, 403):
-                raise GatewayError(f"gateway {model}: chave recusada ({r.status_code}); confira ASSETFORGE_LLM_GATEWAY_KEY")
-            if r.status_code not in RETRY_STATUS:
-                break
-        if attempt == 0:
-            time.sleep(2.0)
-    log.warning("gateway call failed", extra={"model": model, "err": last})
-    raise GatewayError(f"gateway {model}: {last}")
+            status, call_id = r.status_code, r.headers.get(_CALL_ID, "")
+            if status == 200:
+                return _reply(r, model, what, round(time.monotonic() - started, 1), call_id)
+            error = _failure(r, what)
+        log.warning("gateway call failed", extra={"model": model, "attempt": attempt, "http_status": status, "kind": error.kind, "call_id": call_id, "err": str(error)})
+        if attempt == 2 or (status is not None and status not in RETRY_STATUS) or (error.retry_after_s or 0) > RETRY_WAIT_S:
+            break
+        time.sleep(RETRY_WAIT_S)
+    raise error
 
 
-def ask_vision(settings, png: bytes, task: str, timeout_s: float | None = None, transport: httpx.BaseTransport | None = None,
-               model: str | None = None) -> dict[str, Any]:
-    """Same contract as the local vision service (``{"answer", "seconds", "new_tokens", "model"}``) so the strict parsers do not change.
-    ``model``: a LiteLLM model the key lists (None = the ``assetforge-vision`` alias)."""
-    from assetforge_vision.identify import SYSTEM_IDENTIFY, USER_IDENTIFY
-    from assetforge_vision.prompt import SYSTEM, USER, USER_ANALYSIS
-
-    system, prompt = (SYSTEM_IDENTIFY, USER_IDENTIFY) if task == "identify" else (SYSTEM, USER_ANALYSIS if task == "analysis" else USER)
-    reply = chat(settings, system, prompt, [png], model=model, max_tokens=ANSWER_TOKENS.get(task, 1400), timeout_s=timeout_s, transport=transport)
-    return {"answer": reply.text, "seconds": reply.seconds, "new_tokens": reply.completion_tokens, "model": reply.model}
-
-
-def status(settings, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
-    """Is the gateway reachable with our key, and does it serve our two aliases? (``GET /v1/models``; no tokens are spent)"""
-    if not configured(settings):
-        return {"configured": False, "ready": False, "reason": "gateway LiteLLM não configurado"}
+def _reply(r: httpx.Response, model: str, what: str, seconds: float, call_id: str) -> Reply:
     try:
-        with httpx.Client(timeout=5, transport=transport) as client:
-            r = client.get(f"{_base(settings)}/models", headers=_headers(settings))
-    except httpx.HTTPError as exc:
-        return {"configured": True, "ready": False, "reason": f"gateway inacessível ({type(exc).__name__})"}
-    if r.status_code in (401, 403):
-        return {"configured": True, "ready": False, "reason": "chave do gateway recusada"}
-    if r.status_code != 200:
-        return {"configured": True, "ready": False, "reason": f"gateway respondeu HTTP {r.status_code}"}
-    try:
-        names = {m.get("id") for m in r.json().get("data", [])}
-    except (ValueError, AttributeError):
-        names = set()
-    wanted = [settings.llm_gateway_vision_model, settings.llm_gateway_text_model]
-    missing = [m for m in wanted if m not in names]
-    return {"configured": True, "ready": not missing, "vision_model": settings.llm_gateway_vision_model, "text_model": settings.llm_gateway_text_model,
-            "models_missing": missing, "reason": (f"o gateway não oferece o(s) apelido(s): {', '.join(missing)}" if missing else None)}
+        j = r.json()
+        choice = j["choices"][0]
+        text = str(choice["message"].get("content") or "")
+        usage = j.get("usage") or {}
+        reply = Reply(text, str(j.get("model") or model), seconds, int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0),
+                      int(usage.get("total_tokens") or 0), call_id)
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise OutputError(f"{what}: resposta inesperada: {r.text[:160]!r}") from exc
+    log.info("gateway answered", extra={"model": model, "answered_by": reply.model, "seconds": seconds, "tokens": reply.total_tokens, "call_id": call_id})
+    if not text.strip():
+        cut = choice.get("finish_reason") == "length"
+        raise OutputError(f"{what}: " + ("limite de tokens atingido antes da resposta (aumente ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS)" if cut else "resposta vazia"))
+    return reply
 
 
-def models(settings, transport: httpx.BaseTransport | None = None) -> list[dict[str, Any]]:
-    """The LiteLLM models our key may call that can answer a chat (``GET /v1/models``), in the gateway's order.
-    ``vision`` comes from ``GET /v1/model/info`` when the gateway knows it (True/False), else None. Raises GatewayError."""
-    if not configured(settings):
-        raise GatewayError("gateway LiteLLM não configurado")
+_STRIP = {"minimum", "maximum", "minItems", "maxItems", "pattern", "minLength", "maxLength"}
+
+
+def simplify_schema(node: Any) -> Any:
+    """Some models behind the gateway refuse schemas with too many constraint states: drop numeric/length/pattern limits (the caller
+    validates ranges itself)."""
+    if isinstance(node, dict):
+        return {k: simplify_schema(v) for k, v in node.items() if k not in _STRIP}
+    if isinstance(node, list):
+        return [simplify_schema(v) for v in node]
+    return node
+
+
+def chat_json(settings, system: str, prompt: str, images: list[Image], schema: dict, *, model: str | None = None) -> tuple[Any, Reply]:
+    """An answer constrained by a JSON Schema, parsed."""
+    reply = chat(settings, system, prompt, images, model=model, max_tokens=None, temperature=0.2,
+                 response_format={"type": "json_schema", "json_schema": {"name": "assetforge", "schema": simplify_schema(schema)}})
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.text.strip())
     try:
-        with httpx.Client(timeout=5, transport=transport) as client:
-            r = client.get(f"{_base(settings)}/models", headers=_headers(settings))
-            info = client.get(f"{_base(settings)}/model/info", headers=_headers(settings))
+        return json.loads(text), reply
+    except json.JSONDecodeError as exc:
+        raise OutputError(f"o modelo não devolveu JSON válido: {exc}") from exc
+
+
+def _listing(settings, transport: httpx.BaseTransport | None, *, info: bool = False) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """Model names our key may call and, with ``info``, what ``GET /v1/model/info`` knows about them. No tokens are spent."""
+    _require(settings)
+    try:
+        with _client(settings, 5, transport) as client:
+            r = client.get("models")
+            details = client.get("model/info") if info else None
     except httpx.HTTPError as exc:
         raise GatewayError(f"gateway inacessível ({type(exc).__name__})") from exc
     if r.status_code != 200:
-        raise GatewayError("chave do gateway recusada" if r.status_code in (401, 403) else f"gateway respondeu HTTP {r.status_code}")
+        raise AuthError("chave do gateway recusada") if r.status_code in (401, 403) else GatewayError(f"gateway respondeu HTTP {r.status_code}")
     try:
-        ids = [str(m["id"]) for m in r.json().get("data", []) if m.get("id")]
+        names = [str(m["id"]) for m in r.json().get("data", []) if m.get("id")]
     except (ValueError, AttributeError, KeyError, TypeError) as exc:
-        raise GatewayError("lista de modelos ilegível") from exc
+        raise OutputError("lista de modelos ilegível") from exc
     known: dict[str, dict[str, Any]] = {}
-    if info.status_code == 200:
+    if details is not None and details.status_code == 200:
         try:
-            for m in info.json().get("data", []):
-                mi = m.get("model_info") or {}
-                known.setdefault(str(m.get("model_name")), {"mode": mi.get("mode"), "vision": mi.get("supports_vision")})
+            for m in details.json().get("data", []):
+                known.setdefault(str(m.get("model_name")), m.get("model_info") or {})
         except (ValueError, AttributeError, TypeError):
             known = {}
+    return list(dict.fromkeys(names)), known
+
+
+def status(settings, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
+    """Does the gateway accept our key and offer both aliases?"""
+    if not configured(settings):
+        return {"configured": False, "ready": False, "reason": f"{NAME} não configurado"}
+    wanted = {"vision_model": settings.llm_gateway_vision_model, "text_model": settings.llm_gateway_text_model}
+    try:
+        names, _ = _listing(settings, transport)
+    except GatewayError as exc:
+        return {"configured": True, "ready": False, **wanted, "models_missing": [], "reason": str(exc)}
+    missing = [m for m in wanted.values() if m not in names]
+    return {"configured": True, "ready": not missing, **wanted, "models_missing": missing,
+            "reason": f"o gateway não oferece o(s) apelido(s): {', '.join(missing)}" if missing else None}
+
+
+def models(settings, transport: httpx.BaseTransport | None = None) -> list[dict[str, Any]]:
+    """The chat models our key may call, in the gateway's order. ``vision`` is what the gateway says about images (None = it does not say)."""
+    names, known = _listing(settings, transport, info=True)
     out = []
-    for name in dict.fromkeys(ids):
-        k = known.get(name, {})
-        if (k.get("mode") not in CHAT_MODES) or (k.get("mode") is None and NON_CHAT.search(name)):
+    for name in names:
+        mode, vision = known.get(name, {}).get("mode"), known.get(name, {}).get("supports_vision")
+        if mode not in CHAT_MODES or (mode is None and NON_CHAT.search(name)):
             continue
-        out.append({"model": name, "vision": k.get("vision") if isinstance(k.get("vision"), bool) else None})
+        out.append({"model": name, "vision": vision if isinstance(vision, bool) else None})
     return out
-
-
-class GatewayJobs:
-    """In-memory jobs that mimic the local vision service (``vis_<12 hex>`` ids, queued/running/succeeded/failed) so the panel does not change."""
-
-    def __init__(self) -> None:
-        self.jobs: dict[str, dict[str, Any]] = {}
-        self.lock = threading.Lock()
-
-    def submit(self, settings, png: bytes, task: str, transport: httpx.BaseTransport | None = None) -> str:
-        jid = f"vis_{uuid.uuid4().hex[:12]}"
-        with self.lock:
-            for k in [k for k, j in self.jobs.items() if j["finished"] and time.time() - j["finished"] > 3600]:
-                self.jobs.pop(k, None)
-            self.jobs[jid] = {"id": jid, "status": "queued", "started": None, "finished": None, "result": None, "error": None}
-        threading.Thread(target=self._run, args=(jid, settings, png, task, transport), daemon=True).start()
-        return jid
-
-    def _run(self, jid: str, settings, png: bytes, task: str, transport) -> None:
-        job = self.jobs[jid]
-        job.update(status="running", started=time.time())
-        try:
-            job["result"] = ask_vision(settings, png, task, transport=transport)
-            job["status"] = "succeeded"
-        except GatewayError as exc:
-            job.update(status="failed", error=str(exc)[:300])
-        except Exception as exc:  # noqa: BLE001 - a background thread must never die silently
-            job.update(status="failed", error=f"{type(exc).__name__}: {str(exc)[:200]}")
-        job["finished"] = time.time()
-
-    def get(self, jid: str) -> dict[str, Any] | None:
-        return self.jobs.get(jid)

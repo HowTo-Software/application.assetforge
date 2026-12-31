@@ -18,14 +18,14 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from .. import memory
-from ..ai.router import AiRejected, AiRouter, NoKeyAvailable
+from ..ai import answers, gateway
 from ..models import Asset, AssetVersion, Job, User
 from ..schemas import AssetDeleteRequest, AssetPatch, DownloadRequest, asset_out
 from ..security import get_db, require_operator, require_viewer, user_or_download_token
 from ..services import audit, emit_event
 from ..storage import UnsafePath, safe_join
 from .references import reference_path
-from .ai import _decode_image
+from .ai import decode_image
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -177,7 +177,7 @@ class EvaluationIn(BaseModel):
 
 
 def evaluation_image(data: bytes) -> tuple[bytes, str]:
-    """Normalize submitted renders and references before handing them to the central key pool."""
+    """Normalize submitted renders and references before sending them to the gateway."""
     try:
         with Image.open(io.BytesIO(data)) as image:
             if image.width * image.height > 16_777_216:
@@ -215,18 +215,18 @@ def evaluate(asset_id: str, version: int, body: EvaluationIn, request: Request,
         reference_names = ["front"]
     else:
         raise HTTPException(422, "esta versão não tem imagem de referência")
-    images += [evaluation_image(_decode_image(b, 4 * 1024**2)[0]) for b in body.renders]
+    images += [evaluation_image(decode_image(b, 4 * 1024**2)[0]) for b in body.renders]
     names = [f"captura {i}" for i in range(1, len(body.renders) + 1)]
     model_label = f"{asset_id} v{version}"
     try:
-        ans = AiRouter(db, settings.resolved_secret()).generate_json(
-            "asset.visual_review", compare.SYSTEM, compare.compare_prompt(
+        ans = answers.generate_json(
+            db, settings, "asset.visual_review", compare.SYSTEM, compare.compare_prompt(
                 names, model_label, reference_names=reference_names), images,
             compare.COMPARE_SCHEMA, compare.PROMPT_VERSION, selected.job_id or "",
         )
-    except NoKeyAvailable as exc:
-        raise HTTPException(429, "IA indisponível no gateway LiteLLM. Confira a cota em Configurações → IA.") from exc
-    except AiRejected as exc:
+    except answers.AiUnavailable as exc:
+        raise HTTPException(429, f"{gateway.NAME} indisponível: {exc}") from exc
+    except answers.AiRejected as exc:
         raise HTTPException(502, "a IA recusou a avaliação") from exc
     selected = _version(db, asset_id, version, lock=True)
     report = {**compare.clean(ans.data), "provider": ans.provider, "model": ans.model, "cached": ans.cached}

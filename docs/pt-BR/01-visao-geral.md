@@ -8,7 +8,7 @@ cataloga tudo em uma biblioteca e divide o trabalho entre as máquinas que você
 
 | Capacidade | Resumo |
 |---|---|
-| **Hank Assets** | Envio em massa de imagens ou arquivos compactados (zip/tar, até 5 GB cada), leitura automática por uma IA de visão local, um modelo 3D por asset em fila. Veja [Hank Assets](05-hank-assets.md). |
+| **Hank Assets** | Envio em massa de imagens ou arquivos compactados (zip/tar, até 5 GB cada), leitura automática por uma IA de visão, um modelo 3D por asset em fila. Veja [Hank Assets](05-hank-assets.md). |
 | **Reconstrução 3D (Engine Lab)** | Imagem para 3D com TRELLIS.2 e Pixal3D em GPUs NVIDIA; texto para imagem de referência com Z-Image-Turbo. Veja [Motores e IA](06-motores-e-ia.md). |
 | **Geradores procedurais** | Geradores determinísticos de edifícios (13 categorias, 5 estilos, 15 paletas) exportados pelo Blender headless ou por um motor próprio. |
 | **Preparação de assets** | Limpeza, LODs pelo tamanho na tela, colisões, bake de texturas, exportação FBX/GLB/BLEND, pacotes prontos para Unity. |

@@ -2,7 +2,7 @@ import { useLocale } from "../i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Settings2, Wrench } from "lucide-react";
 import { useState } from "react";
-import { api } from "../api";
+import { api, useMe } from "../api";
 import { Empty, ErrorNote, Meter, Panel } from "../components/ui";
 import { formatBytes, stateLabel, timeAgo } from "../lib";
 import type { Worker } from "../types";
@@ -13,6 +13,7 @@ const STATUS_DOT: Record<string, string> = { idle: "ok", busy: "warn", offline: 
 export function WorkersManager() {
   const { language, t } = useLocale();
   const qc = useQueryClient();
+  const { isAdmin } = useMe();
   const workers = useQuery({ queryKey: ["workers"], queryFn: () => api<Worker[]>("/workers"), refetchInterval: 4000 });
   const [open, setOpen] = useState<string | null>(null);
   const [enr, setEnr] = useState<{ token: string; expires_at: string } | null>(null);
@@ -31,25 +32,25 @@ export function WorkersManager() {
       <div className="row">
         <span className="muted">{list.filter((w) => w.online).length}{" "}{t("online de")}{" "}{list.length}</span>
         <div className="spacer" />
-        <button onClick={() => create.mutate()}>
+        {isAdmin && <button onClick={() => create.mutate()} disabled={create.isPending}>
           <Plus size={14} /> {t("Novo token de registro")}
-        </button>
+        </button>}
       </div>
-      <ErrorNote error={create.error ?? patch.error} />
+      <ErrorNote error={workers.error ?? create.error ?? patch.error} />
       {enr && (
         <div className="note">
           <strong>{t("Token de registro (exibido uma única vez, válido até")}{" "}{new Date(enr.expires_at).toLocaleString(language)}):</strong>
           <pre className="logbox" style={{ margin: "6px 0" }}>{enr.token}</pre>
-          {t("No servidor do worker, defina")} <span className="mono">ASSETFORGE_ENROLLMENT_TOKEN</span>{" "}{t("e")}{" "}<span className="mono">ASSETFORGE_SERVER_URL</span> {t("no .env do Compose (veja docs/DEPLOYMENT.md).")}
+          {t("No servidor do worker, defina")} <span className="mono">ASSETFORGE_ENROLLMENT_TOKEN</span>{" "}{t("e")}{" "}<span className="mono">ASSETFORGE_SERVER_URL</span> {t("no .env do Compose (veja docs/pt-BR/07-maquinas-e-implantacao.md).")}
         </div>
       )}
       {list.length === 0 ? (
         <Panel>
-          <Empty>{t("Nenhum worker registrado. Gere um token de registro e suba um worker (docs/DEPLOYMENT.md).")}</Empty>
+          <Empty>{t("Nenhum worker registrado. Gere um token de registro e suba um worker (docs/pt-BR/07-maquinas-e-implantacao.md).")}</Empty>
         </Panel>
       ) : (
         <Panel>
-          <div className="panel-body flush table-wrap" style={{ margin: -14 }}>
+          <div className="table-wrap full">
             <table>
               <thead>
                 <tr>
@@ -77,7 +78,7 @@ export function WorkersManager() {
                       <td>{w.kind.toUpperCase()}</td>
                       <td>
                         <span className={`dot ${STATUS_DOT[w.status] ?? ""}`} /> {w.online ? w.status : "offline"}
-                        <div className="muted" style={{ fontSize: 11 }}>{t(STATE_LABEL[w.state] ?? w.state)}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>{t(STATE_LABEL[w.state] ?? w.state)}</div>
                       </td>
                       <td className="mono">{w.address}</td>
                       <td className="muted">{timeAgo(w.last_heartbeat, undefined, t)}</td>
@@ -87,10 +88,10 @@ export function WorkersManager() {
                       </td>
                       <td>
                         {w.active_jobs} {t("ativos")}
-                        <div className="muted" style={{ fontSize: 11 }}>✓{w.jobs_succeeded} ✗{w.jobs_failed}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>✓{w.jobs_succeeded} ✗{w.jobs_failed}</div>
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        <div className="row">
+                        {isAdmin && <div className="row">
                           {w.state !== "enabled" && <button onClick={() => patch.mutate({ id: w.id, state: "enabled" })}>{t("Habilitar")}</button>}
                           {w.state === "enabled" && <button onClick={() => patch.mutate({ id: w.id, state: "disabled" })}>{t("Desabilitar")}</button>}
                           {w.state !== "maintenance" && (
@@ -98,7 +99,7 @@ export function WorkersManager() {
                               <Wrench size={14} />
                             </button>
                           )}
-                        </div>
+                        </div>}
                       </td>
                     </tr>
                   );
@@ -108,12 +109,12 @@ export function WorkersManager() {
           </div>
         </Panel>
       )}
-      {sel && <WorkerDetail w={sel} onSave={(limits) => patch.mutate({ id: sel.id, limits })} />}
+      {sel && <WorkerDetail key={sel.id} w={sel} canEdit={isAdmin} onSave={(limits) => patch.mutate({ id: sel.id, limits })} />}
     </div>
   );
 }
 
-function WorkerDetail({ w, onSave }: { w: Worker; onSave: (l: Record<string, number>) => void }) {
+function WorkerDetail({ w, canEdit, onSave }: { w: Worker; canEdit: boolean; onSave: (l: Record<string, number>) => void }) {
   const { t } = useLocale();
   const [jobs, setJobs] = useState(String(w.limits.max_concurrent_jobs ?? 1));
   const [cpu, setCpu] = useState(String(w.limits.cpu_cores ?? ""));
@@ -145,7 +146,7 @@ function WorkerDetail({ w, onSave }: { w: Worker; onSave: (l: Record<string, num
           return (
             <div key={n} style={{ marginBottom: 10 }}>
               <Meter label={t("Provider {0}{1}", n, p.ready ? "" : t(" — indisponível"))} value={tel?.container_mem_mb ?? null} max={tel?.container_mem_limit_mb ?? undefined} unit="MB" na={p.reason ?? t("sem dados")} />
-              <span className="muted" style={{ fontSize: 11 }}>{p.ready ? t("{0} job(s) ativo(s) · {1} threads · concorrência {2}", p.active_jobs ?? 0, p.threads ?? "—", p.concurrency ?? "—") : p.reason}</span>
+              <span className="muted" style={{ fontSize: 12 }}>{p.ready ? t("{0} job(s) ativo(s) · {1} threads · concorrência {2}", p.active_jobs ?? 0, p.threads ?? "—", p.concurrency ?? "—") : p.reason}</span>
             </div>
           );
         })}
@@ -197,7 +198,7 @@ function WorkerDetail({ w, onSave }: { w: Worker; onSave: (l: Record<string, num
             <input type="number" min={256} value={ram} onChange={(e) => setRam(e.target.value)} />
           </label>
         </div>
-        <button style={{ marginTop: 10 }} onClick={() => onSave({ max_concurrent_jobs: Number(jobs), ...(cpu ? { cpu_cores: Number(cpu) } : {}), ...(ram ? { ram_mb: Number(ram) } : {}) })}>
+        <button style={{ marginTop: 10 }} disabled={!canEdit} onClick={() => onSave({ max_concurrent_jobs: Number(jobs), ...(cpu ? { cpu_cores: Number(cpu) } : {}), ...(ram ? { ram_mb: Number(ram) } : {}) })}>
           {t("Aplicar limites")}
         </button>
         </>}

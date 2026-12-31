@@ -224,35 +224,14 @@ class Setting(Base):
     value: Mapped[dict] = mapped_column(JSONType, default=dict)
 
 
-# ------------------------------------------------------------------------------------------------ cloud AI (keys never leave the server)
-class AiKey(Base):
-    """One API key of a cloud AI provider. The key itself is stored ENCRYPTED (Fernet, derived from the server secret) and never returned."""
-
-    __tablename__ = "ai_keys"
-    id: Mapped[str] = mapped_column(String(24), primary_key=True, default=lambda: new_id("aik_"))
-    provider: Mapped[str] = mapped_column(String(16))  # litellm (gemini / grok rows from older versions are ignored)
-    label: Mapped[str] = mapped_column(String(80), default="")
-    key_enc: Mapped[str] = mapped_column(Text)
-    key_hint: Mapped[str] = mapped_column(String(16), default="")
-    model: Mapped[str] = mapped_column(String(120), default="")
-    priority: Mapped[int] = mapped_column(Integer, default=100)  # lower = tried first
-    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    allow_paid: Mapped[bool] = mapped_column(Boolean, default=False)  # legacy (removed free-only mode); kept so existing databases keep working
-    rpm_limit: Mapped[int] = mapped_column(Integer, default=5)
-    rpd_limit: Mapped[int] = mapped_column(Integer, default=100)
-    cooldown_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
-    last_error: Mapped[str] = mapped_column(String(400), default="")
-    base_url: Mapped[str] = mapped_column(String(200), default="")  # only for tests / self-hosted gateways
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
-
-
+# ------------------------------------------------------------------------------------------------ AI (through the HTS AI Gateway)
 class AiRequest(Base):
-    """History of every call (tokens, latency, outcome); also the source of the per-minute/per-day counters."""
+    """History of every call to the gateway (tokens, latency, outcome)."""
 
     __tablename__ = "ai_requests"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ts: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
-    key_id: Mapped[str] = mapped_column(String(24), default="", index=True)
+    key_id: Mapped[str] = mapped_column(String(24), default="", index=True)  # only rows from before 0.5.0, when AssetForge kept its own keys
     provider: Mapped[str] = mapped_column(String(16), default="")
     model: Mapped[str] = mapped_column(String(120), default="")
     task: Mapped[str] = mapped_column(String(32), default="")

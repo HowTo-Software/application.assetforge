@@ -8,7 +8,7 @@ in a library and spreads the work across the machines you own. No paid cloud ser
 
 | Capability | Summary |
 |---|---|
-| **Hank Assets** | Bulk upload of images or archives (zip/tar, up to 5 GB each), automatic reading by a local vision AI, one 3D model per asset in a queue. See [Hank Assets](05-hank-assets.md). |
+| **Hank Assets** | Bulk upload of images or archives (zip/tar, up to 5 GB each), automatic reading by a vision AI, one 3D model per asset in a queue. See [Hank Assets](05-hank-assets.md). |
 | **3D Reconstruction (Engine Lab)** | Image-to-3D with TRELLIS.2 and Pixal3D on NVIDIA GPUs; text-to-reference-image with Z-Image-Turbo. See [Engines and AI](06-engines-and-ai.md). |
 | **Procedural generators** | Deterministic building generators (13 categories, 5 styles, 15 palettes) exported through Blender headless or a built-in engine. |
 | **Asset preparation** | Cleanup, LODs sized by on-screen size, collisions, texture bake, FBX/GLB/BLEND export, Unity-ready packages. |

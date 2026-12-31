@@ -44,7 +44,7 @@ export function BatchStudio() {
           title={t("Importar lista")}
           actions={
             <>
-              <select value={kind} onChange={(e) => setKind(e.target.value as "csv" | "json")} style={{ width: 90 }}>
+              <select value={kind} aria-label={t("Formato")} onChange={(e) => setKind(e.target.value as "csv" | "json")} style={{ width: 90 }}>
                 <option value="csv">CSV</option>
                 <option value="json">JSON</option>
               </select>
@@ -67,7 +67,7 @@ export function BatchStudio() {
           }
         >
           <textarea rows={11} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} aria-label={t("Conteúdo da lista")} />
-          <p className="muted" style={{ fontSize: 11 }}>
+          <p className="muted" style={{ fontSize: 12 }}>
             {kind === "csv"
               ? t("Colunas: name, category, style, seed, width, depth, floors, floor_height, roof, wear, detail, formats (glb|blend|fbx), quality_profile, priority, count. 'count' expande a linha em N seeds.")
               : t("Formato: [{\"name\":\"Casa 1\",\"params\":{\"category\":\"house\",\"seed\":5}}, …] ou {\"items\":[…]}.")}
@@ -125,7 +125,7 @@ export function BatchStudio() {
         </Panel>
       </div>
       <Panel title={t("Lotes")}>
-        <div className="panel-body flush table-wrap" style={{ margin: -14 }}>
+        <div className="table-wrap full">
           {batches.data?.length ? (
             <table>
               <thead>
@@ -146,7 +146,7 @@ export function BatchStudio() {
                     </td>
                     <td>
                       {b.total}
-                      <span className="muted" style={{ fontSize: 11 }}>
+                      <span className="muted" style={{ fontSize: 12 }}>
                         {" "}
                         · ✓{b.counts.succeeded ?? 0} ✗{b.counts.failed ?? 0} ⏵{b.counts.running ?? 0} ⏸{b.counts.queued ?? 0}
                       </span>
