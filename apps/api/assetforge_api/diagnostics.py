@@ -26,7 +26,7 @@ from . import folder_import, memory
 from .ai import gateway
 from .db import Base, utcnow
 from .models import Event, Job, Worker
-from .scheduler import worker_online
+from .scheduler import machine_of, worker_online
 from .security import create_jwt, decode_jwt
 from .services import get_setting
 
@@ -192,12 +192,19 @@ def _leases(c: Context) -> Result:
 
 @check("queue.placement", "Fila", "Jobs na fila com worker compatível")
 def _placement(c: Context) -> Result:
-    waiting = c.db.execute(select(Job.job_type, Job.requirements).where(Job.status == "queued").order_by(Job.created_at).limit(1000)).all()
+    waiting = c.db.execute(select(Job.job_type, Job.requirements, Job.pinned_worker_id).where(Job.status == "queued").order_by(Job.created_at).limit(1000)).all()
     if not waiting:
         return passed("Fila vazia")
-    offers = [set((w.capabilities or {}).get("features", [])) for w in c.db.scalars(select(Worker).where(Worker.state == "enabled"))
+    offers = [(w.id, machine_of(w), set((w.capabilities or {}).get("features", []))) for w in c.db.scalars(select(Worker).where(Worker.state == "enabled"))
               if worker_online(w, c.settings)]
-    orphans = sorted({kind for kind, needs in waiting if not any(set((needs or {}).get("features", [])) <= offer for offer in offers)})
+
+    def placeable(needs: dict[str, Any], pinned: str | None) -> bool:
+        """The restrictions that waiting does not lift; free memory and cores are not among them."""
+        machines = needs.get("machines")
+        return any(set(needs.get("features", [])) <= features and (not machines or machine in machines) and pinned in (None, worker_id)
+                   for worker_id, machine, features in offers)
+
+    orphans = sorted({kind for kind, needs, pinned in waiting if not placeable(needs or {}, pinned)})
     return warn("Nenhum worker online atende: {0}", ", ".join(orphans)) if orphans else passed("Todos os tipos na fila têm worker online")
 
 

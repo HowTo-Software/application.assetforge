@@ -22,12 +22,16 @@ LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 NOISY = ("httpx", "httpcore", "multipart", "python_multipart", "PIL", "trimesh", "asyncio")
 _RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime", "taskName"}
 _SENSITIVE_KEY = re.compile(r"secret|passw|authorization|api[_-]?key|cookie|credential|(?:^|_)token$", re.I)
+# name=value and name: value, also inside JSON, a printed dict or JSON quoted again (\"name\": \"value\"). A cut value has no closing quote.
+_NAME = r"\b[a-z0-9_-]{0,40}(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|authorization)"
+_QUOTE = r"""\\*["']"""
+_VALUE = r"""\\+(["']).*?(?:\\+\2|$)|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|(?:(?:basic|bearer|digest)\s+)?[^\s&,;]+"""
 _RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]+"), "Bearer [redacted]"),
     (re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*"), "[redacted]"),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"), "[redacted]"),
     (re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+@"), "[redacted]@"),
-    (re.compile(r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|authorization)(\s*[=:]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s&,;]+)"), r"\1\2[redacted]"),
+    (re.compile(rf"(?i)({_NAME}{_QUOTE}?\s*[=:]\s*)(?:{_VALUE})", re.S), r"\1[redacted]"),
 ]
 
 

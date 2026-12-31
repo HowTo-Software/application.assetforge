@@ -11,7 +11,7 @@ import { Viewer3D, type ViewerStats } from "../../components/Viewer3D";
 import { useLocale } from "../../i18n";
 import { formatBytes, timeAgo } from "../../lib";
 import type { Asset } from "../../types";
-import { deleteMessage, useDeleteAssets } from "./deletion";
+import { deleteMessage, useDeleteAssets, useStillThere } from "./deletion";
 
 export function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersion?: number; onClose: () => void }) {
   const { language, t } = useLocale();
@@ -27,7 +27,8 @@ export function AssetDetail({ id, initialVersion, onClose }: { id: string; initi
   const [rotate, setRotate] = useState(false);
   const [stats, setStats] = useState<ViewerStats | null>(null);
   const [lod, setLod] = useState(0);
-  const asset = useQuery({ queryKey: ["asset", id, version], queryFn: () => api<Asset>(`/assets/${id}${version ? `?version=${version}` : ""}`) });
+  const stillThere = useStillThere(id);
+  const asset = useQuery({ queryKey: ["asset", id, version], queryFn: () => api<Asset>(`/assets/${id}${version ? `?version=${version}` : ""}`), enabled: stillThere });
   const a = asset.data;
   const shown = a?.version_info?.version ?? a?.current_version;
   const experience = useQuery({
