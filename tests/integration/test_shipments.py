@@ -352,3 +352,14 @@ def test_contract_infers_the_tier_from_text_and_agrees_with_the_vision_package()
     params = ReconstructionParams(engine="trellis2-gguf", references={}, prompt="um gato preto")
     assert params.category == "npc"
     assert ReconstructionParams(engine="trellis2-gguf", references={"front": "ref_000000000000"}).category == "prop"
+
+
+def test_the_ai_agent_builds_a_shipment_on_cpu_workers(client, admin, make_worker):
+    sid = create(client, admin, upload(client, admin, make_zip({"solo.png": archive_files()["solo.png"]})), engine="blender-agent", polygon_budget=0)
+    wait_status(client, admin, sid, ("ready", "failed"))
+    worker = make_worker(features=("blender", "agent.object"))
+    agent = next(e for e in client.get("/api/v1/shipments/engines", headers=admin).json()["items"] if e["id"] == "blender-agent")
+    assert agent["workers"] == 1
+    assert client.post(f"/api/v1/shipments/{sid}/enqueue", headers=admin, json={}).json()["jobs_created"] == 1
+    job = worker.lease()["job"]
+    assert job["job_type"] == "agent.object" and job["params"]["polygon_budget"] == 200_000 and len(job["params"]["reference_ids"]) == 1

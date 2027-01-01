@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
-
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -65,7 +63,7 @@ class BuildingParams(StrictModel):
         default=None, description="Full architectural spec (JSON) for the house kit; overrides `archetype`. Validated by the generator")
 
 
-JobType = Literal["procedural.building", "ai.text_to_3d", "ai.image_to_3d", "agent.building", "experimental.reconstruct", "asset.prepare", "reference.generate"]
+JobType = Literal["procedural.building", "ai.text_to_3d", "ai.image_to_3d", "agent.building", "agent.object", "experimental.reconstruct", "asset.prepare", "reference.generate"]
 AI_JOB_TYPES = ("ai.text_to_3d", "ai.image_to_3d")
 
 
@@ -148,6 +146,18 @@ class AgentParams(StrictModel):
         return v
 
 
+class ObjectParams(StrictModel):
+    """An AI builds the thing in the picture by writing a Blender script, which the worker runs in a sandbox, renders and sends back for
+    correction, up to ``max_iterations`` times."""
+
+    reference_ids: list[Annotated[str, Field(pattern=r"^ref_[0-9a-f]{12}$")]] = Field(min_length=1, max_length=4)
+    subject: str = Field(default="", max_length=200, description="what it is, as a hint for the AI (default: the job's name)")
+    category: Literal["building", "vehicle", "npc", "prop"] = "prop"
+    polygon_budget: int = Field(default=10_000, ge=200, le=200_000, description="most triangles of model.glb")
+    max_iterations: int | None = Field(default=None, ge=0, le=5, description="correction rounds after the first build (default: panel setting)")
+    target_score: float | None = Field(default=None, ge=0, le=10, description="stop when the AI rates the likeness >= this (0-10)")
+
+
 class PreparationParams(StrictModel):
     source_version: int = Field(ge=1)
     category: Literal["building", "vehicle", "npc", "prop"]
@@ -216,6 +226,10 @@ class JobCreate(StrictModel):
             self.params = BuildingParams.model_validate(self.params).model_dump(mode="json")
         elif self.job_type == "agent.building":
             self.params = AgentParams.model_validate(self.params).model_dump(mode="json")
+        elif self.job_type == "agent.object":
+            if self.formats != ["glb"] or self.triangle_limit is not None:
+                raise ValueError("agent.object exports GLB and takes polygon_budget")
+            self.params = ObjectParams.model_validate(self.params).model_dump(mode="json")
         elif self.job_type == "experimental.reconstruct":
             if self.formats != ["glb"] or self.triangle_limit is not None:
                 raise ValueError("experimental reconstruction exports the master as GLB")

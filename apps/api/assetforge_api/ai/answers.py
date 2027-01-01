@@ -98,15 +98,17 @@ def _retry_at(exc: gateway.GatewayError, now: datetime) -> datetime | None:
 
 
 def generate_json(db: Session, settings, task: str, system: str, prompt: str, images: list[tuple[bytes, str]], schema: dict, prompt_version: str,
-                  job_id: str = "") -> AiAnswer:
+                  job_id: str = "", **how: Any) -> AiAnswer:
+    """``how`` (``reasoning_effort``, ``timeout_s``) changes how long the model takes, not what was asked: it is not part of the cache key."""
     model = settings.llm_gateway_vision_model
     key = cache_key(task, prompt_version, model, schema, images, prompt)
     if (hit := db.get(AiCache, key)) is not None:
         hit.hits += 1
         record(db, model=model, task=task, job_id=job_id, status="cache")
         return AiAnswer(hit.response.get("data"), model, True)
+    db.commit()  # the model may take minutes: give the database connection back meanwhile
     try:
-        data, reply = gateway.chat_json(settings, system, prompt, images, schema, model=model)
+        data, reply = gateway.chat_json(settings, system, prompt, images, schema, model=model, **how)
     except gateway.NotConfigured as exc:
         raise AiUnavailable(str(exc)) from exc
     except gateway.GatewayError as exc:

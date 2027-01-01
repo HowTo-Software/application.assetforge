@@ -70,7 +70,8 @@ coloque-o atrás do gateway (por exemplo o Ollama da máquina de GPU) e aponte `
 usa as regras determinísticas. O AssetForge não guarda chaves de IA: outras chaves, limites, orçamentos e reservas são do gateway.
 
 * **Leitura de imagens** (Hank Assets, `/vision/*`), **planejador de texto** (`/plan`) e **especificação por IA com revisão visual** usam essa mesma
-  conexão. A mesma validação estrita de esquema vale para toda resposta; o que o modelo escreve nunca é executado.
+  conexão. A mesma validação estrita de esquema vale para toda resposta. O que o modelo escreve nunca é executado, com uma
+  exceção: os scripts do Blender do [agente de IA](#agente-de-ia-com-blender-sem-gpu), que rodam em uma sandbox.
 * **Apelidos próprios**: o AssetForge pede `assetforge-vision` (imagens) e `assetforge` (texto). Quem opera o gateway troca o modelo real sem mexer
   no AssetForge. Cada chamada reserva `ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS` (padrão 3072) além da resposta, porque modelos de raciocínio
   pensam antes.
@@ -81,6 +82,23 @@ usa as regras determinísticas. O AssetForge não guarda chaves de IA: outras ch
 * A chave é segredo (nunca no Git, nos logs nem na API). A página **HTS AI Gateway** mostra se a conexão responde, os modelos que ela oferece e as
   requisições e os tokens do AssetForge; o endereço só aparece para administradores.
 * **Fora do gateway** (por enquanto): a geração de imagem por texto (`reference.generate`, Z-Image) e a reconstrução 3D rodam nos workers de GPU.
+
+## Agente de IA com Blender (sem GPU)
+`agent.object` constrói o objeto de uma imagem sem motor de reconstrução: o modelo de visão do gateway **escreve um script do Blender**, o worker o
+executa, renderiza o modelo e devolve os renders, e o modelo dá uma nota à semelhança e corrige o script. A rodada com a melhor nota vira o asset.
+Escolha **AI agent (Blender)** como IA do 3D no Hank Assets, ou envie `job_type: "agent.object"` com `reference_ids`, `polygon_budget`,
+`max_iterations` e `target_score`.
+
+* **Worker:** qualquer worker de CPU com Blender em Linux com Landlock (kernel 6.12 ou mais novo). Sem isso, o worker não oferece `agent.object`.
+* **Sandbox** (`pipeline/export/assetforge_export/sandbox.py`): o script não tem rede, segredos, outros processos nem programas, e só grava na própria
+  pasta. O worker mede o GLB de novo fora da sandbox e recusa um que aponte para outros arquivos.
+* **Imagens:** recortes (fundo transparente) funcionam melhor. O contorno e as cores são medidos, e cada render é comparado com o contorno real no ângulo
+  de câmera que o modelo estimou. No fim, a própria imagem é projetada no modelo: rótulos, ferrugem e veios são reais. Com fundo nada pode ser medido
+  nem projetado: o modelo julga a olho e o resultado fica em cores lisas.
+* **Resultado:** modelos limpos e leves. Bom para ferramentas, recipientes e objetos simples; fraco para tecidos, animais e pessoas. Os lados e o fundo que
+  a imagem não mostra ficam em cores lisas; um objeto fotografado de frente recebe a imagem também atrás.
+* **Tempo:** quase todo ele é o modelo escrevendo, alguns minutos por resposta em um modelo local. O asset guarda `agent/asset.py` (o script) e cada rodada
+  em `agent/history.json`; a Biblioteca os mostra abaixo do preview 3D.
 
 ## Paralelismo adaptativo na GPU
 Um worker NVIDIA pode rodar **vários jobs ao mesmo tempo**; quantos, quem decide é o servidor, sem número fixo por máquina:

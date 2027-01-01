@@ -1,7 +1,8 @@
 """The HTS AI Gateway connection as people see it, and the worker proxy.
 
 Workers never see the gateway key: they call ``POST /worker/jobs/{id}/ai`` with their lease, the API builds the prompt from versioned
-templates, asks the gateway and returns the validated JSON. Nothing the model returns is executed.
+templates, asks the gateway and returns the validated JSON. The API never executes what the model returns; only the Blender scripts of
+``agent.object`` jobs are run at all, by the worker and in its sandbox.
 """
 
 from __future__ import annotations
@@ -11,10 +12,11 @@ import binascii
 from datetime import timedelta
 from typing import Any, Literal
 
-from assetforge_vision import llm_spec
+from assetforge_vision import llm_object, llm_spec
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from PIL import Image
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -31,6 +33,8 @@ from .workers import _lease_job
 router = APIRouter(prefix="/ai", tags=["ai"])
 worker_router = APIRouter(prefix="/worker", tags=["worker-protocol"])
 MAX_IMAGES = 10
+OBJECT_TIMEOUT_S = 900.0  # a script is thousands of tokens: a local model needs minutes for it
+TASKS = {"agent.building": {"spec", "critique"}, "agent.object": {"object_code", "object_review"}}  # what each job type may ask
 
 
 class SettingsIn(BaseModel):
@@ -113,7 +117,7 @@ def history(limit: int = 50, job_id: str = "", db: Session = Depends(get_db)) ->
 # ============================================================================================ worker proxy
 class WorkerAiIn(BaseModel):
     lease_token: str
-    task: Literal["spec", "critique"]
+    task: Literal["spec", "critique", "object_code", "object_review"]
     reference_ids: list[str] = Field(min_length=1, max_length=4)
     renders_b64: list[str] = Field(default_factory=list, max_length=6)  # PNG/JPEG renders of the current model (critique)
     category_hint: str = Field(default="", max_length=40)
@@ -121,6 +125,11 @@ class WorkerAiIn(BaseModel):
     previous: dict | None = None
     spec: dict | None = None
     iteration: int = Field(default=0, ge=0, le=20)
+    subject: str = Field(default="", max_length=200)
+    polygon_budget: int = Field(default=10_000, ge=200, le=200_000)
+    code: str = Field(default="", max_length=llm_object.MAX_CODE)
+    error: str = Field(default="", max_length=2000)
+    facts: str = Field(default="", max_length=3000)
 
 
 def decode_image(b64: str, limit: int) -> tuple[bytes, str]:
@@ -137,14 +146,40 @@ def decode_image(b64: str, limit: int) -> tuple[bytes, str]:
     raise HTTPException(422, "renders must be PNG or JPEG")
 
 
+def _object_question(body: WorkerAiIn, refs: list[bytes], settings) -> tuple[list[tuple[bytes, str]], str, dict, float | None]:  # noqa: ANN001
+    """Pictures, prompt, schema and outline match of an ``agent.object`` question. What can be measured in the pictures is measured here, not guessed by the AI."""
+    renders = [decode_image(b, settings.max_reference_mb * 1024 * 1024)[0] for b in body.renders_b64]
+    try:
+        measured, match = llm_object.measure(refs[0]), None
+        if body.task == "object_code":
+            prompt, schema = llm_object.code_prompt(len(refs), body.polygon_budget, measured, body.subject, body.error, body.code), llm_object.CODE_SCHEMA
+        else:
+            if not renders or not body.code:
+                raise HTTPException(422, "object_review needs renders_b64 and code")
+            match = llm_object.outline_match(refs[0], renders[0])
+            comparison = "" if match is None else f"outline overlap with the reference: {match:.0%}\n{llm_object.measure(renders[0])}"
+            prompt = llm_object.review_prompt(len(refs), len(renders), body.polygon_budget, body.code, body.facts, measured, comparison)
+            schema = llm_object.REVIEW_SCHEMA
+        return [(llm_object.flatten(data), "image/jpeg") for data in (*refs, *renders)], prompt, schema, match
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(422, "a picture could not be read") from exc
+
+
 @worker_router.post("/jobs/{job_id}/ai")
 async def worker_ai(job_id: str, body: WorkerAiIn, request: Request, worker: Worker = Depends(current_worker), db: Session = Depends(get_db)) -> Any:
     job = _lease_job(db, job_id, worker, body.lease_token)
-    if job.job_type != "agent.building":
-        raise HTTPException(403, "this job type may not call the AI")
+    if body.task not in TASKS.get(job.job_type, set()):
+        raise HTTPException(403, "this job type may not ask the AI for this")
+    if body.task.startswith("object_") and set(body.reference_ids) - set(job.params["reference_ids"]):
+        raise HTTPException(403, "these pictures do not belong to the job")
     settings = request.app.state.settings
     refs = [(reference_path(request, r).read_bytes(), "image/png") for r in body.reference_ids]
-    if body.task == "spec":
+    system, version, how, match = llm_spec.SYSTEM, llm_spec.PROMPT_VERSION, {}, None
+    if body.task.startswith("object_"):
+        # answers are remembered per job: an interrupted one continues where it was, a new one is a new try
+        system, version, how = llm_object.SYSTEM, f"{llm_object.PROMPT_VERSION}:{job_id}", {"reasoning_effort": llm_object.REASONING, "timeout_s": OBJECT_TIMEOUT_S}
+        images, prompt, schema, match = await run_in_threadpool(_object_question, body, [data for data, _ in refs], settings)
+    elif body.task == "spec":
         images = refs
         prompt = llm_spec.spec_prompt(len(refs), body.category_hint, body.validation_error, body.previous)
         schema = llm_spec.SPEC_SCHEMA
@@ -158,11 +193,11 @@ async def worker_ai(job_id: str, body: WorkerAiIn, request: Request, worker: Wor
     if len(images) > MAX_IMAGES:
         raise HTTPException(422, "too many images")
     try:
-        ans = await run_in_threadpool(answers.generate_json, db, settings, body.task, llm_spec.SYSTEM, prompt, images, schema,
-                                      llm_spec.PROMPT_VERSION, job_id)
+        ans = await run_in_threadpool(answers.generate_json, db, settings, body.task, system, prompt, images, schema,
+                                      version, job_id, **how)
     except answers.AiRejected as exc:
         raise HTTPException(502, f"a IA recusou o pedido: {str(exc)[:600]}") from exc
     except answers.AiUnavailable as exc:  # the worker waits, or hands the job back without using an attempt
         wait = max(5.0, (exc.retry_at - utcnow()).total_seconds()) if exc.retry_at else None
         return JSONResponse(status_code=429, content={"detail": str(exc)[:1500], "retry_after_s": wait})
-    return {"data": ans.data, "provider": ans.provider, "model": ans.model, "cached": ans.cached, "total_tokens": ans.total_tokens}
+    return {"data": ans.data, "provider": ans.provider, "model": ans.model, "cached": ans.cached, "total_tokens": ans.total_tokens, "outline_match": match}

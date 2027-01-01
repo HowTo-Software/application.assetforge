@@ -11,6 +11,7 @@ import { Viewer3D, type ViewerStats } from "../../components/Viewer3D";
 import { useLocale } from "../../i18n";
 import { formatBytes, timeAgo } from "../../lib";
 import type { Asset } from "../../types";
+import { AgentRounds } from "../CloudAgent";
 import { deleteMessage, useDeleteAssets, useStillThere } from "./deletion";
 
 export function AssetDetail({ id, initialVersion, onClose }: { id: string; initialVersion?: number; onClose: () => void }) {
@@ -58,6 +59,11 @@ export function AssetDetail({ id, initialVersion, onClose }: { id: string; initi
   const regen = useMutation({
     mutationFn: async () => {
       if (!a?.manifest) throw new Error(t("sem manifesto"));
+      if (a.manifest.generator_id === "agent.object") {
+        const { best_score: _b, rounds: _r, picture_projected: _p, ...params } = a.manifest.generation_params as Record<string, unknown>;
+        void [_b, _r, _p];
+        return api("/jobs", { method: "POST", json: { name: a.name, asset_id: a.id, job_type: "agent.object", params, formats: ["glb"] } });
+      }
       const seedText = await prompt({ title: t("Gerar nova versão"), text: t("A versão atual continua disponível."), label: t("Seed para a nova versão (vazio = mesma seed)"), value: String(a.seed ?? ""), type: "number", optional: true, action: t("Gerar") });
       if (seedText === null) return null;
       const { summary: _s, ...params } = a.manifest.generation_params as Record<string, unknown>;
@@ -137,6 +143,9 @@ export function AssetDetail({ id, initialVersion, onClose }: { id: string; initi
               <span>· {stats.size.map((s) => s.toFixed(1)).join(" × ")} {m?.generator_id === "experimental.reconstruct" ? "u." : "m"}</span>
               <span>· {stats.meshes}{" "}{t("malhas/materiais")}</span>
             </div>
+          )}
+          {token && a.files?.some((f) => f.name === "agent/history.json") && (
+            <AgentRounds url={fileUrl(a.id, "agent/history.json", token, ver)} fileUrlFor={(p) => fileUrl(a.id, p, token, ver)} />
           )}
         </>
       )}

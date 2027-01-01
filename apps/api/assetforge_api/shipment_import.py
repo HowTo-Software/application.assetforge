@@ -40,6 +40,7 @@ log = logging.getLogger("assetforge.shipments")
 
 # Provisional: Gemini opinions on the 3 test models in docs/HANDOFF.md (residential 7.5 TRELLIS.2 vs 3.5 SV; truck 8.5 SV vs 6.5 TRELLIS.2; worker 9.2 SV vs 8.5).
 ENGINE_BY_CATEGORY = {"building": "trellis2-gguf", "vehicle": "pixal3d-sv", "npc": "pixal3d-sv", "prop": "trellis2-gguf"}
+OBJECT_AGENT = "blender-agent"  # not a reconstruction engine: an AI writes a Blender script (``agent.object``), on a CPU worker
 MIB = 1024 * 1024
 
 
@@ -56,6 +57,16 @@ def job_spec_for(shipment: Shipment, item: ShipmentItem, priority: int) -> dict[
     if category not in CATEGORIES:
         category = "prop"  # nothing to choose: an unidentified object is a generic prop for the scheduler
     engine = effective_engine(shipment, item)
+    common = {"name": item.name, "formats": ["glb"], "priority": priority, "idempotency_key": f"shipment-item:{item.id}",
+              "tags": ["remessa", shipment.id, *([str(item.analysis["subject"])[:40]] if (item.analysis or {}).get("subject") else [])]}
+    budget = int(shipment.options.get("polygon_budget", 10_000))
+    if engine == OBJECT_AGENT:
+        views = [item.views[v] for v in ("front", "right", "back", "three_quarter") if v in item.views]
+        if "front" not in item.views:
+            raise ValueError("o agente de IA precisa da vista front")
+        return common | {"job_type": "agent.object",
+                         "params": {"reference_ids": views, "category": category, "subject": str((item.analysis or {}).get("subject") or "")[:200],
+                                    "polygon_budget": min(budget or 200_000, 200_000)}}
     entry = ENGINES[engine]
     missing = [v for v in entry["views"] if v not in item.views]
     if missing:
@@ -64,11 +75,10 @@ def job_spec_for(shipment: Shipment, item: ShipmentItem, priority: int) -> dict[
     if resolution not in entry["resolutions"]:
         resolution = 1024 if 1024 in entry["resolutions"] else entry["resolutions"][0]
     machines = item.machines or shipment.options.get("machines") or []
-    return {"name": item.name, "job_type": RECONSTRUCT, "formats": ["glb"], "priority": priority, "tags": ["remessa", shipment.id, *([str(item.analysis["subject"])[:40]] if (item.analysis or {}).get("subject") else [])], "machines": machines,
-            "idempotency_key": f"shipment-item:{item.id}",
+    return common | {"job_type": RECONSTRUCT, "machines": machines,
             "params": {"engine": engine, "category": category, "resolution": resolution,
                        "references": {v: item.views[v] for v in entry["views"]},
-                       "polygon_budget": int(shipment.options.get("polygon_budget", 10_000))}}
+                       "polygon_budget": budget}}
 
 
 def enqueue_items(app, db: Session, shipment: Shipment, user_name: str, priority: int) -> dict[str, Any]:
