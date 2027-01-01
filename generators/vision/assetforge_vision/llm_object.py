@@ -167,16 +167,17 @@ def projection(data: bytes, side: int = 1024) -> Image.Image | None:
     image = image.crop(image.getchannel("A").point(lambda a: 255 if a > 127 else 0).getbbox())
     image.thumbnail((side, side))
     alpha = np.asarray(image.getchannel("A"), np.float32)[..., None] / 255
-    alpha[alpha < 0.9] = 0  # the soft edge still has background in it
-    colour, weight = np.asarray(image.convert("RGB"), np.float32) * alpha, alpha
-    out, known = colour.copy(), alpha[..., 0] > 0
+    solid = 0.9 if (alpha >= 0.9).any() else 0.5  # the soft edge still has background in it
+    weight = (alpha >= solid).astype(np.float32)
+    out = np.array(image.convert("RGB"), np.float32)
+    colour, known = out * weight, weight[..., 0] > 0
     for radius in (1, 2, 4, 8, 16, 32, 64, 128):
         spread = _blur(weight[..., 0], radius)
         fill = ~known & (spread > 0.01)
         for channel in range(3):
             out[..., channel][fill] = (_blur(colour[..., channel], radius) / np.maximum(spread, 1e-6))[fill]
         known |= fill
-    out[~known] = colour[alpha[..., 0] > 0].mean(0)
+    out[~known] = colour[weight[..., 0] > 0].mean(0)
     return Image.fromarray(out.clip(0, 255).astype(np.uint8))
 
 
@@ -188,8 +189,9 @@ def outline_match(reference: bytes, render: bytes) -> float | None:
             mask = _mask(image)
         if mask is None:
             return None
-        width = max(1, min(1024, round(mask.shape[1] / mask.shape[0] * 256)))
-        shapes.append(np.asarray(Image.fromarray(mask).resize((width, 256))))
+        shapes.append(mask)
+    height = 256 * min(1.0, 4 / max(s.shape[1] / s.shape[0] for s in shapes))  # the same scale for both, and at most 1024 wide
+    shapes = [np.asarray(Image.fromarray(s).resize((max(1, round(s.shape[1] / s.shape[0] * height)), max(1, round(height))))) for s in shapes]
     wide = max(s.shape[1] for s in shapes)
     a, b = (np.pad(s, ((0, 0), ((wide - s.shape[1]) // 2, wide - s.shape[1] - (wide - s.shape[1]) // 2))) for s in shapes)
     return float((a & b).sum() / max(1, (a | b).sum()))

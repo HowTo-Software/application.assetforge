@@ -89,9 +89,11 @@ it, renders the model and sends the renders back, and the model scores the liken
 the asset. Choose **AI agent (Blender)** as the 3D AI in Hank Assets, or send `job_type: "agent.object"` with `reference_ids`, `polygon_budget`,
 `max_iterations` and `target_score`.
 
-* **Worker:** any CPU worker with Blender on Linux with Landlock (kernel 6.12 or newer). Without it the worker does not offer `agent.object`.
+* **Worker:** any CPU worker with Blender on Linux with Landlock (kernel 6.12 or newer). At its start the worker builds a small model in the
+  sandbox; when that fails it does not offer `agent.object`, and its log says why.
 * **Sandbox** (`pipeline/export/assetforge_export/sandbox.py`): the script has no network, no secrets, no other processes or programs, and can write only
-  in its own folder. The worker measures the GLB again outside the sandbox and refuses one that points to other files.
+  in its own folder. Memory (4 GB), disk (512 MB) and time (5 minutes) are limited. What it made is also measured and rendered in the sandbox, and a GLB
+  that points to other files is refused.
 * **Pictures:** cut-outs (transparent background) work best. Their outline and colours are measured, and every render is compared with the real outline
   from the camera angle that the model estimated. In the end the picture itself is projected onto the model, so labels, rust and grain are real. With a
   background nothing can be measured or projected: the model judges by eye and the result has plain colours.

@@ -362,4 +362,4 @@ def test_the_ai_agent_builds_a_shipment_on_cpu_workers(client, admin, make_worke
     assert agent["workers"] == 1
     assert client.post(f"/api/v1/shipments/{sid}/enqueue", headers=admin, json={}).json()["jobs_created"] == 1
     job = worker.lease()["job"]
-    assert job["job_type"] == "agent.object" and job["params"]["polygon_budget"] == 200_000 and len(job["params"]["reference_ids"]) == 1
+    assert job["job_type"] == "agent.object" and job["params"]["polygon_budget"] == 2_000_000 and len(job["params"]["reference_ids"]) == 1

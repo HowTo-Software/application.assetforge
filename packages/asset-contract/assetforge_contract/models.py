@@ -153,7 +153,7 @@ class ObjectParams(StrictModel):
     reference_ids: list[Annotated[str, Field(pattern=r"^ref_[0-9a-f]{12}$")]] = Field(min_length=1, max_length=4)
     subject: str = Field(default="", max_length=200, description="what it is, as a hint for the AI (default: the job's name)")
     category: Literal["building", "vehicle", "npc", "prop"] = "prop"
-    polygon_budget: int = Field(default=10_000, ge=200, le=200_000, description="most triangles of model.glb")
+    polygon_budget: int = Field(default=10_000, ge=200, le=2_000_000, description="most triangles of model.glb")
     max_iterations: int | None = Field(default=None, ge=0, le=5, description="correction rounds after the first build (default: panel setting)")
     target_score: float | None = Field(default=None, ge=0, le=10, description="stop when the AI rates the likeness >= this (0-10)")
 

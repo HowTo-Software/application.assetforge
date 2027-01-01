@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
+import time
+from pathlib import Path
 
 import pytest
 from assetforge_export import sandbox
@@ -49,37 +50,78 @@ open("tried.json", "w").write(json.dumps(tried))
 """
 
 
-def run(folder, code, seconds=30):
+def run(folder, code, seconds=30.0):
     (folder / "job.py").write_text(code, encoding="utf-8")
-    cmd = sandbox.command(folder, seconds, [sys.base_prefix], [sys.executable, "-I", "job.py"])
-    return subprocess.run(cmd, env={**os.environ, "ASSETFORGE_AGENT_WORKER_TOKEN": "secret"}, capture_output=True, text=True, timeout=60)
+    return sandbox.run(folder, seconds, [Path(sys.prefix), Path(sys.base_prefix)], [sys.executable, "-I", "job.py"])
 
 
 @needs_kernel
-def test_a_hostile_script_reaches_nothing_but_its_own_folder(tmp_path):
+def test_a_hostile_script_reaches_nothing_but_its_own_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("ASSETFORGE_AGENT_WORKER_TOKEN", "secret")
     work = tmp_path / "work"
     work.mkdir()
     (tmp_path / "secret.txt").write_text("secret")
-    done = run(work, HOSTILE.replace("WORKER", str(os.getpid())))
-    assert done.returncode == 0, done.stderr + (work / "output.log").read_text()
+    assert run(work, HOSTILE.replace("WORKER", str(os.getpid()))) == 0, (work / "output.log").read_text()
     tried = json.loads((work / "tried.json").read_text())
-    assert not {"ASSETFORGE_AGENT_WORKER_TOKEN"} & set(tried.pop("environment"))
+    environment = tried.pop("environment")
+    assert "ASSETFORGE_AGENT_WORKER_TOKEN" not in environment
     assert {name for name, result in tried.items() if result == "allowed"} == {"write inside", "thread"}
     assert sorted(p.name for p in tmp_path.iterdir()) == ["secret.txt", "work"]
 
 
 @needs_kernel
-def test_output_goes_to_a_file_of_limited_size(tmp_path):
-    done = run(tmp_path, "print('hello')")
-    assert done.stdout == "" and (tmp_path / "output.log").read_text() == "hello\n"
+def test_a_program_can_give_up_starting_programs(tmp_path):
+    """Even the one it was started from: Blender does this before it runs the script."""
+    code = f"""
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("sandbox", {sandbox.__file__!r})
+sandbox = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sandbox)
+if len(sys.argv) > 1: sys.exit(7)
+sandbox.forbid_exec()
+try:
+    os.execv(sys.executable, [sys.executable, "-I", "job.py", "again"])
+except PermissionError:
+    sys.exit(3)
+"""
+    (tmp_path / "job.py").write_text(code)
+    readable = [Path(sys.prefix), Path(sys.base_prefix), Path(sandbox.__file__)]
+    assert sandbox.run(tmp_path, 30, readable, [sys.executable, "-I", "job.py"]) == 3
+    assert sandbox.run(tmp_path, 30, readable, [sys.executable, "-I", "job.py", "again"]) == 7
 
 
-def test_without_the_kernel_support_the_worker_does_not_offer_the_job(monkeypatch):
+@needs_kernel
+@pytest.mark.parametrize("code", ["while True: pass", "import time\ntime.sleep(60)", "import os\nos.close(1); os.close(2)\nwhile True: pass"])
+def test_a_silent_endless_script_is_stopped_in_time(tmp_path, code):
+    started = time.monotonic()
+    with pytest.raises(sandbox.LimitReached, match="not finished"):
+        run(tmp_path, code, seconds=1)
+    assert time.monotonic() - started < 10
+
+
+@needs_kernel
+def test_disk_and_memory_are_limited(tmp_path, monkeypatch):
+    with pytest.raises(sandbox.LimitReached, match="disk"):
+        run(tmp_path, "for i in range(5000): open(f'f{i}', 'w').close()")
+    other = tmp_path / "other"
+    other.mkdir()
+    assert run(other, "try:\n    bytearray(6 * 2**30)\nexcept MemoryError:\n    raise SystemExit(5)") == 5
+
+
+@needs_kernel
+def test_a_sandbox_that_does_not_start_is_not_the_fault_of_the_script(tmp_path, monkeypatch):
+    monkeypatch.setattr(sandbox, "command", lambda *_: [sys.executable, "/nowhere/sandbox.py"])
+    with pytest.raises(sandbox.NotStarted, match="/nowhere/sandbox.py"):
+        run(tmp_path, "print('hello')")
+
+
+def test_a_worker_offers_the_job_only_after_a_real_build(monkeypatch):
+    from assetforge_export import object_pipeline
     from assetforge_worker import resources
     from assetforge_worker.config import WorkerConfig
 
     monkeypatch.setattr(resources, "blender_version", lambda _: "4.5.17")
-    for supported in (False, True):
-        monkeypatch.setattr(sandbox, "available", lambda supported=supported: supported)
+    for works in (False, True):
+        monkeypatch.setattr(object_pipeline, "ready", lambda _, works=works: works)
         features = resources.capabilities(WorkerConfig(server_url="http://x", name="w"), "/blender")["features"]
-        assert ("agent.object" in features) is supported and "agent.building" in features
+        assert ("agent.object" in features) is works and "agent.building" in features

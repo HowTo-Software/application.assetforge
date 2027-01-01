@@ -10,8 +10,10 @@ from __future__ import annotations
 import base64
 import binascii
 from datetime import timedelta
+from functools import partial
 from typing import Any, Literal
 
+from anyio import CapacityLimiter, to_thread
 from assetforge_vision import llm_object, llm_spec
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -33,6 +35,7 @@ from .workers import _lease_job
 router = APIRouter(prefix="/ai", tags=["ai"])
 worker_router = APIRouter(prefix="/worker", tags=["worker-protocol"])
 MAX_IMAGES = 10
+AI_CALLS = CapacityLimiter(32)  # threads of their own: answers take minutes, and heartbeats must not wait for them
 OBJECT_TIMEOUT_S = 900.0  # a script is thousands of tokens: a local model needs minutes for it
 TASKS = {"agent.building": {"spec", "critique"}, "agent.object": {"object_code", "object_review"}}  # what each job type may ask
 
@@ -126,7 +129,7 @@ class WorkerAiIn(BaseModel):
     spec: dict | None = None
     iteration: int = Field(default=0, ge=0, le=20)
     subject: str = Field(default="", max_length=200)
-    polygon_budget: int = Field(default=10_000, ge=200, le=200_000)
+    polygon_budget: int = Field(default=10_000, ge=200, le=2_000_000)
     code: str = Field(default="", max_length=llm_object.MAX_CODE)
     error: str = Field(default="", max_length=2000)
     facts: str = Field(default="", max_length=3000)
@@ -193,8 +196,8 @@ async def worker_ai(job_id: str, body: WorkerAiIn, request: Request, worker: Wor
     if len(images) > MAX_IMAGES:
         raise HTTPException(422, "too many images")
     try:
-        ans = await run_in_threadpool(answers.generate_json, db, settings, body.task, system, prompt, images, schema,
-                                      version, job_id, **how)
+        ans = await to_thread.run_sync(partial(answers.generate_json, db, settings, body.task, system, prompt, images, schema, version, job_id, **how),
+                                       limiter=AI_CALLS)
     except answers.AiRejected as exc:
         raise HTTPException(502, f"a IA recusou o pedido: {str(exc)[:600]}") from exc
     except answers.AiUnavailable as exc:  # the worker waits, or hands the job back without using an attempt
