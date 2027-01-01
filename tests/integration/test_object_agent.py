@@ -10,6 +10,7 @@ from assetforge_export import object_pipeline, sandbox
 from assetforge_export.object_pipeline import run_object_job
 from assetforge_export.pipeline import PipelineError
 from assetforge_validation.glb_checks import read_glb_json
+from PIL import Image
 
 from test_blender_engine import _blender
 
@@ -95,6 +96,19 @@ def test_the_model_is_one_mesh_on_the_ground(blender, tmp_path):
     run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
     doc, _ = read_glb_json(tmp_path / "out/model.glb")
     assert len(doc["meshes"]) == 1 and "cameras" not in doc
+
+
+def test_a_cut_out_picture_is_projected_onto_the_side_it_shows(blender, tmp_path):
+    cut_out = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    cut_out.paste("#00ff00", (50, 50, 150, 250))
+    cut_out.paste("#0000ff", (150, 50, 250, 250))
+    cut_out.save(tmp_path / "picture.png")
+    ai = Ai({"code": 'box("a", (0.2, 0.2, 0.2), material=mat("m", "#ff0000"))', "camera_above": 15}, {"score": 9.5, "code": ""})
+    result = run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
+    assert result["manifest"]["generation_params"]["picture_projected"] is True and result["validation"]["metrics"]["gltf_images"] == 1
+    front = Image.open(tmp_path / "out/thumbnail.png").convert("RGB")
+    colours = {max("rgb", key=lambda c: p["rgb".index(c)]) for p in zip(*[iter(front.tobytes())] * 3, strict=True) if max(p) - min(p) > 60}
+    assert colours == {"r", "g", "b"}  # the picture on the front, the plain material on the side
 
 
 def test_a_sandbox_that_does_not_start_is_not_blamed_on_the_script(blender, tmp_path, monkeypatch):

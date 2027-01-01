@@ -1,7 +1,8 @@
 """``agent.object``: an AI builds the thing in a picture by writing a Blender script (write -> build -> render -> compare -> correct).
 
 The AI is reached only through the API's worker proxy, which holds the gateway key. Its script runs in the sandbox (``sandbox.py``), never in
-this process, and everything it leaves behind is measured again here before it is delivered. The round with the best score is the result.
+this process, and everything it leaves behind is measured again here before it is delivered. The round with the best score is the result; the picture,
+when it is a cut-out, is then projected onto it.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ class Round:
     camera: tuple[float, float]
     score: float = 0.0
     issues: list[str] = field(default_factory=list)
+    outline: float = 0.0  # measured, not an opinion: decides between rounds with the same score
 
 
 def _glb_problem(path: Path) -> str:
@@ -136,6 +138,27 @@ class Workshop:
         return Round(code, folder, triangles, size, facts, [_view(folder, name) for name in VIEWS], camera)
 
 
+    def project(self, best: Round, picture: Path) -> bool:
+        """The picture on the model, in place of the plain model. False when it has a background, or when anything goes wrong: then the plain one stays."""
+        try:
+            crop = llm_object.projection(picture.read_bytes())
+            if crop is None:
+                return False
+            crop.save(best.folder / "picture.png")
+            camera = [str(c) for c in best.camera]
+            self._blender(best.folder, "texture", "model.glb", "picture.png", *camera)
+            model = best.folder / "textured.glb"
+            check = validate_glb(model) if not _glb_problem(model) else None
+            if check is None or not check.passed or check.metrics.get("glb_triangles") != best.triangles:
+                return False
+            self._blender(best.folder, "render", "textured.glb", str(RENDER_SIZE), str(RENDER_SAMPLES), *camera)
+            _view(best.folder, "three_quarter")
+        except (OSError, ValueError, SubprocessTimeout, SubprocessFailed):
+            return False
+        model.replace(best.folder / "model.glb")
+        return True
+
+
 def _size(model: Path) -> tuple[float, float, float]:
     import trimesh
 
@@ -187,7 +210,7 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         reply = ai({"task": task, **refs, **body})
         models.add(str(reply.get("model")))
         log(f"IA: {task} via {reply.get('provider')}/{reply.get('model')}{' (cache)' if reply.get('cached') else ''} tokens={reply.get('total_tokens', 0)}")
-        return reply["data"] if isinstance(reply.get("data"), dict) else {}
+        return {**reply["data"], "outline": reply.get("outline_match") or 0.0} if isinstance(reply.get("data"), dict) else {}
 
     def build(answer: dict) -> Round:
         for attempt in range(1, REPAIRS + 1):
@@ -214,8 +237,9 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         except (TypeError, ValueError):
             current.score = 0.0
         current.issues = [str(i)[:300] for i in review.get("issues") or []][:12] if isinstance(review.get("issues"), list) else []
+        current.outline = float(review.get("outline") or 0.0)
         rounds.append(current)
-        log(f"rodada {len(rounds)}: nota {current.score:.1f}/10; {'; '.join(current.issues[:3])}")
+        log(f"rodada {len(rounds)}: nota {current.score:.1f}/10, contorno {current.outline:.0%}; {'; '.join(current.issues[:3])}")
         if current.score >= target or len(rounds) > corrections:
             break
         try:
@@ -225,12 +249,15 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         except PipelineError as exc:  # a correction that never builds does not spoil the rounds before it
             log(str(exc), "warning")
             break
-    best = max(rounds, key=lambda r: r.score)
+    best = max(rounds, key=lambda r: (r.score, r.outline))
+    picture = workdir / "picture.png"
+    projected = picture.is_file() and shop.project(best, picture)
+    log("a imagem foi projetada no modelo" if projected else "o modelo fica em cores lisas (a imagem não é um recorte)")
     stage("agent_loop", "done", detail=f"melhor nota {best.score:.1f}/10 em {len(rounds)} rodada(s)")
-    return _deliver(job, params, workdir / "out", rounds, best, target, sorted(models), stage)
+    return _deliver(job, params, workdir / "out", rounds, best, target, sorted(models), projected, stage)
 
 
-def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], best: Round, target: float, models: list[str],
+def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], best: Round, target: float, models: list[str], projected: bool,
              stage: Callable[..., None]) -> dict:
     stage("validate_outputs", "start")
     (out / "agent").mkdir(parents=True)
@@ -245,7 +272,7 @@ def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], be
             target_file.parent.mkdir(exist_ok=True)
             shutil.copyfile(view, target_file)
             renders.append(target_file.relative_to(out).as_posix())
-        history.append({"iteration": n, "score": r.score, "issues": r.issues, "triangles": r.triangles, "renders": renders})
+        history.append({"iteration": n, "score": r.score, "outline_match": round(r.outline, 3), "issues": r.issues, "triangles": r.triangles, "renders": renders})
     (out / "agent" / "history.json").write_text(json.dumps({"best_score": best.score, "target_score": target, "rounds": history}, indent=2), encoding="utf-8")
     report = validate_glb(out / "model.glb")
     report.checks.append(ValidationCheck(name="likeness", status="pass" if best.score >= target else "warn",
@@ -267,7 +294,7 @@ def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], be
         lods=[LodInfo(level=0, triangles=best.triangles, file="model.glb")], triangle_count=best.triangles, triangle_budget=(0, params.polygon_budget),
         license="Model written by an AI from a reference picture; the rights of the picture apply",
         provenance={"generator": f"{JOB_TYPE}@{GENERATOR_VERSION}", "prompts": llm_object.PROMPT_VERSION, "job_id": str(job.get("job_id", ""))},
-        engine="blender", generation_params={**params.model_dump(mode="json"), "best_score": best.score, "rounds": len(rounds)},
+        engine="blender", generation_params={**params.model_dump(mode="json"), "best_score": best.score, "rounds": len(rounds), "picture_projected": projected},
         files=files, created_at=datetime.now(UTC))
     (out / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
     package = out / f"{job['asset_id']}_v{manifest.version}.zip"

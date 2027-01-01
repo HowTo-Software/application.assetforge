@@ -60,8 +60,8 @@ export function AssetDetail({ id, initialVersion, onClose }: { id: string; initi
     mutationFn: async () => {
       if (!a?.manifest) throw new Error(t("sem manifesto"));
       if (a.manifest.generator_id === "agent.object") {
-        const { best_score: _b, rounds: _r, ...params } = a.manifest.generation_params as Record<string, unknown>;
-        void [_b, _r];
+        const { best_score: _b, rounds: _r, picture_projected: _p, ...params } = a.manifest.generation_params as Record<string, unknown>;
+        void [_b, _r, _p];
         return api("/jobs", { method: "POST", json: { name: a.name, asset_id: a.id, job_type: "agent.object", params, formats: ["glb"] } });
       }
       const seedText = await prompt({ title: t("Gerar nova versão"), text: t("A versão atual continua disponível."), label: t("Seed para a nova versão (vazio = mesma seed)"), value: String(a.seed ?? ""), type: "number", optional: true, action: t("Gerar") });

@@ -12,7 +12,7 @@ import io
 import numpy as np
 from PIL import Image
 
-PROMPT_VERSION = "object-1"
+PROMPT_VERSION = "object-2"
 MAX_CODE = 40_000
 REASONING = "low"  # the code matters, not long thinking: a local model answers several times sooner
 
@@ -42,8 +42,7 @@ RULES = """Rules for the script:
 - Model the object only: no ground, background, camera, light, text labels, shadow or packaging that is not part of it.
 - It is a solid 3D object: give every part its real depth along Y. Parts must touch or overlap slightly; nothing floats.
 - At most {budget} triangles. Put them where the silhouette needs them.
-- Plain colours only, one material per visible colour, made with mat(). Node textures, images and UVs are lost. Small painted details (a label, a stripe,
-  a logo) are thin separate shapes that stand 0.5 mm or more in front of the surface.
+{surface}
 - Prefer the helpers. Use bpy or bmesh yourself only for shapes they cannot make. No bpy.ops that need a window, no files, no render, no export.
 
 Helpers (all return the object; rotation is in degrees around X, Y, Z; location is the origin of the shape):
@@ -56,6 +55,8 @@ Helpers (all return the object; rotation is in degrees around X, Y, Z; location 
   tube(name, [(x, y, z), ...], radius, material, closed=False, segments=12)     a smooth tube along points; radius may be a list, one per point: wires, straps,
       handles, stems, limbs
   blob(name, (x, y, z), location, material, rotation, detail=3)        an ellipsoid of that size: organic lumps, knobs
+  tilt(degrees)      turns everything built so far in the picture plane, clockwise as seen from the front. For a diagonal round thing: build it upright
+      around Z, then call tilt() once at the end
 The helpers return normal Blender objects: you can still change obj.location, obj.scale, obj.rotation_euler (radians) or add modifiers (subdivision, mirror,
 boolean, solidify). Modifiers are applied for you.
 
@@ -65,10 +66,23 @@ lathe("cup", [(0, 0), (0.038, 0), (0.041, 0.004), (0.041, 0.095), (0.037, 0.095)
 tube("handle", [(0.038, 0, 0.078), (0.068, 0, 0.080), (0.072, 0, 0.045), (0.060, 0, 0.022), (0.038, 0, 0.020)], 0.0055, red)"""
 
 
+PROJECTED = """- SHAPE ONLY. Afterwards the reference picture itself is projected onto your model from the reference camera, so print, labels, rust, grain, seams, stains,
+  small bumps and scratches appear by themselves. Never model them: a shape that only stands for a surface detail spoils the picture. What counts is the
+  outline, the parts and their depth.
+- One mat() per real material, in its plain average colour; it shows on the sides and the back, where the picture does not reach."""
+PLAIN = """- Plain colours only, one material per visible colour, made with mat(). Node textures, images and UVs are lost. Small painted details (a label, a stripe,
+  a logo) are thin separate shapes that stand 0.5 mm or more in front of the surface."""
+
+
+def _rules(budget: int, measured: str) -> str:
+    """A picture that can be measured is a cut-out, and only a cut-out is projected onto the model."""
+    return RULES.replace("{budget}", str(budget)).replace("{surface}", PROJECTED if measured else PLAIN)
+
+
 def code_prompt(n_images: int, budget: int, measured: str = "", subject: str = "", error: str = "", previous: str = "") -> str:
     parts = [f"You get {n_images} reference picture(s) of ONE object. Write a Blender script that builds it.",
              "Look first: what it is, its real size, its parts, the silhouette of each part, which colour each part has. Then write the script.",
-             RULES.replace("{budget}", str(budget))]
+             _rules(budget, measured)]
     if measured:
         parts.append(f"MEASURED in the first picture (exact, use it):\n{measured}")
     if subject:
@@ -83,10 +97,11 @@ def review_prompt(n_refs: int, n_renders: int, budget: int, code: str, facts: st
         f"The first {n_refs} picture(s) are the REFERENCE. The next {n_renders} are RENDERS of the model that your script built: "
         "from the camera of the reference, three-quarter, back.",
         "Compare them like a strict art director. First the silhouette and the proportions of the first render against the reference, then missing or "
-        "floating parts, depth, colours, small details.",
+        "floating parts and depth." + (" The renders are still in plain colours: ignore every difference that is only on the surface." if measured
+                                       else " Then colours and small details."),
         "Answer with: score = 0 to 10 (10: the same object; 7: recognisable at once, with visible differences; below 5: wrong shape or parts missing); "
         "issues = the concrete differences, worst first; code = the WHOLE corrected script. Change what the issues name and keep what is right.",
-        RULES.replace("{budget}", str(budget)), *([f"MEASURED in the reference:\n{measured}"] if measured else []),
+        _rules(budget, measured), *([f"MEASURED in the reference:\n{measured}"] if measured else []),
         *([f"MEASURED in the first render:\n{comparison}"] if comparison else []), f"The model: {facts}", f"CURRENT SCRIPT:\n{code}"])
 
 
@@ -130,6 +145,39 @@ def measure(data: bytes, rows: int = 24) -> str:
         lines.append("Main colours, with the light of the photo in them: "
                      + ", ".join("#{:02x}{:02x}{:02x} {}%".format(*colours[c * 3:c * 3 + 3], round(100 * n / total)) for n, c in counts))
     return "\n".join(lines)
+
+
+def _blur(layer: np.ndarray, radius: int) -> np.ndarray:
+    """Mean of the square around each pixel; outside the picture counts as 0."""
+    for axis in (0, 1):
+        sums = np.cumsum(np.pad(layer, [(radius + 1, radius) if a == axis else (0, 0) for a in (0, 1)]), axis=axis, dtype=np.float64)
+        ends = [slice(None)] * 2
+        starts = [slice(None)] * 2
+        ends[axis], starts[axis] = slice(2 * radius + 1, None), slice(None, -2 * radius - 1)
+        layer = (sums[tuple(ends)] - sums[tuple(starts)]) / (2 * radius + 1)
+    return layer
+
+
+def projection(data: bytes, side: int = 1024) -> Image.Image | None:
+    """The object cropped to its outline, with its colours continued past the edge so that no background shows at a seam. None without a cut-out."""
+    with Image.open(io.BytesIO(data)) as opened:
+        image = opened.convert("RGBA") if "A" in opened.getbands() else opened.convert("RGB")
+    if _mask(image) is None:
+        return None
+    image = image.crop(image.getchannel("A").point(lambda a: 255 if a > 127 else 0).getbbox())
+    image.thumbnail((side, side))
+    alpha = np.asarray(image.getchannel("A"), np.float32)[..., None] / 255
+    alpha[alpha < 0.9] = 0  # the soft edge still has background in it
+    colour, weight = np.asarray(image.convert("RGB"), np.float32) * alpha, alpha
+    out, known = colour.copy(), alpha[..., 0] > 0
+    for radius in (1, 2, 4, 8, 16, 32, 64, 128):
+        spread = _blur(weight[..., 0], radius)
+        fill = ~known & (spread > 0.01)
+        for channel in range(3):
+            out[..., channel][fill] = (_blur(colour[..., channel], radius) / np.maximum(spread, 1e-6))[fill]
+        known |= fill
+    out[~known] = colour[alpha[..., 0] > 0].mean(0)
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8))
 
 
 def outline_match(reference: bytes, render: bytes) -> float | None:

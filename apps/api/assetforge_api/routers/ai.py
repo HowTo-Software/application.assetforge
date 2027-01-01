@@ -146,11 +146,11 @@ def decode_image(b64: str, limit: int) -> tuple[bytes, str]:
     raise HTTPException(422, "renders must be PNG or JPEG")
 
 
-def _object_question(body: WorkerAiIn, refs: list[bytes], settings) -> tuple[list[tuple[bytes, str]], str, dict]:  # noqa: ANN001
-    """Pictures, prompt and schema of an ``agent.object`` question. What can be measured in the pictures is measured here, not guessed by the AI."""
+def _object_question(body: WorkerAiIn, refs: list[bytes], settings) -> tuple[list[tuple[bytes, str]], str, dict, float | None]:  # noqa: ANN001
+    """Pictures, prompt, schema and outline match of an ``agent.object`` question. What can be measured in the pictures is measured here, not guessed by the AI."""
     renders = [decode_image(b, settings.max_reference_mb * 1024 * 1024)[0] for b in body.renders_b64]
     try:
-        measured = llm_object.measure(refs[0])
+        measured, match = llm_object.measure(refs[0]), None
         if body.task == "object_code":
             prompt, schema = llm_object.code_prompt(len(refs), body.polygon_budget, measured, body.subject, body.error, body.code), llm_object.CODE_SCHEMA
         else:
@@ -160,7 +160,7 @@ def _object_question(body: WorkerAiIn, refs: list[bytes], settings) -> tuple[lis
             comparison = "" if match is None else f"outline overlap with the reference: {match:.0%}\n{llm_object.measure(renders[0])}"
             prompt = llm_object.review_prompt(len(refs), len(renders), body.polygon_budget, body.code, body.facts, measured, comparison)
             schema = llm_object.REVIEW_SCHEMA
-        return [(llm_object.flatten(data), "image/jpeg") for data in (*refs, *renders)], prompt, schema
+        return [(llm_object.flatten(data), "image/jpeg") for data in (*refs, *renders)], prompt, schema, match
     except (OSError, Image.DecompressionBombError) as exc:
         raise HTTPException(422, "a picture could not be read") from exc
 
@@ -174,11 +174,11 @@ async def worker_ai(job_id: str, body: WorkerAiIn, request: Request, worker: Wor
         raise HTTPException(403, "these pictures do not belong to the job")
     settings = request.app.state.settings
     refs = [(reference_path(request, r).read_bytes(), "image/png") for r in body.reference_ids]
-    system, version, how = llm_spec.SYSTEM, llm_spec.PROMPT_VERSION, {}
+    system, version, how, match = llm_spec.SYSTEM, llm_spec.PROMPT_VERSION, {}, None
     if body.task.startswith("object_"):
         # answers are remembered per job: an interrupted one continues where it was, a new one is a new try
         system, version, how = llm_object.SYSTEM, f"{llm_object.PROMPT_VERSION}:{job_id}", {"reasoning_effort": llm_object.REASONING, "timeout_s": OBJECT_TIMEOUT_S}
-        images, prompt, schema = await run_in_threadpool(_object_question, body, [data for data, _ in refs], settings)
+        images, prompt, schema, match = await run_in_threadpool(_object_question, body, [data for data, _ in refs], settings)
     elif body.task == "spec":
         images = refs
         prompt = llm_spec.spec_prompt(len(refs), body.category_hint, body.validation_error, body.previous)
@@ -200,4 +200,4 @@ async def worker_ai(job_id: str, body: WorkerAiIn, request: Request, worker: Wor
     except answers.AiUnavailable as exc:  # the worker waits, or hands the job back without using an attempt
         wait = max(5.0, (exc.retry_at - utcnow()).total_seconds()) if exc.retry_at else None
         return JSONResponse(status_code=429, content={"detail": str(exc)[:1500], "retry_after_s": wait})
-    return {"data": ans.data, "provider": ans.provider, "model": ans.model, "cached": ans.cached, "total_tokens": ans.total_tokens}
+    return {"data": ans.data, "provider": ans.provider, "model": ans.model, "cached": ans.cached, "total_tokens": ans.total_tokens, "outline_match": match}

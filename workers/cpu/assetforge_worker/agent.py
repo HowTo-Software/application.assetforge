@@ -251,6 +251,8 @@ class Agent:
             if job["job_type"] == RECONSTRUCT:
                 for view, ref in job["params"]["references"].items():
                     self.client.download_reference(ref, workdir / f"{view}.png")
+            if job["job_type"] == "agent.object":  # projected onto the finished model
+                self.client.download_reference(job["params"]["reference_ids"][0], workdir / "picture.png")
             if job["job_type"] == "asset.prepare":
                 self.client.download_master(job_id, token, workdir / "master.glb")
             if job["job_type"] == "import.mesh":

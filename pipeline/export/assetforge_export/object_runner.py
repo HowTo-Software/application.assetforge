@@ -2,6 +2,7 @@
 
     blender -b --factory-startup --python object_runner.py -- build <asset.py> <triangle budget>    -> model.glb, report.json
     blender -b --factory-startup --python object_runner.py -- render <model.glb> <size> <samples> <around> <above>   -> view_<name>.png
+    blender -b --factory-startup --python object_runner.py -- texture <model.glb> <picture.png> <around> <above>       -> textured.glb
 
 ``build`` runs a script that an AI wrote. Whatever it leaves in the scene becomes one mesh in metres, standing on the ground at the origin.
 ``report.json`` comes from the same process, so the worker only uses it as a message for the AI and measures the GLB itself.
@@ -155,7 +156,16 @@ def blob(name, size, location=(0, 0, 0), material=None, rotation=(0, 0, 0), deta
     return _add(name, bm, material, location, rotation, True, 0)
 
 
-HELPERS = {f.__name__: f for f in (mat, box, lathe, plate, tube, blob)}
+def tilt(degrees):
+    """Turns everything built so far in the picture plane, clockwise as seen from the front."""
+    bpy.context.view_layer.update()
+    turn = Matrix.Rotation(math.radians(degrees), 4, "Y")
+    for obj in bpy.context.scene.objects:
+        if obj.parent is None:
+            obj.matrix_world = turn @ obj.matrix_world
+
+
+HELPERS = {f.__name__: f for f in (mat, box, lathe, plate, tube, blob, tilt)}
 
 
 # ------------------------------------------------------------------------------------------------ build
@@ -230,14 +240,74 @@ def build(script, budget):
 
 
 # ------------------------------------------------------------------------------------------------ render
-def render(glb, size, samples, around, above):
+def load(glb):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(Path(glb).resolve()))
+    corners = [o.matrix_world @ Vector(c) for o in bpy.context.scene.objects if o.type == "MESH" for c in o.bound_box]
+    lo, hi = Vector(map(min, zip(*corners))), Vector(map(max, zip(*corners)))
+    return (lo + hi) / 2, max((hi - lo).length / 2, 1e-4)
+
+
+def look(camera, centre, radius, around, above):
+    a, e = math.radians(around), math.radians(above)
+    camera.location = centre + Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))) * radius * 4.3
+    camera.rotation_euler = (centre - camera.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def add_camera(radius):
+    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+    camera.data.lens, camera.data.clip_start, camera.data.clip_end = 70, radius * 0.01, radius * 100
+    bpy.context.scene.collection.objects.link(camera)
+    bpy.context.scene.camera = camera
+    return camera
+
+
+def texture(glb, picture, around, above):
+    """Projects the cut-out picture onto the faces that its camera sees. ``picture`` is cropped to the object, so its edges are the outline."""
+    from bpy_extras.object_utils import world_to_camera_view  # type: ignore[import-not-found]
+
+    centre, radius = load(glb)
     scene = bpy.context.scene
-    corners = [o.matrix_world @ Vector(c) for o in scene.objects if o.type == "MESH" for c in o.bound_box]
-    lo = Vector(map(min, zip(*corners)))
-    hi = Vector(map(max, zip(*corners)))
-    centre, radius = (lo + hi) / 2, max((hi - lo).length / 2, 1e-4)
+    obj = next(o for o in scene.objects if o.type == "MESH")
+    mesh, world = obj.data, obj.matrix_world
+    camera = add_camera(radius)
+    look(camera, centre, radius, around, above)
+    bpy.context.view_layer.update()
+    seen = [world_to_camera_view(scene, camera, world @ v.co) for v in mesh.vertices]
+    lo = [min(p[i] for p in seen) for i in (0, 1)]
+    span = [max(max(p[i] for p in seen) - lo[i], 1e-9) for i in (0, 1)]
+    uv = mesh.uv_layers.new(name="UVMap") if not mesh.uv_layers else mesh.uv_layers[0]
+    photo = mat("photo", "#ffffff", roughness=0.55)
+    shader = photo.node_tree.nodes["Principled BSDF"]
+    node = photo.node_tree.nodes.new("ShaderNodeTexImage")
+    node.image = bpy.data.images.load(str(Path(picture).resolve()))
+    photo.node_tree.links.new(node.outputs["Color"], shader.inputs["Base Color"])
+    mesh.materials.append(photo)
+    slot, depsgraph = len(mesh.materials) - 1, bpy.context.evaluated_depsgraph_get()
+    eyes = [camera.location.copy()]
+    if abs(around) < 10 and abs(above) < 10:  # a thing photographed flat: its back looks like its front
+        eyes.append(centre * 2 - eyes[0])
+    for face in mesh.polygons:
+        middle = world @ face.center
+        normal = (world.to_3x3() @ face.normal).normalized()
+        points = [middle, *(middle.lerp(world @ mesh.vertices[i].co, 0.6) for i in face.vertices)]
+        for eye in eyes:
+            if normal.dot((eye - middle).normalized()) < 0.12:
+                continue
+            if any((hit := scene.ray_cast(depsgraph, eye, (p - eye).normalized()))[0] and (hit[1] - p).length < radius * 0.02 for p in points):
+                face.material_index = slot
+                break
+        for loop in face.loop_indices:
+            point = seen[mesh.loops[loop].vertex_index]
+            uv.data[loop].uv = ((point[0] - lo[0]) / span[0], (point[1] - lo[1]) / span[1])
+    bpy.data.objects.remove(camera)
+    bpy.ops.export_scene.gltf(filepath=str(Path("textured.glb").resolve()), export_format="GLB", export_yup=True, export_normals=True, export_materials="EXPORT",
+                              export_image_format="JPEG", export_image_quality=88, export_cameras=False, export_lights=False)
+
+
+def render(glb, size, samples, around, above):
+    centre, radius = load(glb)
+    scene = bpy.context.scene
     world = bpy.data.worlds.new("world")
     world.use_nodes = True
     world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.5, 0.5, 0.5, 1)
@@ -247,10 +317,7 @@ def render(glb, size, samples, around, above):
         sun.data.energy, sun.data.angle = energy, math.radians(12)
         sun.rotation_euler = [math.radians(a) for a in turn]
         scene.collection.objects.link(sun)
-    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
-    camera.data.lens, camera.data.clip_start, camera.data.clip_end = 70, radius * 0.01, radius * 100
-    scene.collection.objects.link(camera)
-    scene.camera = camera
+    camera = add_camera(radius)
     scene.render.engine = "CYCLES"
     scene.cycles.device, scene.cycles.samples, scene.cycles.use_denoising = "CPU", samples, True
     scene.view_settings.view_transform = "Standard"
@@ -258,9 +325,7 @@ def render(glb, size, samples, around, above):
     scene.render.film_transparent = True
     scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGBA"
     for name, (turn, height) in {"reference": (around, above), **VIEWS}.items():
-        a, e = math.radians(turn), math.radians(height)
-        camera.location = centre + Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))) * radius * 4.3
-        camera.rotation_euler = (centre - camera.location).to_track_quat("-Z", "Y").to_euler()
+        look(camera, centre, radius, turn, height)
         scene.render.filepath = str(Path(f"view_{name}.png").resolve())
         bpy.ops.render.render(write_still=True)
 
@@ -269,5 +334,7 @@ if __name__ == "__main__":
     mode, *args = sys.argv[sys.argv.index("--") + 1:]
     if mode == "build":
         build(args[0], int(args[1]))
+    elif mode == "texture":
+        texture(args[0], args[1], float(args[2]), float(args[3]))
     else:
         render(args[0], int(args[1]), int(args[2]), float(args[3]), float(args[4]))

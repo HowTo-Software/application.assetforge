@@ -93,9 +93,10 @@ the asset. Choose **AI agent (Blender)** as the 3D AI in Hank Assets, or send `j
 * **Sandbox** (`pipeline/export/assetforge_export/sandbox.py`): the script has no network, no secrets, no other processes or programs, and can write only
   in its own folder. The worker measures the GLB again outside the sandbox and refuses one that points to other files.
 * **Pictures:** cut-outs (transparent background) work best. Their outline and colours are measured, and every render is compared with the real outline
-  from the camera angle that the model estimated. With a background the model has to judge by eye.
-* **Result:** clean, light models in plain colours, without image textures. Good for tools, containers and simple objects; weak for cloth,
-  animals, people and printed labels.
+  from the camera angle that the model estimated. In the end the picture itself is projected onto the model, so labels, rust and grain are real. With a
+  background nothing can be measured or projected: the model judges by eye and the result has plain colours.
+* **Result:** clean, light models. Good for tools, containers and simple objects; weak for cloth, animals and people. The sides and back that the picture
+  does not show have plain colours; a thing photographed flat gets the picture on its back too.
 * **Time:** nearly all of it is the model writing, a few minutes per answer on a local one. The asset keeps `agent/asset.py` (the script) and every round
   in `agent/history.json`; the Library shows them under the 3D preview.
 

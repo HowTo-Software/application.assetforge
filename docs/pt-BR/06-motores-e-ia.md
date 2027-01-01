@@ -93,9 +93,10 @@ Escolha **AI agent (Blender)** como IA do 3D no Hank Assets, ou envie `job_type:
 * **Sandbox** (`pipeline/export/assetforge_export/sandbox.py`): o script não tem rede, segredos, outros processos nem programas, e só grava na própria
   pasta. O worker mede o GLB de novo fora da sandbox e recusa um que aponte para outros arquivos.
 * **Imagens:** recortes (fundo transparente) funcionam melhor. O contorno e as cores são medidos, e cada render é comparado com o contorno real no ângulo
-  de câmera que o modelo estimou. Com fundo, o modelo precisa julgar a olho.
-* **Resultado:** modelos limpos e leves em cores lisas, sem texturas de imagem. Bom para ferramentas, recipientes e objetos simples; fraco para
-  tecidos, animais, pessoas e rótulos impressos.
+  de câmera que o modelo estimou. No fim, a própria imagem é projetada no modelo: rótulos, ferrugem e veios são reais. Com fundo nada pode ser medido
+  nem projetado: o modelo julga a olho e o resultado fica em cores lisas.
+* **Resultado:** modelos limpos e leves. Bom para ferramentas, recipientes e objetos simples; fraco para tecidos, animais e pessoas. Os lados e o fundo que
+  a imagem não mostra ficam em cores lisas; um objeto fotografado de frente recebe a imagem também atrás.
 * **Tempo:** quase todo ele é o modelo escrevendo, alguns minutos por resposta em um modelo local. O asset guarda `agent/asset.py` (o script) e cada rodada
   em `agent/history.json`; a Biblioteca os mostra abaixo do preview 3D.
 

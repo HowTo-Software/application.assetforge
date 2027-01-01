@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **AI agent (Blender)**, job type `agent.object`: the gateway's model writes a Blender script from a picture, and a CPU worker builds it, renders it and
-  sends it back for correction. Needs no GPU. Also as the 3D AI of a shipment. The scripts run in a kernel sandbox without network or secrets.
+  sends it back for correction; a cut-out picture is then projected onto it. Needs no GPU. Also as the 3D AI of a shipment. The scripts run in a kernel sandbox without network or secrets.
 - The Library shows the rounds of an AI agent: score, problems and renders.
 - NAS folders for the production release: `scripts/ops/add-nas-source.ps1` mounts one read-only on the host (SMB or NFS) and it stays
   connected after every deploy. **`release/compose.yml` changed:** run it, or `setup.ps1`, before approving the next deploy.
