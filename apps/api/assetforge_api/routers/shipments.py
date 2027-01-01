@@ -45,7 +45,7 @@ PolygonBudget = Annotated[int, Field(ge=0, le=2_000_000), AfterValidator(_check_
 class ShipmentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     upload_id: str = Field(pattern=r"^upl_[0-9a-f]{12}$")
-    engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] = "auto"
+    engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python", "blender-agent"] = "auto"
     default_category: Literal["building", "vehicle", "npc", "prop"] | None = None
     analyze: bool = True
     vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)  # gateway model that reads the images (GET /shipments/vision); None = assetforge-vision
@@ -60,7 +60,7 @@ class ShipmentCreate(BaseModel):
 class ShipmentPatch(BaseModel):
     polygon_budget: PolygonBudget | None = None
     machines: Machines | None = Field(default=None, max_length=2)
-    engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] | None = None
+    engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python", "blender-agent"] | None = None
     default_category: Literal["building", "vehicle", "npc", "prop"] | None = None
 
 
@@ -68,7 +68,7 @@ class ItemPatch(BaseModel):
     machines: Machines | None = Field(default=None, max_length=2)  # [] = follow the shipment
     name: str | None = Field(default=None, min_length=1, max_length=120)
     category: Literal["building", "vehicle", "npc", "prop"] | None = None
-    engine: Literal["", "auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] | None = None
+    engine: Literal["", "auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python", "blender-agent"] | None = None
     excluded: bool | None = None
     subject: str | None = Field(default=None, max_length=100)  # corrects what the AI called it
     description: str | None = Field(default=None, max_length=900)
@@ -82,7 +82,7 @@ class FolderImport(BaseModel):
     name: str | None = Field(default=None, max_length=160)
     images: bool = True  # images -> Hank Assets items (read by the vision model, then queued for 3D)
     meshes: bool = True  # .glb/.gltf/.obj/.fbx -> Library assets (converted to GLB)
-    engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] = "auto"
+    engine: Literal["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python", "blender-agent"] = "auto"
     analyze: bool = True
     vision: str | None = Field(default=None, pattern=gateway.MODEL_NAME)
     auto_enqueue: bool = False
@@ -102,7 +102,7 @@ class BulkAssign(BaseModel):
 
     where_category: Literal["building", "vehicle", "npc", "prop", "none"] | None = None
     where_status: Literal["ready", "duplicate", "rejected", "excluded"] | None = "ready"
-    set_engine: Literal["", "auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"] | None = None
+    set_engine: Literal["", "auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python", "blender-agent"] | None = None
     set_category: Literal["building", "vehicle", "npc", "prop"] | None = None
     set_machines: Machines | None = Field(default=None, max_length=2)
 
@@ -145,6 +145,8 @@ def engines(db: Session = Depends(get_db)) -> dict[str, Any]:
     for key, entry in ENGINES.items():
         options.append({"id": key, **entry, "workers": sum(1 for w in workers if f"engine.{key}" in (w.capabilities or {}).get("features", [])),
                         "experimental": True, "commercial_status": "pending"})
+    options.append({"id": shipment_import.OBJECT_AGENT, "label": "AI agent (Blender)", "views": ["front"],
+                    "workers": sum(1 for w in workers if "agent.object" in (w.capabilities or {}).get("features", []))})
     online = [w for w in workers if w.kind == "nvidia"]
     machines = {m: sum(1 for w in online if machine_of(w) == m) for m in MACHINES}
     return {"items": options, "categories": list(CATEGORIES), "machines": machines}

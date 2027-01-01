@@ -138,7 +138,7 @@ def image_data_url(image: Image, side: int = 1280) -> str:
 
 
 def chat(settings, system: str, prompt: str, images: list[Image] | None = None, *, model: str | None = None, max_tokens: int | None = 1024,
-         temperature: float = 0.0, response_format: dict | None = None, timeout_s: float | None = None,
+         temperature: float = 0.0, response_format: dict | None = None, reasoning_effort: str | None = None, timeout_s: float | None = None,
          transport: httpx.BaseTransport | None = None) -> Reply:
     """One ``chat/completions`` call, with one retry after a short rate limit, a server error or a broken connection."""
     _require(settings)
@@ -152,6 +152,8 @@ def chat(settings, system: str, prompt: str, images: list[Image] | None = None, 
         body["max_tokens"] = max_tokens + settings.llm_gateway_reasoning_tokens
     if response_format:
         body["response_format"] = response_format
+    if reasoning_effort:
+        body["reasoning_effort"] = reasoning_effort
     what, started = f"gateway {model}", time.monotonic()
     error = GatewayError(what)
     for attempt in (1, 2):
@@ -202,9 +204,10 @@ def simplify_schema(node: Any) -> Any:
     return node
 
 
-def chat_json(settings, system: str, prompt: str, images: list[Image], schema: dict, *, model: str | None = None) -> tuple[Any, Reply]:
+def chat_json(settings, system: str, prompt: str, images: list[Image], schema: dict, *, model: str | None = None,
+              reasoning_effort: str | None = None, timeout_s: float | None = None) -> tuple[Any, Reply]:
     """An answer constrained by a JSON Schema, parsed."""
-    reply = chat(settings, system, prompt, images, model=model, max_tokens=None, temperature=0.2,
+    reply = chat(settings, system, prompt, images, model=model, max_tokens=None, temperature=0.2, reasoning_effort=reasoning_effort, timeout_s=timeout_s,
                  response_format={"type": "json_schema", "json_schema": {"name": "assetforge", "schema": simplify_schema(schema)}})
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.text.strip())
     try:

@@ -262,12 +262,12 @@ class Agent:
             env = {**os.environ, "PYTHONUNBUFFERED": "1", "OMP_NUM_THREADS": str(job["requirements"].get("cpu_cores", 1))}
             if self.blender:
                 env["BLENDER_BIN"] = self.blender
-            if job["job_type"] == "agent.building":  # the child reaches the cloud AI only through the API proxy, with this lease
+            if job["job_type"] in ("agent.building", "agent.object"):  # the child reaches the cloud AI only through the API proxy, with this lease
                 env.update(ASSETFORGE_AGENT_AI_URL=f"{self.client.base}/worker/jobs/{job_id}/ai", ASSETFORGE_AGENT_WORKER_TOKEN=self.client.token or "",
                            ASSETFORGE_AGENT_LEASE=token)
             retryable, error, quota_wait = True, None, None
-            try:
-                run_supervised(cmd, timeout=self.cfg.job_timeout_s, on_line=on_line, should_cancel=cancel.is_set,
+            try:  # agent.object asks the AI several times and each answer takes minutes
+                run_supervised(cmd, timeout=self.cfg.job_timeout_s * (4 if job["job_type"] == "agent.object" else 1), on_line=on_line, should_cancel=cancel.is_set,
                                cwd=workdir, env=env)
             except JobCancelled:
                 if job["job_type"].startswith("ai."):

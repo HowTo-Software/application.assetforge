@@ -27,6 +27,7 @@ export const STAGE_LABEL: Record<string, string> = {
   postprocess: "Otimizando: reduzindo polígonos e gerando LODs",
   validate_outputs: "Validando o resultado",
   package: "Empacotando os arquivos",
+  ai_code: "A IA está olhando a imagem e escrevendo o script do Blender",
   ai_spec: "A IA está lendo as referências e escrevendo a especificação",
   agent_loop: "Agente: renderizando, comparando com as referências e corrigindo",
   generate_geometry: "Montando a geometria",

@@ -25,6 +25,11 @@ Jobs run in subprocesses with a timeout and a private temp directory. Worker con
 (`--cap-drop ALL`), set `no-new-privileges`, and the engine weights are mounted **read-only**. The Python Pixal3D worker has no network
 (`network_mode: none`).
 
+**Scripts written by an AI** (`agent.object`) are treated as hostile: a picture could carry instructions for the model. They run only inside a kernel
+sandbox (Landlock, seccomp and resource limits) that the script cannot leave: no network, no environment, no other process or program, no files outside
+its folder, no links or pipes for the worker to trip over. A worker whose kernel cannot enforce all of it does not offer the job type. The quick check of
+the script before the run only gives clearer errors; it is not the protection.
+
 ## Secrets
 * Keep `SECRET_KEY`, `ADMIN_PASSWORD`, worker tokens and the gateway key out of git. `.env*` files hold them; `backup.sh` copies `.env`
   into a mode-700 directory.

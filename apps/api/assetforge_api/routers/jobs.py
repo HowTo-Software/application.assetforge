@@ -93,7 +93,7 @@ def create_job(db: Session, spec: JobCreate, user: User, settings, batch_id: str
                 with Image.open(path) as image:
                     alpha = image.getchannel("A") if "A" in image.getbands() else None
                     needs_matte = alpha is None or alpha.getextrema() == (255, 255)
-    if spec.job_type == "agent.building":
+    if spec.job_type in ("agent.building", "agent.object"):
         ai_cfg = answers.get_ai_settings(db)
         if spec.params.get("max_iterations") is None:
             spec.params["max_iterations"] = int(ai_cfg["agent_iterations"])

@@ -49,6 +49,10 @@ def plan_for(job_type: str) -> list[tuple[str, float]]:
         from .agent_pipeline import AGENT_PLAN
 
         return AGENT_PLAN
+    if job_type == "agent.object":
+        from .object_pipeline import OBJECT_PLAN
+
+        return OBJECT_PLAN
     if job_type == "import.mesh":
         from .mesh_import import IMPORT_PLAN
 

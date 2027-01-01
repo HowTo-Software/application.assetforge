@@ -46,7 +46,7 @@ def proxy_ai_call(emit: Emit) -> AiCall:
     url, token, lease = (os.environ.get(k, "") for k in ("ASSETFORGE_AGENT_AI_URL", "ASSETFORGE_AGENT_WORKER_TOKEN", "ASSETFORGE_AGENT_LEASE"))
     if not url or not lease:
         raise PipelineError("this worker was started without the AI proxy settings (agent.building needs a current worker)")
-    http = httpx.Client(timeout=300.0, headers={"Authorization": f"Bearer {token}"} if token else {})
+    http = httpx.Client(timeout=httpx.Timeout(10.0, read=2000.0), headers={"Authorization": f"Bearer {token}"} if token else {})
 
     def call(body: dict) -> dict:
         waited = 0.0

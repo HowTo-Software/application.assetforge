@@ -65,7 +65,7 @@ def main() -> int:
     ap.add_argument("--retries", type=int, default=6)
     ap.add_argument("--resume", metavar="UPLOAD_ID", help="continue an interrupted upload of the same file")
     ap.add_argument("--whole-hash", action="store_true", help="also verify the SHA-256 of the whole file on the server")
-    ap.add_argument("--engine", default="auto", choices=["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python"])
+    ap.add_argument("--engine", default="auto", choices=["auto", "trellis2-gguf", "pixal3d-sv", "pixal3d-mv", "pixal3d-python", "blender-agent"])
     ap.add_argument("--category", choices=["building", "vehicle", "npc", "prop"], help="default category for items the local AI cannot classify")
     ap.add_argument("--no-analyze", action="store_true", help="do not read the images with the local vision model")
     ap.add_argument("--enqueue", action="store_true", help="queue the 3D jobs right after the import (otherwise review the items first)")

@@ -19,6 +19,7 @@ from .models import (
     JobCreate,
     LodInfo,
     MaterialInfo,
+    ObjectParams,
     ValidationCheck,
     ValidationReport,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "JobCreate",
     "LodInfo",
     "MaterialInfo",
+    "ObjectParams",
     "QualityProfile",
     "ValidationCheck",
     "ValidationReport",

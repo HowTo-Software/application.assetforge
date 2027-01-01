@@ -5,6 +5,7 @@ The real httpx client talks to a local stub that speaks the gateway's OpenAI pro
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import threading
@@ -211,6 +212,42 @@ def test_proxy_needs_the_lease_and_an_agent_job(client, admin, make_worker, job_
     bad = w.client.post(f"{API}/worker/jobs/{lease['job_id']}/ai", headers=w.headers,
                         json={"lease_token": lease["lease_token"], "task": "critique", "reference_ids": [ref], "spec": SPEC, "renders_b64": ["bm90IGFuIGltYWdl"]})
     assert bad.status_code == 422  # renders must be real PNG/JPEG
+
+
+def _object_lease(client, admin, make_worker, ref):
+    r = client.post(f"{API}/jobs", headers=admin, json={"name": "Axe", "job_type": "agent.object", "params": {"reference_ids": [ref]}})
+    assert r.status_code == 201, r.text
+    w = make_worker(features=("blender", "agent.object"))
+    return w, w.lease()
+
+
+def test_object_agent_asks_for_a_script_with_measurements_and_little_thinking(client, admin, make_worker):
+    buf = io.BytesIO()
+    cut_out = Image.new("RGBA", (100, 200), (0, 0, 0, 0))
+    cut_out.paste("#aa3311", (40, 20, 60, 180))
+    cut_out.save(buf, "PNG")
+    ref = client.post(f"{API}/references", headers=admin, files={"file": ("a.png", buf.getvalue(), "image/png")}).json()["id"]
+    w, lease = _object_lease(client, admin, make_worker, ref)
+    Stub.answer = {"subject": "axe", "camera_around": 0, "camera_above": 0, "code": "box('a', (1, 1, 1))"}
+    assert _ask(w, lease, ref, task="object_code", subject="Axe").json()["data"]["code"] == Stub.answer["code"]
+    text = Stub.bodies[-1]["messages"][1]["content"][0]["text"]
+    assert Stub.bodies[-1]["reasoning_effort"] == "low" and "width : height = 0.125 : 1" in text and '"Axe"' in text
+    Stub.answer = {"score": 6, "issues": [], "camera_around": 0, "camera_above": 0, "code": "x"}
+    render = base64.b64encode(buf.getvalue()).decode()
+    r = _ask(w, lease, ref, task="object_review", renders_b64=[render] * 3, code="box('a', (1, 1, 1))", facts="12 triangles")
+    assert r.status_code == 200 and "outline overlap with the reference: 100%" in Stub.bodies[-1]["messages"][1]["content"][0]["text"]
+    assert len(Stub.bodies[-1]["messages"][1]["content"]) == 1 + 1 + 3
+
+
+def test_each_job_type_may_only_ask_its_own_questions_about_its_own_pictures(client, admin, make_worker):
+    w, lease, ref = _agent_lease(client, admin, make_worker)
+    assert _ask(w, lease, ref, task="object_code").status_code == 403
+    w2, lease2 = _object_lease(client, admin, make_worker, ref)
+    assert _ask(w2, lease2, ref, task="spec").status_code == 403
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "black").save(buf, "PNG")
+    other = client.post(f"{API}/references", headers=admin, files={"file": ("b.png", buf.getvalue(), "image/png")}).json()["id"]
+    assert _ask(w2, lease2, other, task="object_code").status_code == 403
 
 
 def test_agent_job_defaults_come_from_panel_settings(client, admin):

@@ -25,6 +25,11 @@ Os jobs rodam em subprocessos com timeout e diretório temporário próprio. Os 
 (`--cap-drop ALL`), usam `no-new-privileges` e os pesos dos motores são montados **somente leitura**. O worker Pixal3D Python não tem rede
 (`network_mode: none`).
 
+**Scripts escritos por uma IA** (`agent.object`) são tratados como hostis: uma imagem pode trazer instruções para o modelo. Eles rodam só dentro de uma
+sandbox do kernel (Landlock, seccomp e limites de recursos) da qual o script não sai: sem rede, sem ambiente, sem outro processo ou programa, sem
+arquivos fora da própria pasta, sem links ou pipes em que o worker tropece. Um worker cujo kernel não garanta tudo isso não oferece o job. A checagem rápida
+do script antes da execução só dá erros mais claros; ela não é a proteção.
+
 ## Segredos
 * Mantenha `SECRET_KEY`, `ADMIN_PASSWORD`, tokens de worker e a chave do gateway fora do git. Os arquivos `.env*` os guardam; o `backup.sh`
   copia o `.env` para um diretório com modo 700.

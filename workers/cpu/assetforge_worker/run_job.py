@@ -5,7 +5,7 @@ Reads <workdir>/job.json, writes <workdir>/result.json and streams JSON-line eve
 Exit codes: 0 success, 10 deliberate pipeline failure (do not retry), 11 cloud-AI quota exhausted (re-queue later), 1 unexpected error.
 
 The job document is validated by pydantic models inside the pipeline; no code from the job or from
-uploaded files is ever executed.
+uploaded files is ever executed. ``agent.object`` runs scripts that an AI wrote, only inside ``assetforge_export.sandbox``.
 """
 
 from __future__ import annotations
@@ -64,6 +64,12 @@ def _agent(job: dict, workdir: Path, engine: str, threads: int) -> dict:
     return run_agent_job(job, workdir, emit, blender_bin=os.environ.get("BLENDER_BIN") or None, threads=threads, blender_timeout=_blender_timeout())
 
 
+def _object(job: dict, workdir: Path, engine: str, threads: int) -> dict:
+    from assetforge_export.object_pipeline import run_object_job
+
+    return run_object_job(job, workdir, emit, blender_bin=os.environ.get("BLENDER_BIN") or None, threads=threads, blender_timeout=_blender_timeout())
+
+
 def _generative(job: dict, workdir: Path, engine: str, threads: int) -> dict:
     from assetforge_export.ai_pipeline import run_ai_job
 
@@ -93,7 +99,7 @@ def _building(job: dict, workdir: Path, engine: str, threads: int) -> dict:
 
 RUNNERS: dict[str, Callable[[dict, Path, str, int], dict]] = {
     TEXT_REFERENCE: _reference, RECONSTRUCT: _reconstruction, "asset.prepare": _preparation, "import.mesh": _import,
-    "agent.building": _agent, "procedural.building": _building,
+    "agent.building": _agent, "agent.object": _object, "procedural.building": _building,
 }
 
 

@@ -185,6 +185,7 @@ export const english: Readonly<Record<string, string>> = {
   "Agendar para": "Schedule for",
   "Agente de construções": "Building Agent",
   "Agente IA": "AI Agent",
+  "A IA está olhando a imagem e escrevendo o script do Blender": "The AI is looking at the picture and writing the Blender script",
   "Agente: renderizando, comparando com as referências e corrigindo": "Agent is rendering, comparing with the references and revising",
   "agora": "now",
   "Aguardando": "Waiting",
