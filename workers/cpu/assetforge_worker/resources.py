@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 import psutil
-from assetforge_export import sandbox
+from assetforge_export import object_pipeline
 from assetforge_procedural import GENERATOR_ID
 
 from .config import WorkerConfig
@@ -125,7 +125,7 @@ def capabilities(cfg: WorkerConfig, blender_bin: str | None, ai: dict | None = N
     bver = blender_version(blender_bin)
     if bver:
         features += ["blender", "agent.building"]  # cloud-AI agent: the AI is reached through the API, the worker builds + renders
-        if sandbox.available():  # without it no script of an AI is run, so the job type is not offered
+        if object_pipeline.ready(blender_bin):
             features.append("agent.object")
         scripts = Path(__file__).resolve().parents[3] / "scripts/engines"
         if (scripts / "prepare_game.py").is_file():

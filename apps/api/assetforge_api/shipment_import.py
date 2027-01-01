@@ -66,7 +66,7 @@ def job_spec_for(shipment: Shipment, item: ShipmentItem, priority: int) -> dict[
             raise ValueError("o agente de IA precisa da vista front")
         return common | {"job_type": "agent.object",
                          "params": {"reference_ids": views, "category": category, "subject": str((item.analysis or {}).get("subject") or "")[:200],
-                                    "polygon_budget": min(budget or 200_000, 200_000)}}
+                                    "polygon_budget": budget or 2_000_000}}  # 0 = no reduction
     entry = ENGINES[engine]
     missing = [v for v in entry["views"] if v not in item.views]
     if missing:
@@ -254,7 +254,7 @@ def _extract(app, db: Session, shipment: Shipment) -> None:
         if st["failed"]:
             error = "; ".join(f"{v}: {why}" for v, why in st["failed"].items()) + (" | " + error if error else "")
         db.add(ShipmentItem(shipment_id=shipment.id, name=name, status=status, category=category if category in CATEGORIES else "",
-                            engine=engine if engine in ENGINES else "", views=st["views"], sources=g.members, sha256=sha, error=error))
+                            engine=engine if engine in (*ENGINES, OBJECT_AGENT) else "", views=st["views"], sources=g.members, sha256=sha, error=error))
 
     done_since_commit = 0
     for member, data, err in iter_images(path, scan.kind, set(owner), limits.max_member):

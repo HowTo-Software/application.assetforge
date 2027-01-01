@@ -8,6 +8,7 @@
 ``report.json`` comes from the same process, so the worker only uses it as a message for the AI and measures the GLB itself.
 """
 
+import importlib.util
 import json
 import math
 import sys
@@ -103,13 +104,12 @@ def lathe(name, profile, location=(0, 0, 0), material=None, rotation=(0, 0, 0), 
     bm = bmesh.new()
     rings = []
     ring_shape = len(profile) > 2 and tuple(profile[0]) == tuple(profile[-1])
-    points = _smooth(profile, ring_shape)
-    for r, z in [*points, points[0]] if ring_shape else points:
+    for r, z in _smooth(profile, ring_shape):
         if r <= 1e-6:
             rings.append([bm.verts.new((0, 0, z))])
         else:
             rings.append([bm.verts.new((r * math.cos(t), r * math.sin(t), z)) for t in (math.tau * i / segments for i in range(segments))])
-    for a, b in zip(rings, rings[1:]):
+    for a, b in zip(rings, [*rings[1:], rings[0]] if ring_shape else rings[1:]):
         for i in range(segments):
             j = (i + 1) % segments
             face = [a[i % len(a)], a[j % len(a)], b[j % len(b)], b[i % len(b)]]
@@ -222,6 +222,10 @@ def one_mesh(budget, notes):
 def build(script, budget):
     source = Path(script).read_text(encoding="utf-8")
     report = {"ok": False}
+    spec = importlib.util.spec_from_file_location("sandbox", Path(__file__).with_name("sandbox.py"))
+    sandbox = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sandbox)
+    sandbox.forbid_exec()
     try:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         exec(compile(source, "asset.py", "exec"), {"__name__": "asset", "bpy": bpy, "bmesh": bmesh, "math": math, "Vector": Vector, "Matrix": Matrix, **HELPERS})
@@ -230,7 +234,7 @@ def build(script, budget):
         bpy.ops.export_scene.gltf(filepath=str(Path("model.glb").resolve()), export_format="GLB", export_yup=True, export_apply=True,
                                   export_normals=True, export_materials="EXPORT", export_cameras=False, export_lights=False)
         report = {"ok": True, "size_m": size, "triangles": triangles, "notes": notes[:10]}
-    except BaseException as exc:  # noqa: BLE001 - also SystemExit: the AI gets every reason
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - the AI gets every reason
         lines = [f"line {f.lineno}: {source.splitlines()[f.lineno - 1].strip()[:160]}" for f in traceback.extract_tb(exc.__traceback__)
                  if f.filename == "asset.py" and 0 < f.lineno <= len(source.splitlines())]
         if isinstance(exc, SyntaxError) and exc.lineno:
@@ -282,6 +286,8 @@ def texture(glb, picture, around, above):
     node = photo.node_tree.nodes.new("ShaderNodeTexImage")
     node.image = bpy.data.images.load(str(Path(picture).resolve()))
     photo.node_tree.links.new(node.outputs["Color"], shader.inputs["Base Color"])
+    if not mesh.materials:  # else the photo would be the first material, which every face already has
+        mesh.materials.append(mat("plain", "#8a8a8a"))
     mesh.materials.append(photo)
     slot, depsgraph = len(mesh.materials) - 1, bpy.context.evaluated_depsgraph_get()
     eyes = [camera.location.copy()]

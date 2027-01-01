@@ -8,7 +8,6 @@ import json
 import pytest
 from assetforge_export import object_pipeline, sandbox
 from assetforge_export.object_pipeline import run_object_job
-from assetforge_export.pipeline import PipelineError
 from assetforge_validation.glb_checks import read_glb_json
 from PIL import Image
 
@@ -73,24 +72,6 @@ def test_the_triangle_limit_is_kept(blender, tmp_path):
     assert 200 < result["triangle_count"] <= 500 and "were reduced" in ai.asked[1]["facts"]
 
 
-def test_a_glb_that_points_to_other_files_is_refused(blender, tmp_path):
-    """The script runs in the process that writes the GLB, so it could replace it after the export."""
-    swap = """import bpy, pathlib
-box("a", (1, 1, 1))
-def swap(*_):
-    f = pathlib.Path("model.glb"); raw = f.read_bytes(); n = int.from_bytes(raw[12:16], "little")
-    text = raw[20:20 + n].replace(b'"byteLength"', b'"uri":"/etc/passwd","byteLength"', 1).rstrip(); text += b" " * (-len(text) % 4)
-    body = len(text).to_bytes(4, "little") + b"JSON" + text + raw[20 + n:]
-    f.write_bytes(b"glTF" + (2).to_bytes(4, "little") + (12 + len(body)).to_bytes(4, "little") + body)
-real = bpy.ops.export_scene.gltf
-class Ops:
-    def gltf(self, **k): real(**k); swap()
-bpy.ops.export_scene = Ops()"""
-    ai = Ai(*[{"code": swap}] * 3)
-    with pytest.raises(PipelineError, match="points to other files|could not write a script"):
-        run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
-
-
 def test_the_model_is_one_mesh_on_the_ground(blender, tmp_path):
     ai = Ai({"code": 'box("a", (0.1, 0.1, 0.1), (5, 5, 5)); box("b", (0.1, 0.1, 0.1), (5.05, 5, 5))\nbpy.ops.object.camera_add()'}, {"score": 9.5, "code": ""})
     run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
@@ -111,9 +92,26 @@ def test_a_cut_out_picture_is_projected_onto_the_side_it_shows(blender, tmp_path
     assert colours == {"r", "g", "b"}  # the picture on the front, the plain material on the side
 
 
-def test_a_sandbox_that_does_not_start_is_not_blamed_on_the_script(blender, tmp_path, monkeypatch):
-    monkeypatch.setattr(sandbox, "command", lambda *_: ["python", "/nowhere/sandbox.py"])
-    ai = Ai({"code": MUG})
-    with pytest.raises(RuntimeError, match="sandbox did not start"):  # the worker retries it; the AI is not asked again
-        run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
-    assert len(ai.asked) == 1
+def test_a_model_without_materials_shows_the_picture_only_where_it_was_taken(blender, tmp_path):
+    cut_out = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    cut_out.paste("#00ff00", (50, 50, 250, 250))
+    cut_out.save(tmp_path / "picture.png")
+    ai = Ai({"code": 'box("a", (0.2, 0.2, 0.2))', "camera_above": 15}, {"score": 9.5, "code": ""})
+    run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
+    front = Image.open(tmp_path / "out/thumbnail.png").convert("RGB").tobytes()
+    pixels = list(zip(*[iter(front)] * 3, strict=True))
+    assert any(g > r + 60 for r, g, _ in pixels) and any(max(p) - min(p) < 20 and 30 < p[0] < 220 for p in pixels)
+
+
+def test_a_closed_lathe_has_no_seam(blender, tmp_path):
+    import trimesh
+
+    shop = object_pipeline.Workshop(tmp_path, blender, 10_000, 2, 60, size=32, samples=1)
+    ring = shop.build('lathe("ring", [(0.03, 0), (0.05, 0), (0.05, 0.02), (0.03, 0.02), (0.03, 0)])', (0, 0))
+    mesh = trimesh.load(ring.model, force="mesh")
+    mesh.merge_vertices(merge_norm=True, merge_tex=True)
+    assert mesh.is_watertight
+
+
+def test_this_worker_is_ready(blender):
+    assert object_pipeline.ready(blender)

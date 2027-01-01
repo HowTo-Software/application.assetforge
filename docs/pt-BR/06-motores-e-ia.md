@@ -89,9 +89,11 @@ executa, renderiza o modelo e devolve os renders, e o modelo dá uma nota à sem
 Escolha **AI agent (Blender)** como IA do 3D no Hank Assets, ou envie `job_type: "agent.object"` com `reference_ids`, `polygon_budget`,
 `max_iterations` e `target_score`.
 
-* **Worker:** qualquer worker de CPU com Blender em Linux com Landlock (kernel 6.12 ou mais novo). Sem isso, o worker não oferece `agent.object`.
+* **Worker:** qualquer worker de CPU com Blender em Linux com Landlock (kernel 6.12 ou mais novo). Ao iniciar, o worker constrói um modelo
+  pequeno na sandbox; se falhar, ele não oferece `agent.object`, e o log diz por quê.
 * **Sandbox** (`pipeline/export/assetforge_export/sandbox.py`): o script não tem rede, segredos, outros processos nem programas, e só grava na própria
-  pasta. O worker mede o GLB de novo fora da sandbox e recusa um que aponte para outros arquivos.
+  pasta. Memória (4 GB), disco (512 MB) e tempo (5 minutos) são limitados. O que ele criou também é medido e renderizado na sandbox, e um GLB que aponte
+  para outros arquivos é recusado.
 * **Imagens:** recortes (fundo transparente) funcionam melhor. O contorno e as cores são medidos, e cada render é comparado com o contorno real no ângulo
   de câmera que o modelo estimou. No fim, a própria imagem é projetada no modelo: rótulos, ferrugem e veios são reais. Com fundo nada pode ser medido
   nem projetado: o modelo julga a olho e o resultado fica em cores lisas.
