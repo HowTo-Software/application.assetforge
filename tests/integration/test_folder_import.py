@@ -6,6 +6,7 @@ import time
 
 import pytest
 import trimesh
+from assetforge_api import folder_import
 from assetforge_api.main import create_app
 from fastapi.testclient import TestClient
 from io import BytesIO
@@ -123,6 +124,14 @@ def test_a_nas_that_is_not_mounted_is_unavailable_and_never_imported(c, source):
     assert c.get(f"{API}/shipments/sources").json() == [{"name": "clone-z", "available": False}]
     for r in (c.get(f"{API}/shipments/sources/clone-z"), c.post(f"{API}/shipments/from-folder", json={"source": "clone-z"})):
         assert r.status_code == 404 and "not mounted" in r.json()["detail"]
+
+
+def test_files_left_under_the_mount_point_of_a_nas_are_never_imported(c, source, monkeypatch):
+    monkeypatch.setattr(folder_import, "NAS_ROOT", source.parent)
+    assert c.get(f"{API}/shipments/sources").json() == [{"name": "clone-z", "available": False}]  # has files, but nothing is mounted
+    assert c.post(f"{API}/shipments/from-folder", json={"source": "clone-z"}).status_code == 404
+    monkeypatch.setattr("os.path.ismount", lambda path: path == source)
+    assert c.get(f"{API}/shipments/sources").json() == [{"name": "clone-z", "available": True}]
 
 
 def test_without_sources_folder_import_is_off(tmp_path):

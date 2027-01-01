@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     import_workers: int = 1  # extraction/validation threads in the API process
     import_nice: int = 19  # OS niceness of those threads (Linux); keeps the API host responsive
     # read-only folders the API may import from, "name=/path" comma separated (e.g. "clone-z=/data/sources/clone-z": a NAS folder
-    # connected by scripts/ops/add-nas-source.ps1). Empty = folder import off.
+    # connected by scripts/ops/add-nas-source.ps1; one right under /data/sources must be a mount). Empty = folder import off.
     import_sources: str = ""
     import_max_mesh_mb: int = 1024  # a bigger mesh file in a source folder is skipped
     # "auto": folder-import meshes become import.mesh jobs for the CPU workers when one that offers it is online (else they are

@@ -29,6 +29,8 @@ from .services import emit_event
 
 log = logging.getLogger("assetforge.folder_import")
 
+NAS_ROOT = Path("/data/sources")  # where add-nas-source.sh and nas_source.sh mount each NAS folder, in the API container
+
 
 class SourceError(ValueError):
     """A source or path that cannot be used (the message is safe to show)."""
@@ -44,7 +46,10 @@ def sources(settings) -> dict[str, Path]:
 
 
 def available(root: Path) -> bool:
-    """Whether a source can be read now. An empty folder cannot: that is what the mount point of a NAS that is not mounted looks like."""
+    """Whether a source can be read now. A NAS folder must be mounted: files left under its mount point are not the NAS. Any other
+    folder only has to hold something."""
+    if root.parent == NAS_ROOT and not os.path.ismount(root):
+        return False
     try:
         with os.scandir(root) as entries:
             return next(entries, None) is not None

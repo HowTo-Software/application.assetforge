@@ -20,15 +20,18 @@ Set-Location (Join-Path $PSScriptRoot '../..')
 if (git status --porcelain -- deployment/release) { throw 'Commit the changes in deployment/release first: the host gets the committed files.' }
 
 $tar = Join-Path ([IO.Path]::GetTempPath()) "assetforge-nas-$([guid]::NewGuid().ToString('N')).tar"
+$staging = $null  # one per run, so two runs at once never delete each other's files
 try {
     git archive --format=tar --output $tar HEAD deployment/release
-    ssh "$User@$App" 'rm -rf ~/assetforge-nas && mkdir -m 700 ~/assetforge-nas'
-    scp -q $tar "$User@${App}:assetforge-nas/files.tar"
-    ssh "$User@$App" 'cd ~/assetforge-nas && tar -xf files.tar'
-    ssh -t "$User@$App" "sudo bash ~/assetforge-nas/deployment/release/add-nas-source.sh $Name '$Share'"
+    $made = ssh "$User@$App" 'cd && mktemp -d assetforge-nas.XXXXXXXXXX'
+    if ($made -notmatch '^assetforge-nas\.[A-Za-z0-9]{10}$') { throw "Unexpected answer from ${App}: $made" }
+    $staging = $made
+    scp -q $tar "$User@${App}:$staging/files.tar"
+    ssh "$User@$App" "cd ~/$staging && tar -xf files.tar"
+    ssh -t "$User@$App" "sudo bash ~/$staging/deployment/release/add-nas-source.sh $Name '$Share'"
 }
 finally {
     $PSNativeCommandUseErrorActionPreference = $false
     Remove-Item -Force $tar -ErrorAction SilentlyContinue
-    ssh -o BatchMode=yes "$User@$App" 'rm -rf ~/assetforge-nas'
+    if ($staging) { ssh -o BatchMode=yes "$User@$App" "rm -rf ~/$staging" }
 }

@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import yaml
+from assetforge_api.folder_import import NAS_ROOT
 from assetforge_intel_ai.presets import AIPG_COMMIT, COMFYUI_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,6 +99,7 @@ def test_release_reads_nas_folders_and_cannot_write_to_them():
     nas = next(v for v in api["volumes"] if isinstance(v, dict) and v["target"] == "/data/sources")
     assert nas["read_only"] is True and nas["bind"]["propagation"] == "rslave"  # a NAS mounted after the API started must show up
     assert "ASSETFORGE_IMPORT_SOURCES" in api["environment"]
+    assert NAS_ROOT.as_posix() == nas["target"]  # the API only trusts a folder there while it is mounted
     script = (DEP / "release" / "add-nas-source.sh").read_text(encoding="utf-8")
     assert f"POINT={nas['source']}/$NAME" in script and f"$NAME={nas['target']}/$NAME" in script
 

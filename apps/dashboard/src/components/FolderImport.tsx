@@ -17,7 +17,7 @@ export function FolderImport({ options, onCreated }: {
   onCreated: (shipmentId: string) => void;
 }) {
   const { t } = useLocale();
-  const sources = useQuery({ queryKey: ["import-sources"], queryFn: () => api<Source[]>("/shipments/sources") });
+  const sources = useQuery({ queryKey: ["import-sources"], queryFn: () => api<Source[]>("/shipments/sources"), refetchInterval: 15000 }); // a NAS comes and goes
   const [source, setSource] = useState("");
   const [path, setPath] = useState("");
   const [images, setImages] = useState(true);

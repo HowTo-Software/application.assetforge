@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   send `machines`.
 
 ### Fixed
+- NAS import: files left under the mount point of a NAS that is not mounted were offered as if they were on the NAS.
+- NAS import: a page opened while the NAS was off stayed disabled until it was reloaded.
+- Two runs of `add-nas-source.ps1` at the same time could delete each other's files on the host.
 - Passwords, keys and tokens inside JSON or a printed dict stayed readable in the logs and in Diagnostics, also when
   the secret contains quotes and the JSON was quoted again.
 - Image readings and imports lost the request ID in their log lines.
