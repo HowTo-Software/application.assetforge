@@ -473,6 +473,9 @@ test.describe("Hank Assets", () => {
     await page.reload();
     await expect(page.getByText(/o NAS não está montado no servidor/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Importar esta pasta" })).toBeDisabled();
+    sources = [{ name: "nas", available: true }]; // mounted again: the open page notices by itself
+    await expect(page.getByRole("button", { name: /caixas/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Importar esta pasta" })).toBeEnabled();
   });
 
   test("corrige, exclui, inclui e escolhe o motor de um item", async ({ page, api }) => {
