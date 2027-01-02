@@ -7,6 +7,7 @@ import json
 
 import numpy as np
 import pytest
+from assetforge_api.storage import validate_relative
 from assetforge_export import object_pipeline, sandbox
 from assetforge_export.object_pipeline import run_object_job
 from assetforge_validation.glb_checks import read_glb_json
@@ -61,10 +62,12 @@ def test_errors_go_back_to_the_ai_and_the_best_round_is_delivered(blender, tmp_p
     renders = [base64.b64decode(r) for r in ai.asked[2]["renders_b64"]]
     assert len(renders) == 3 and all(r.startswith(b"\x89PNG") for r in renders)
     out = tmp_path / "out"
-    assert (out / "agent/asset.py").read_text() == MUG and json.loads((out / "agent/history.json").read_text())["best_score"] == 7
+    assert json.loads((out / "agent/script.json").read_text()) == {"code": MUG, "outline": None} and json.loads((out / "agent/history.json").read_text())["best_score"] == 7
     width, height, depth = result["manifest"]["dimensions_m"]
     assert height == pytest.approx(0.095, abs=0.002) and depth == pytest.approx(0.082, abs=0.002) and width > depth
     assert result["validation"]["passed"] and any(c["name"] == "likeness" and c["status"] == "warn" for c in result["validation"]["checks"])
+    for file in result["files"]:
+        validate_relative(file["name"])  # the API refuses every other name and type
     assert {f["name"] for f in result["files"]} >= {"model.glb", "thumbnail.png", "manifest.json", "validation.json", "agent/iter0/reference.png"}
 
 
@@ -102,7 +105,8 @@ def test_a_part_is_cut_out_of_the_outline_of_the_picture(blender, tmp_path):
     code = 'm = mat("m", "#ff0000")\ncut("head", 0.3, 0.04, z=(0.6, 1), edge=0, material=m)\ncut("handle", 0.3, 0.02, z=(0, 0.7), material=m)'
     ai = Ai({"code": code, "camera_above": 0}, {"score": 9.5, "code": ""})
     result = run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
-    assert "agent/outline.npy" in {f["name"] for f in result["files"]}
+    kept = json.loads((tmp_path / "out/agent/script.json").read_text())
+    assert kept["code"] == code and len(kept["outline"]) == 74
     width, height, depth = result["manifest"]["dimensions_m"]
     assert (width, height, depth) == pytest.approx((0.2, 0.3, 0.04), abs=0.006)
     render = tmp_path / "render.png"
@@ -130,7 +134,7 @@ def test_a_review_that_fails_keeps_the_rounds_before_it(blender, tmp_path):
         return ai(body)
 
     run_object_job(job(), tmp_path, lambda e: None, limited, blender_bin=blender)
-    assert (tmp_path / "out/agent/asset.py").read_text() == MUG
+    assert json.loads((tmp_path / "out/agent/script.json").read_text())["code"] == MUG
 
 
 def test_the_rounds_go_on_until_the_best_one_is_good(blender, tmp_path):

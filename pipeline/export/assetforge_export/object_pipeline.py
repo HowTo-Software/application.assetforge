@@ -306,9 +306,9 @@ def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], be
     (out / "agent").mkdir(parents=True)
     shutil.copyfile(best.model, out / "model.glb")
     shutil.copyfile(best.thumbnail, out / "thumbnail.png")
-    (out / "agent" / "asset.py").write_text(best.code, encoding="utf-8")
-    if outline is not None:
-        np.save(out / "agent" / "outline.npy", outline)  # what cut() reads: with it the script can be run again
+    # with the outline, which cut() reads, the script can be run again. JSON, because the API takes no scripts as files of an asset
+    (out / "agent" / "script.json").write_text(json.dumps({
+        "code": best.code, "outline": None if outline is None else np.round(outline, 3).tolist()}), encoding="utf-8")
     history = []
     for n, r in enumerate(rounds):
         renders = []
@@ -327,7 +327,7 @@ def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], be
     stage("validate_outputs", "done")
 
     stage("package", "start")
-    roles = {".glb": ("interchange", "glb"), ".png": ("preview", "png"), ".json": ("report", "json"), ".py": ("editable", "py"), ".npy": ("metadata", "npy")}
+    roles = {".glb": ("interchange", "glb"), ".png": ("preview", "png"), ".json": ("report", "json")}
     files = [_file_entry(p, out, *roles[p.suffix]) for p in sorted(out.rglob("*")) if p.is_file()]
     x, y, z = best.size_m
     manifest = AssetManifest(
