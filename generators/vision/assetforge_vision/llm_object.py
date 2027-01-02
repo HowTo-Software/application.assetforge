@@ -128,7 +128,7 @@ def review_prompt(n_refs: int, n_renders: int, budget: int, code: str, facts: st
         "Answer with: score = 0 to 10 (10: the same object; 7: recognisable at once, with visible differences; below 5: wrong shape or parts missing); "
         "issues = the concrete differences, worst first; code = the WHOLE corrected script. Change what the issues name and keep what is right."
         + (" When the outline overlap is 90% or more, the shape is right from this side: then correct only depth, edge and materials, and add no parts."
-           if comparison else ""),
+           if comparison and "cut(" in code else ""),
         _rules(budget, measured), *([f"MEASURED in the reference:\n{measured}"] if measured else []),
         *([f"MEASURED in the first render:\n{comparison}"] if comparison else []), f"The model: {facts}", f"CURRENT SCRIPT:\n{code}"])
 
@@ -181,9 +181,13 @@ def outline_grid(data: bytes, rows: int = 72) -> np.ndarray | None:
         mask = _mask(image)
     if mask is None:
         return None
-    columns = max(2, min(4 * rows, round(mask.shape[1] / mask.shape[0] * (rows - 1)) + 1))
-    small = Image.fromarray(mask.astype(np.uint8) * 255).resize((columns, rows), Image.Resampling.BOX)
-    return np.pad(np.asarray(small, np.float32) / 255, 1)
+    wide = mask.shape[1] / mask.shape[0]
+    rows = max(8, round(rows * min(1.0, 4 / wide)))  # coarser in both directions for a very wide thing
+    small = Image.fromarray(mask.astype(np.uint8) * 255).resize((max(2, round(wide * (rows - 1)) + 1), rows), Image.Resampling.BOX)
+    grid = np.pad(np.asarray(small, np.float32) / 255, 1)
+    solid = np.pad(grid > 0.5, 1)
+    near = np.any([np.roll(solid, (y, x), (0, 1)) for y in (-1, 0, 1) for x in (-1, 0, 1)], axis=0)[1:-1, 1:-1]
+    return np.where((grid > 0.1) & ~near, 0.7, grid)  # a wire or a rim thinner than a step would disappear
 
 
 def _blur(layer: np.ndarray, radius: int) -> np.ndarray:

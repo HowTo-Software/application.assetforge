@@ -141,7 +141,7 @@ CUTS = itertools.count()
 def cut(name, height, depth, z=(0.0, 1.0), x=(-9.0, 9.0), edge=None, material=None, location=(0, 0, 0)):
     """A part of the real outline of the picture (``outline.npy``), with depth along Y. ``z`` and ``x`` select it, in units of the height."""
     if not Path("outline.npy").is_file():
-        raise ValueError("cut() needs a cut-out picture, and this one has a background")
+        raise ValueError("cut() needs a cut-out picture, and this one has a background: use the other helpers")
     grid = np.load("outline.npy", allow_pickle=False)  # how much of each point is inside, top row first
     rows, columns = grid.shape
     edge = depth / 2 if edge is None else edge
@@ -170,7 +170,11 @@ def cut(name, height, depth, z=(0.0, 1.0), x=(-9.0, 9.0), edge=None, material=No
                 if (va > 0.5) != (vb > 0.5):  # the outline crosses this side of the square
                     t = (0.5 - va) / (vb - va)
                     face.append(spot(tuple(sorted((a, b))), a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
-            if len(face) > 2:
+            values = [float(grid[b, a]) for a, b in ring]
+            if len(face) == 6 and len({v > 0.5 for v in values[::2]}) == 1 and sum(values) <= 2:  # only two opposite corners are inside, and not their middle
+                first = 0 if values[0] > 0.5 else 1
+                faces += [[face[i - 1], face[i], face[(i + 1) % 6]] for i in (first, first + 3)]
+            elif len(face) > 2:
                 faces.append(face)
     if not faces:
         raise ValueError(f"cut {name!r}: nothing of the outline is in z {z}, x {x}")

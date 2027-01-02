@@ -76,6 +76,12 @@ class OutputError(GatewayError):
     kind = "output"
 
 
+class TooLong(OutputError):
+    """The answer reached the token limit. The same question would do so again: waiting does not help."""
+
+    kind = "too_long"
+
+
 @dataclass
 class Reply:
     text: str
@@ -165,7 +171,7 @@ def chat(settings, system: str, prompt: str, images: list[Image] | None = None, 
         else:
             status, call_id = r.status_code, r.headers.get(_CALL_ID, "")
             if status == 200:
-                return _reply(r, model, what, round(time.monotonic() - started, 1), call_id)
+                return _reply(r, model, what, round(time.monotonic() - started, 1), call_id, response_format is not None)
             error = _failure(r, what)
         log.warning("gateway call failed", extra={"model": model, "attempt": attempt, "http_status": status, "kind": error.kind, "call_id": call_id, "err": str(error)})
         if attempt == 2 or (status is not None and status not in RETRY_STATUS) or (error.retry_after_s or 0) > RETRY_WAIT_S:
@@ -174,7 +180,7 @@ def chat(settings, system: str, prompt: str, images: list[Image] | None = None, 
     raise error
 
 
-def _reply(r: httpx.Response, model: str, what: str, seconds: float, call_id: str) -> Reply:
+def _reply(r: httpx.Response, model: str, what: str, seconds: float, call_id: str, structured: bool) -> Reply:
     try:
         j = r.json()
         choice = j["choices"][0]
@@ -185,9 +191,11 @@ def _reply(r: httpx.Response, model: str, what: str, seconds: float, call_id: st
     except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
         raise OutputError(f"{what}: resposta inesperada: {r.text[:160]!r}") from exc
     log.info("gateway answered", extra={"model": model, "answered_by": reply.model, "seconds": seconds, "tokens": reply.total_tokens, "call_id": call_id})
+    cut = choice.get("finish_reason") == "length"
     if not text.strip():
-        cut = choice.get("finish_reason") == "length"
         raise OutputError(f"{what}: " + ("limite de tokens atingido antes da resposta (aumente ASSETFORGE_LLM_GATEWAY_REASONING_TOKENS)" if cut else "resposta vazia"))
+    if cut and structured:
+        raise TooLong(f"{what}: a resposta passou do limite de tokens e ficou incompleta")
     return reply
 
 

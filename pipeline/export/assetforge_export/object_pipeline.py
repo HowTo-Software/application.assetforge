@@ -238,6 +238,16 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         tell(f"IA: {task} via {reply.get('provider')}/{reply.get('model')}{' (cache)' if reply.get('cached') else ''} tokens={reply.get('total_tokens', 0)}")
         return {**reply["data"], "outline": reply.get("outline_match") or 0.0} if isinstance(reply.get("data"), dict) else {}
 
+    def ask_again(task: str, **body: Any) -> dict:
+        """An answer that could not be used (too long, for example) gets one more try."""
+        try:
+            return ask(task, **body)
+        except QuotaWait:
+            raise
+        except PipelineError as exc:
+            tell(f"{exc}; nova tentativa", "warning")
+            return ask(task, **body)
+
     def build(answer: dict) -> Round:
         for attempt in range(1, REPAIRS + 1):
             code = str(answer.get("code") or "")
@@ -251,13 +261,21 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         raise PipelineError(f"the AI could not write a script that builds: {error[:600]}")
 
     stage("ai_code", "start")
-    current = build(ask("object_code", subject=params.subject or job["name"]))
+    current = build(ask_again("object_code", subject=params.subject or job["name"]))
     stage("ai_code", "done", detail=f"{current.triangles} triângulos")
 
     stage("agent_loop", "start")
     rounds: list[Round] = []
     while True:
-        review = ask("object_review", renders_b64=[base64.b64encode(v.read_bytes()).decode("ascii") for v in current.views], code=current.code, facts=current.facts)
+        try:
+            review = ask_again("object_review", renders_b64=[base64.b64encode(v.read_bytes()).decode("ascii") for v in current.views], code=current.code, facts=current.facts)
+        except QuotaWait:
+            raise
+        except PipelineError as exc:
+            if not rounds:
+                raise
+            tell(str(exc), "warning")  # the rounds before it are good enough to deliver
+            break
         try:
             current.score = min(10.0, max(0.0, float(review.get("score") or 0)))
         except (TypeError, ValueError):
@@ -266,8 +284,8 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         current.outline = float(review.get("outline") or 0.0)
         rounds.append(current)
         tell(f"rodada {len(rounds)}: nota {current.score:.1f}/10, contorno {current.outline:.0%}; {'; '.join(current.issues[:3])}")
-        good = current.outline >= GOOD_OUTLINE and current.score >= min(GOOD_SCORE, target)
-        if current.score >= target or good or len(rounds) > corrections:
+        best = max(rounds, key=lambda r: (r.score, r.outline))
+        if best.score >= target or (best.outline >= GOOD_OUTLINE and best.score >= GOOD_SCORE) or len(rounds) > corrections:
             break
         try:
             current = build(review)
@@ -276,20 +294,21 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         except PipelineError as exc:  # a correction that never builds does not spoil the rounds before it
             tell(str(exc), "warning")
             break
-    best = max(rounds, key=lambda r: (r.score, r.outline))
     projected = outline is not None and shop.project(best, picture)
     tell("a imagem foi projetada no modelo" if projected else "o modelo fica em cores lisas (a imagem não é um recorte)")
     stage("agent_loop", "done", detail=f"melhor nota {best.score:.1f}/10 em {len(rounds)} rodada(s)")
-    return _deliver(job, params, workdir / "out", rounds, best, target, sorted(models), projected, stage)
+    return _deliver(job, params, workdir / "out", rounds, best, target, sorted(models), projected, outline, stage)
 
 
 def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], best: Round, target: float, models: list[str], projected: bool,
-             stage: Callable[..., None]) -> dict:
+             outline: np.ndarray | None, stage: Callable[..., None]) -> dict:
     stage("validate_outputs", "start")
     (out / "agent").mkdir(parents=True)
     shutil.copyfile(best.model, out / "model.glb")
     shutil.copyfile(best.thumbnail, out / "thumbnail.png")
     (out / "agent" / "asset.py").write_text(best.code, encoding="utf-8")
+    if outline is not None:
+        np.save(out / "agent" / "outline.npy", outline)  # what cut() reads: with it the script can be run again
     history = []
     for n, r in enumerate(rounds):
         renders = []
@@ -308,7 +327,7 @@ def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], be
     stage("validate_outputs", "done")
 
     stage("package", "start")
-    roles = {".glb": ("interchange", "glb"), ".png": ("preview", "png"), ".json": ("report", "json"), ".py": ("editable", "py")}
+    roles = {".glb": ("interchange", "glb"), ".png": ("preview", "png"), ".json": ("report", "json"), ".py": ("editable", "py"), ".npy": ("metadata", "npy")}
     files = [_file_entry(p, out, *roles[p.suffix]) for p in sorted(out.rglob("*")) if p.is_file()]
     x, y, z = best.size_m
     manifest = AssetManifest(

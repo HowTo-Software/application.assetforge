@@ -37,6 +37,22 @@ def test_outline_and_colours_are_measured_in_a_cut_out():
     assert llm_object.measure(picture((50, 100, 99, 299), mode="RGB")) == ""  # with a background there is nothing exact to say
 
 
+def test_the_outline_grid_keeps_proportions_and_thin_lines():
+    wide = llm_object.outline_grid(picture((0, 0, 1599, 199), (1700, 300)))
+    assert (wide.shape[1] - 3) / (wide.shape[0] - 3) == pytest.approx(8, rel=0.1)
+    image = Image.new("RGBA", (1000, 1000), (0, 0, 0, 0))
+    ImageDraw.Draw(image).rectangle((0, 0, 999, 999), outline="#aa3311", width=2)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    frame = llm_object.outline_grid(out.getvalue())
+    assert (frame[1, 1:-1] > 0.5).all() and (frame[1:-1, 1] > 0.5).all() and frame[30, 30] == 0
+
+
+def test_the_advice_to_add_no_parts_is_only_for_cuts():
+    for code, advice in (('cut("a", 1, 0.1)', True), ('box("a", (1, 1, 1))', False)):
+        assert ("add no parts" in llm_object.review_prompt(1, 3, 1000, code, "", "measured", "overlap 95%")) is advice
+
+
 def test_the_outline_of_wide_things_is_compared_too():
     assert llm_object.outline_match(picture((0, 0, 999, 199), (1000, 400)), picture((0, 0, 999, 99), (1000, 400))) == pytest.approx(0.5, abs=0.02)
 

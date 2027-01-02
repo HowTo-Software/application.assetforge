@@ -32,6 +32,7 @@ class Stub(BaseHTTPRequestHandler):
     calls: list[tuple[str, str]] = []
     answer: dict = {}
     bodies: list[dict] = []
+    finish = "stop"
     text: str | None = None  # a raw answer instead of ``answer``
 
     def log_message(self, *a):
@@ -88,7 +89,7 @@ class Stub(BaseHTTPRequestHandler):
             return
         assert body["response_format"]["type"] == "json_schema"
         assert any(p.get("type") == "image_url" and p["image_url"]["url"].startswith("data:image/") for p in body["messages"][1]["content"]), "images inline"
-        self._send(200, {"choices": [{"message": {"role": "assistant", "content": Stub.text or json.dumps(Stub.answer)}}],
+        self._send(200, {"choices": [{"message": {"role": "assistant", "content": Stub.text or json.dumps(Stub.answer)}, "finish_reason": Stub.finish}],
                          "usage": {"prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500}})
 
 
@@ -217,7 +218,7 @@ def test_proxy_needs_the_lease_and_an_agent_job(client, admin, make_worker, job_
 def _object_lease(client, admin, make_worker, ref):
     r = client.post(f"{API}/jobs", headers=admin, json={"name": "Axe", "job_type": "agent.object", "params": {"reference_ids": [ref]}})
     assert r.status_code == 201, r.text
-    w = make_worker(features=("blender", "agent.object"))
+    w = make_worker(features=("blender", "agent.object", "agent.object-cut"))
     return w, w.lease()
 
 
@@ -237,6 +238,19 @@ def test_object_agent_asks_for_a_script_with_measurements_and_little_thinking(cl
     r = _ask(w, lease, ref, task="object_review", renders_b64=[render] * 3, code="box('a', (1, 1, 1))", facts="12 triangles")
     assert r.status_code == 200 and "outline overlap with the reference: 100%" in Stub.bodies[-1]["messages"][1]["content"][0]["text"]
     assert len(Stub.bodies[-1]["messages"][1]["content"]) == 1 + 1 + 3
+
+
+def test_an_answer_over_the_token_limit_is_an_error_not_a_wait(client, admin, make_worker, monkeypatch):
+    w, lease = _object_lease(client, admin, make_worker, ref := _ref(client, admin))
+    monkeypatch.setattr(Stub, "finish", "length")
+    monkeypatch.setattr(Stub, "text", '{"subject": "axe", "code": "box(')
+    r = _ask(w, lease, ref, task="object_code")
+    assert r.status_code == 502 and "limite de tokens" in r.json()["detail"] and Stub.bodies[-1]["max_tokens"] > 9000
+
+
+def test_a_worker_without_cut_gets_no_object_job(client, admin, make_worker):
+    client.post(f"{API}/jobs", headers=admin, json={"name": "Axe", "job_type": "agent.object", "params": {"reference_ids": [_ref(client, admin)]}})
+    assert make_worker(features=("blender", "agent.object")).lease() is None
 
 
 def test_each_job_type_may_only_ask_its_own_questions_about_its_own_pictures(client, admin, make_worker):

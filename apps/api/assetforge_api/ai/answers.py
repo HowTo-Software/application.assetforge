@@ -113,7 +113,7 @@ def generate_json(db: Session, settings, task: str, system: str, prompt: str, im
         raise AiUnavailable(str(exc)) from exc
     except gateway.GatewayError as exc:
         record_failure(db, exc, model=model, task=task, job_id=job_id)
-        if isinstance(exc, gateway.RequestRejected):
+        if isinstance(exc, (gateway.RequestRejected, gateway.TooLong)):
             raise AiRejected(str(exc)) from exc
         raise AiUnavailable(str(exc), _retry_at(exc, utcnow())) from exc
     record(db, model=model, task=task, job_id=job_id, status="ok", reply=reply)
