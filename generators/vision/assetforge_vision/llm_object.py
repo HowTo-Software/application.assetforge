@@ -12,8 +12,9 @@ import io
 import numpy as np
 from PIL import Image
 
-PROMPT_VERSION = "object-2"
+PROMPT_VERSION = "object-4"
 MAX_CODE = 40_000
+MAX_ANSWER = 9000  # tokens: a longer answer is a model that lost its way, and would only end at the time limit
 REASONING = "low"  # the code matters, not long thinking: a local model answers several times sooner
 
 CAMERA = {"camera_around": {"type": "number", "description": "degrees the reference camera stands to the right of the front (-90 to 90)"},
@@ -52,7 +53,7 @@ Helpers (all return the object; rotation is in degrees around X, Y, Z; location 
       first point at the end for a ring); radius 0 closes an end. 6 to 14 points: a smooth curve goes through them, and corners sharper than 40 degrees stay
   plate(name, [(x, z), ...], thickness, location, material, rotation, bevel=0)  an outline drawn in the X-Z plane (as seen from the front) with depth along Y:
       blades, boards, fabric panels, labels. Draw real outlines with 12 to 60 points, in order, without crossing lines; smoothed like lathe
-  tube(name, [(x, y, z), ...], radius, material, closed=False, segments=12)     a smooth tube along points; radius may be a list, one per point: wires, straps,
+{cut}  tube(name, [(x, y, z), ...], radius, material, closed=False, segments=12)     a smooth tube along points; radius may be a list, one per point: wires, straps,
       handles, stems, limbs
   blob(name, (x, y, z), location, material, rotation, detail=3)        an ellipsoid of that size: organic lumps, knobs
   tilt(degrees)      turns everything built so far in the picture plane, clockwise as seen from the front. For a diagonal round thing: build it upright
@@ -66,6 +67,29 @@ lathe("cup", [(0, 0), (0.038, 0), (0.041, 0.004), (0.041, 0.095), (0.037, 0.095)
 tube("handle", [(0.038, 0, 0.078), (0.068, 0, 0.080), (0.072, 0, 0.045), (0.060, 0, 0.022), (0.038, 0, 0.020)], 0.0055, red)"""
 
 
+CUT = """  cut(name, height, depth, z=(0, 1), x=(-9, 9), edge=None, material=None)       the best helper: a part cut out of the REAL outline of the picture, in its
+      place, with depth along Y. height = real height in metres of the WHOLE object in the picture, the same in every cut. z and x choose the part, in the
+      units of the measured outline. edge = how far in from the outline it takes to reach the full depth, in metres: default depth / 2 (rounded rim);
+      0 = flat plate with a sharp rim; about half the width of the part = a round rod or a plump body; much more = a lens or a blade that thins out
+"""
+CUT_RULE = """- FIRST decide how to build it:
+  A. Clothes, bags, cloth, animals, plants, food, body parts, jewellery, paper, and everything flat or soft: exactly ONE cut() of the whole outline, and nothing
+     else. Sleeves, fins, ears, straps, holes and leaves are already in the outline. Camera 0 and 0. The whole script is two lines.
+  B. Tools, weapons and other things seen from their broad side: one cut() per part that has its own depth or material (two to four). Camera 0 and 0.
+  C. Only a can, mug, bottle, pan, box or device that the camera looks down on: the other helpers, with its real camera angle.
+  In A and B never draw a shape with plate(), tube(), lathe() or bmesh: the outline has it exactly, your drawing does not.
+"""
+CUT_EXAMPLE = """
+
+Example (a jacket, a fish, a glove, a slice of bread: one cut):
+denim = mat("denim", "#4a6484", roughness=0.9)
+cut("jacket", 0.72, 0.07, edge=0.04, material=denim)
+
+Example (an axe, seen from its side; the head is the part above z 0.68, and the handle goes up into it):
+steel = mat("steel", "#6b625c", metallic=0.8, roughness=0.5)
+wood = mat("wood", "#9f846b", roughness=0.7)
+cut("head", 0.38, 0.034, z=(0.68, 1), edge=0.05, material=steel)
+cut("handle", 0.38, 0.028, z=(0, 0.72), edge=0.017, material=wood)"""
 PROJECTED = """- SHAPE ONLY. Afterwards the reference picture itself is projected onto your model from the reference camera, so print, labels, rust, grain, seams, stains,
   small bumps and scratches appear by themselves. Never model them: a shape that only stands for a surface detail spoils the picture. What counts is the
   outline, the parts and their depth.
@@ -76,7 +100,9 @@ PLAIN = """- Plain colours only, one material per visible colour, made with mat(
 
 def _rules(budget: int, measured: str) -> str:
     """A picture that can be measured is a cut-out, and only a cut-out is projected onto the model."""
-    return RULES.replace("{budget}", str(budget)).replace("{surface}", PROJECTED if measured else PLAIN)
+    cut_out = bool(measured)
+    return (RULES.replace("{budget}", str(budget)).replace("{surface}", CUT_RULE + PROJECTED if cut_out else PLAIN).replace("{cut}", CUT if cut_out else "")
+            + (CUT_EXAMPLE if cut_out else ""))
 
 
 def code_prompt(n_images: int, budget: int, measured: str = "", subject: str = "", error: str = "", previous: str = "") -> str:
@@ -100,7 +126,9 @@ def review_prompt(n_refs: int, n_renders: int, budget: int, code: str, facts: st
         "floating parts and depth." + (" The renders are still in plain colours: ignore every difference that is only on the surface." if measured
                                        else " Then colours and small details."),
         "Answer with: score = 0 to 10 (10: the same object; 7: recognisable at once, with visible differences; below 5: wrong shape or parts missing); "
-        "issues = the concrete differences, worst first; code = the WHOLE corrected script. Change what the issues name and keep what is right.",
+        "issues = the concrete differences, worst first; code = the WHOLE corrected script. Change what the issues name and keep what is right."
+        + (" When the outline overlap is 90% or more, the shape is right from this side: then correct only depth, edge and materials, and add no parts."
+           if comparison else ""),
         _rules(budget, measured), *([f"MEASURED in the reference:\n{measured}"] if measured else []),
         *([f"MEASURED in the first render:\n{comparison}"] if comparison else []), f"The model: {facts}", f"CURRENT SCRIPT:\n{code}"])
 
@@ -145,6 +173,17 @@ def measure(data: bytes, rows: int = 24) -> str:
         lines.append("Main colours, with the light of the photo in them: "
                      + ", ".join("#{:02x}{:02x}{:02x} {}%".format(*colours[c * 3:c * 3 + 3], round(100 * n / total)) for n, c in counts))
     return "\n".join(lines)
+
+
+def outline_grid(data: bytes, rows: int = 72) -> np.ndarray | None:
+    """The outline as a small grid with one empty point around it: how much of each point is inside. For the helper cut()."""
+    with Image.open(io.BytesIO(data)) as image:
+        mask = _mask(image)
+    if mask is None:
+        return None
+    columns = max(2, min(4 * rows, round(mask.shape[1] / mask.shape[0] * (rows - 1)) + 1))
+    small = Image.fromarray(mask.astype(np.uint8) * 255).resize((columns, rows), Image.Resampling.BOX)
+    return np.pad(np.asarray(small, np.float32) / 255, 1)
 
 
 def _blur(layer: np.ndarray, radius: int) -> np.ndarray:

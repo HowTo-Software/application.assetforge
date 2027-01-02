@@ -205,9 +205,9 @@ def simplify_schema(node: Any) -> Any:
 
 
 def chat_json(settings, system: str, prompt: str, images: list[Image], schema: dict, *, model: str | None = None,
-              reasoning_effort: str | None = None, timeout_s: float | None = None) -> tuple[Any, Reply]:
+              max_tokens: int | None = None, reasoning_effort: str | None = None, timeout_s: float | None = None) -> tuple[Any, Reply]:
     """An answer constrained by a JSON Schema, parsed."""
-    reply = chat(settings, system, prompt, images, model=model, max_tokens=None, temperature=0.2, reasoning_effort=reasoning_effort, timeout_s=timeout_s,
+    reply = chat(settings, system, prompt, images, model=model, max_tokens=max_tokens, temperature=0.2, reasoning_effort=reasoning_effort, timeout_s=timeout_s,
                  response_format={"type": "json_schema", "json_schema": {"name": "assetforge", "schema": simplify_schema(schema)}})
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.text.strip())
     try:

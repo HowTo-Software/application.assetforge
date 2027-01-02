@@ -97,9 +97,12 @@ Escolha **AI agent (Blender)** como IA do 3D no Hank Assets, ou envie `job_type:
 * **Imagens:** recortes (fundo transparente) funcionam melhor. O contorno e as cores são medidos, e cada render é comparado com o contorno real no ângulo
   de câmera que o modelo estimou. No fim, a própria imagem é projetada no modelo: rótulos, ferrugem e veios são reais. Com fundo nada pode ser medido
   nem projetado: o modelo julga a olho e o resultado fica em cores lisas.
-* **Resultado:** modelos limpos e leves. Bom para ferramentas, recipientes e objetos simples; fraco para tecidos, animais e pessoas. Os lados e o fundo que
-  a imagem não mostra ficam em cores lisas; um objeto fotografado de frente recebe a imagem também atrás.
-* **Tempo:** quase todo ele é o modelo escrevendo, alguns minutos por resposta em um modelo local. O asset guarda `agent/asset.py` (o script) e cada rodada
+* **Partes do contorno real:** para tudo o que é visto pelo lado largo, o script chama `cut()`, que tira uma parte direto do contorno do recorte e lhe dá
+  profundidade e uma borda arredondada. A IA só decide as partes, a profundidade e os materiais. Com 92% do contorno e nota 6 ou melhor, não há mais rodadas.
+* **Resultado:** modelos leves, muito próximos da imagem vistos de frente: ferramentas, roupas, animais, comida. De lado são um relevo arredondado da imagem,
+  e o verso repete a frente. Coisas fotografadas de cima em ângulo (latas, panelas, aparelhos) são construídas livremente e são menos exatas; o que a
+  imagem não mostra fica em cores lisas.
+* **Tempo:** quase todo ele é o modelo escrevendo, cerca de dois minutos por modelo com `cut()` em um modelo local, e até um quarto de hora em uma construção livre. O asset guarda `agent/asset.py` (o script) e cada rodada
   em `agent/history.json`; a Biblioteca os mostra abaixo do preview 3D.
 
 ## Paralelismo adaptativo na GPU
