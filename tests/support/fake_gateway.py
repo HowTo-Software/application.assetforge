@@ -16,8 +16,15 @@ THING = {"subject": "red box", "subject_pt": "caixa vermelha", "kind": "prop", "
          "parts": ["lid"], "isolated_object": True, "confidence": 0.9}
 
 
+CUT = {"subject": "thing", "camera_around": 0, "camera_above": 0, "code": 'cut("all", 0.3, 0.05, material=mat("m", "#aa3311"))'}
+
+
 def answer(body: dict) -> str:
     text = json.dumps(body["messages"])
+    if "CURRENT SCRIPT:" in text:
+        return json.dumps({**CUT, "score": 8.5, "issues": ["none"]})
+    if "Write a Blender script" in text:
+        return json.dumps(CUT)
     if "one word" in text.lower() or "single word" in text.lower():
         return "red" if "image_url" in text else "ready"
     if '\\"subject_pt\\"' in text:

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   send `machines`.
 
 ### Fixed
+- Every AI agent job failed at the end: the API refused the script that the worker kept with the asset. It is in `agent/script.json` now.
 - NAS import: files left under the mount point of a NAS that is not mounted were offered as if they were on the NAS.
 - NAS import: a page opened while the NAS was off stayed disabled until it was reloaded.
 - Two runs of `add-nas-source.ps1` at the same time could delete each other's files on the host.

@@ -103,7 +103,7 @@ the asset. Choose **AI agent (Blender)** as the 3D AI in Hank Assets, or send `j
 * **Result:** light models, very close to the picture from the front: tools, clothes, animals, food. Seen from the side they are a rounded relief of the
   picture, and the back repeats the front. Things photographed from above at an angle (cans, pans, devices) are built freely and are less exact; what the
   picture does not show has plain colours.
-* **Time:** nearly all of it is the model writing, about two minutes for a model with `cut()` on a local one, and up to a quarter of an hour for a free build. The asset keeps `agent/asset.py` (the script) and every round
+* **Time:** nearly all of it is the model writing, about two minutes for a model with `cut()` on a local one, and up to a quarter of an hour for a free build. The asset keeps `agent/script.json` (the script) and every round
   in `agent/history.json`; the Library shows them under the 3D preview.
 
 ## Adaptive GPU parallelism
