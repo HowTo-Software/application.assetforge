@@ -31,3 +31,19 @@ def test_the_api_takes_every_delivered_file(tmp_path, outline):
     assert names >= {"model.glb", "thumbnail.png", "manifest.json", "validation.json", "agent/script.json", "agent/history.json"}
     assert all(validate_relative(name) for name in names)
     assert json.loads((tmp_path / "out/agent/script.json").read_text())["code"] == best.code
+
+@pytest.mark.parametrize(("left", "projected"), [(1000, True), (999, True), (900, False), (1001, False)])
+def test_a_double_face_does_not_cost_the_picture(tmp_path, monkeypatch, left, projected):
+    picture, model = tmp_path / "picture.png", tmp_path / "model.glb"
+    cutout = Image.new("RGBA", (64, 64))
+    cutout.paste((200, 90, 30, 255), (16, 16, 48, 48))
+    cutout.save(picture)
+    model.write_bytes(b"glb")
+    shop = object_pipeline.Workshop(tmp_path / "work", "blender", 10_000, 1, 10.0, size=8, samples=1)
+    monkeypatch.setattr(shop, "_blender", lambda *_: None)
+    monkeypatch.setattr(shop, "_measure", lambda *_: {"triangles": left, "validation": {"passed": True}})
+    monkeypatch.setattr(shop, "_render", lambda *_: [tmp_path / f"{name}.png" for name in object_pipeline.VIEWS])
+    best = object_pipeline.Round("", model, model, 1000, (1, 1, 1), "", [], (0.0, 0.0), {})
+    assert shop.project(best, picture) is projected
+    assert best.triangles == (left if projected else 1000)
+    assert (best.model != model) is projected

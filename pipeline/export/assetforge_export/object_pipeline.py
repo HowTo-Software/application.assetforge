@@ -157,12 +157,14 @@ class Workshop:
             shutil.copyfile(best.model, folder / "model.glb")
             self._blender(folder, "texture", "model.glb", "picture.png", *map(str, best.camera))
             found = self._measure(folder, "textured.glb")
-            if found["triangles"] != best.triangles:
-                return False
+            # Blender leaves out double faces when it loads the model again
+            if not best.triangles * 0.98 <= found["triangles"] <= best.triangles:
+                raise ValueError(f"{found['triangles']} triangles instead of {best.triangles}")
             best.thumbnail = self._render(folder, "textured.glb", best.camera)[VIEWS.index("three_quarter")]
-        except (OSError, ValueError, sandbox.LimitReached):
+        except (OSError, ValueError, sandbox.LimitReached) as exc:
+            log.warning("the picture could not be projected: %s", exc)
             return False
-        best.model, best.validation = folder / "textured.glb", found["validation"]
+        best.model, best.validation, best.triangles = folder / "textured.glb", found["validation"], int(found["triangles"])
         return True
 
 
@@ -295,7 +297,12 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
             tell(str(exc), "warning")
             break
     projected = outline is not None and shop.project(best, picture)
-    tell("a imagem foi projetada no modelo" if projected else "o modelo fica em cores lisas (a imagem não é um recorte)")
+    if projected:
+        tell("a imagem foi projetada no modelo")
+    elif outline is None:
+        tell("o modelo fica em cores lisas (a imagem não é um recorte)")
+    else:
+        tell("o modelo fica em cores lisas: não foi possível projetar a imagem", "warning")
     stage("agent_loop", "done", detail=f"melhor nota {best.score:.1f}/10 em {len(rounds)} rodada(s)")
     return _deliver(job, params, workdir / "out", rounds, best, target, sorted(models), projected, outline, stage)
 
