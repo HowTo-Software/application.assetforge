@@ -5,10 +5,12 @@ from __future__ import annotations
 import base64
 import json
 
+import numpy as np
 import pytest
 from assetforge_export import object_pipeline, sandbox
 from assetforge_export.object_pipeline import run_object_job
 from assetforge_validation.glb_checks import read_glb_json
+from assetforge_vision import llm_object
 from PIL import Image
 
 from test_blender_engine import _blender
@@ -90,6 +92,76 @@ def test_a_cut_out_picture_is_projected_onto_the_side_it_shows(blender, tmp_path
     front = Image.open(tmp_path / "out/thumbnail.png").convert("RGB")
     colours = {max("rgb", key=lambda c: p["rgb".index(c)]) for p in zip(*[iter(front.tobytes())] * 3, strict=True) if max(p) - min(p) > 60}
     assert colours == {"r", "g", "b"}  # the picture on the front, the plain material on the side
+
+
+def test_a_part_is_cut_out_of_the_outline_of_the_picture(blender, tmp_path):
+    cut_out = Image.new("RGBA", (300, 400), (0, 0, 0, 0))
+    cut_out.paste("#00ff00", (50, 50, 250, 150))  # a wide head on a narrow handle
+    cut_out.paste("#00ff00", (130, 150, 170, 350))
+    cut_out.save(tmp_path / "picture.png")
+    code = 'm = mat("m", "#ff0000")\ncut("head", 0.3, 0.04, z=(0.6, 1), edge=0, material=m)\ncut("handle", 0.3, 0.02, z=(0, 0.7), material=m)'
+    ai = Ai({"code": code, "camera_above": 0}, {"score": 9.5, "code": ""})
+    result = run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
+    assert "agent/outline.npy" in {f["name"] for f in result["files"]}
+    width, height, depth = result["manifest"]["dimensions_m"]
+    assert (width, height, depth) == pytest.approx((0.2, 0.3, 0.04), abs=0.006)
+    render = tmp_path / "render.png"
+    render.write_bytes(base64.b64decode(ai.asked[1]["renders_b64"][0]))
+    assert llm_object.outline_match((tmp_path / "picture.png").read_bytes(), render.read_bytes()) > 0.93
+
+
+def test_corners_that_only_touch_are_not_joined(blender, tmp_path):
+    import trimesh
+
+    outline = np.zeros((22, 22), np.float32)
+    outline[3:11, 3:11] = outline[11:19, 11:19] = 0.6  # two squares that meet in one point
+    made = object_pipeline.Workshop(tmp_path, blender, 10_000, 2, 60, size=32, samples=1, outline=outline).build('cut("a", 1, 0.1, edge=0)', (0, 0))
+    mesh = trimesh.load(made.model, force="mesh")
+    mesh.merge_vertices(merge_norm=True, merge_tex=True)
+    assert mesh.is_watertight and mesh.euler_number == 4  # two separate solids
+
+
+def test_a_review_that_fails_keeps_the_rounds_before_it(blender, tmp_path):
+    ai = Ai({"code": MUG}, {"score": 5, "code": PLATE})
+
+    def limited(body):
+        if not ai.answers:
+            raise object_pipeline.PipelineError("too long")
+        return ai(body)
+
+    run_object_job(job(), tmp_path, lambda e: None, limited, blender_bin=blender)
+    assert (tmp_path / "out/agent/asset.py").read_text() == MUG
+
+
+def test_the_rounds_go_on_until_the_best_one_is_good(blender, tmp_path):
+    ai, outlines = Ai({"code": MUG}, {"score": 7.8, "code": PLATE}, {"score": 7.5, "code": MUG}, {"score": 5, "code": ""}), iter([None, 0.4, 0.95, 0.5])
+    run_object_job(job(), tmp_path, lambda e: None, lambda body: {**ai(body), "outline_match": next(outlines)}, blender_bin=blender)
+    assert len(ai.asked) == 4  # the second round has the better outline, but the first one is the one to deliver
+
+
+def test_a_good_outline_ends_the_rounds(blender, tmp_path):
+    ai = Ai({"code": MUG}, {"score": 6, "code": PLATE}, {"score": 6.5, "code": PLATE}, {"score": 5, "code": MUG})
+    answers = iter([None, 0.95, 0.5])
+
+    def measured(body):
+        return {**ai(body), "outline_match": next(answers)}
+
+    run_object_job(job(), tmp_path, lambda e: None, measured, blender_bin=blender)
+    assert len(ai.asked) == 2  # 95% of the outline and 6 of 10 is enough, although the goal is 9
+
+
+def test_neighbouring_cuts_leave_no_seam(blender, tmp_path):
+    outline = np.pad(np.ones((72, 40), np.float32), 1)
+    shop = object_pipeline.Workshop(tmp_path, blender, 10_000, 2, 60, size=128, samples=2, outline=outline)
+    made = shop.build('m = mat("m", "#ffffff")\nfor n, z in (("a", (0.5, 1)), ("b", (0, 0.5))): cut(n, 1, 0.1, z=z, edge=0, material=m)', (0, 0))
+    column = [Image.open(made.views[0]).convert("RGB").getpixel((64, y))[0] for y in range(40, 90)]
+    assert max(column) - min(column) < 40
+
+
+def test_cut_needs_a_cut_out(blender, tmp_path):
+    ai = Ai({"code": 'cut("a", 1, 0.1)'}, {"code": MUG}, {"score": 9.5, "code": ""})
+    run_object_job(job(), tmp_path, lambda e: None, ai, blender_bin=blender)
+    assert "needs a cut-out picture" in ai.asked[1]["error"]
 
 
 def test_a_model_without_materials_shows_the_picture_only_where_it_was_taken(blender, tmp_path):

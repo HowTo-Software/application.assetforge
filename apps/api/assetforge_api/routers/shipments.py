@@ -146,7 +146,7 @@ def engines(db: Session = Depends(get_db)) -> dict[str, Any]:
         options.append({"id": key, **entry, "workers": sum(1 for w in workers if f"engine.{key}" in (w.capabilities or {}).get("features", [])),
                         "experimental": True, "commercial_status": "pending"})
     options.append({"id": shipment_import.OBJECT_AGENT, "label": "AI agent (Blender)", "views": ["front"],
-                    "workers": sum(1 for w in workers if "agent.object" in (w.capabilities or {}).get("features", []))})
+                    "workers": sum(1 for w in workers if "agent.object-cut" in (w.capabilities or {}).get("features", []))})
     online = [w for w in workers if w.kind == "nvidia"]
     machines = {m: sum(1 for w in online if machine_of(w) == m) for m in MACHINES}
     return {"items": options, "categories": list(CATEGORIES), "machines": machines}

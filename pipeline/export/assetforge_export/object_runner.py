@@ -9,6 +9,7 @@
 """
 
 import importlib.util
+import itertools
 import json
 import math
 import sys
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import bmesh  # type: ignore[import-not-found]
 import bpy  # type: ignore[import-not-found]
+import numpy as np
 from mathutils import Matrix, Vector  # type: ignore[import-not-found]
 
 VIEWS = {"three_quarter": (40, 22), "back": (200, 15)}  # degrees around and above; the front faces -Y in Blender
@@ -133,6 +135,84 @@ def plate(name, outline, thickness, location=(0, 0, 0), material=None, rotation=
     return _add(name, bm, material, location, rotation, False, bevel)
 
 
+CUTS = itertools.count()
+
+
+def cut(name, height, depth, z=(0.0, 1.0), x=(-9.0, 9.0), edge=None, material=None, location=(0, 0, 0)):
+    """A part of the real outline of the picture (``outline.npy``), with depth along Y. ``z`` and ``x`` select it, in units of the height."""
+    if not Path("outline.npy").is_file():
+        raise ValueError("cut() needs a cut-out picture, and this one has a background: use the other helpers")
+    grid = np.load("outline.npy", allow_pickle=False)  # how much of each point is inside, top row first
+    rows, columns = grid.shape
+    edge = depth / 2 if edge is None else edge
+    step = 1.0 / (rows - 3)  # one empty point around the outline
+    more = 1.5 * step  # neighbouring parts always overlap: no seam between them
+
+    def place(column, row):
+        return (column - (columns - 1) / 2) * step, 1 - (row - 1) * step
+
+    spots, faces = {}, []
+
+    def spot(key, column, row):
+        return spots.setdefault(key, (len(spots), column, row))[0]
+
+    for r in range(rows - 1):
+        for c in range(columns - 1):
+            cx, cz = place(c + 0.5, r + 0.5)
+            if not (x[0] - more <= cx <= x[1] + more and z[0] - more <= cz <= z[1] + more):
+                continue
+            ring = [(c, r), (c + 1, r), (c + 1, r + 1), (c, r + 1)]
+            face = []
+            for a, b in zip(ring, ring[1:] + ring[:1]):
+                va, vb = float(grid[a[1], a[0]]), float(grid[b[1], b[0]])
+                if va > 0.5:
+                    face.append(spot(a, *a))
+                if (va > 0.5) != (vb > 0.5):  # the outline crosses this side of the square
+                    t = (0.5 - va) / (vb - va)
+                    face.append(spot(tuple(sorted((a, b))), a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+            values = [float(grid[b, a]) for a, b in ring]
+            if len(face) == 6 and len({v > 0.5 for v in values[::2]}) == 1 and sum(values) <= 2:  # only two opposite corners are inside, and not their middle
+                first = 0 if values[0] > 0.5 else 1
+                faces += [[face[i - 1], face[i], face[(i + 1) % 6]] for i in (first, first + 3)]
+            elif len(face) > 2:
+                faces.append(face)
+    if not faces:
+        raise ValueError(f"cut {name!r}: nothing of the outline is in z {z}, x {x}")
+    flat = np.array([place(c, r) for _, c, r in spots.values()]) * height
+    border = []
+    for r in range(rows - 1):  # the whole outline, also where this part is cut off from the rest
+        for c in range(columns - 1):
+            for a, b in (((c, r), (c + 1, r)), ((c, r), (c, r + 1))):
+                va, vb = float(grid[a[1], a[0]]), float(grid[b[1], b[0]])
+                if (va > 0.5) != (vb > 0.5):
+                    t = (0.5 - va) / (vb - va)
+                    border.append(place(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    border = np.array(border) * height
+    inside = np.concatenate([np.sqrt(((part[:, None] - border[None]) ** 2).sum(2)).min(1) for part in np.array_split(flat, len(flat) // 500 + 1)])
+    half = np.full(len(flat), depth / 2) if edge <= 0 else depth / 2 * np.sqrt(1 - (1 - np.clip(inside / edge, 0, 1)) ** 2)
+    half[half < depth * 1e-3] = 0
+    half *= 1 + 0.01 * next(CUTS)  # two surfaces in exactly the same place, where parts overlap, would show as a black stripe
+    bm = bmesh.new()
+    front = [bm.verts.new((px, -h, pz)) for (px, pz), h in zip(flat, half)]
+    back = [f if h == 0 else bm.verts.new((px, h, pz)) for f, (px, pz), h in zip(front, flat, half)]
+    sides = {}
+    for face in faces:
+        bm.faces.new([front[i] for i in face])
+        mirrored = [back[i] for i in reversed(face)]
+        if any(half[i] > 0 for i in face):
+            bm.faces.new(mirrored)
+        for a, b in zip(face, face[1:] + face[:1]):
+            sides[(a, b)] = None
+    for a, b in sides:
+        if (b, a) not in sides:  # a border of this part: closed between front and back
+            wall = list(dict.fromkeys([front[b], front[a], back[a], back[b]]))
+            if len(wall) > 2:
+                bm.faces.new(wall)
+    obj = _add(name, bm, material, location, (0, 0, 0), True, 0)
+    obj.data.set_sharp_from_angle(angle=math.radians(50))
+    return obj
+
+
 def tube(name, points, radius, material=None, closed=False, segments=12):
     curve = bpy.data.curves.new(name, "CURVE")
     curve.dimensions, curve.bevel_resolution, curve.resolution_u, curve.use_fill_caps = "3D", max(1, segments // 4 - 1), 6, True
@@ -165,7 +245,7 @@ def tilt(degrees):
             obj.matrix_world = turn @ obj.matrix_world
 
 
-HELPERS = {f.__name__: f for f in (mat, box, lathe, plate, tube, blob, tilt)}
+HELPERS = {f.__name__: f for f in (mat, box, lathe, plate, cut, tube, blob, tilt)}
 
 
 # ------------------------------------------------------------------------------------------------ build
@@ -290,15 +370,16 @@ def texture(glb, picture, around, above):
         mesh.materials.append(mat("plain", "#8a8a8a"))
     mesh.materials.append(photo)
     slot, depsgraph = len(mesh.materials) - 1, bpy.context.evaluated_depsgraph_get()
-    eyes = [camera.location.copy()]
+    eyes, grazing = [camera.location.copy()], 0.12
     if abs(around) < 10 and abs(above) < 10:  # a thing photographed flat: its back looks like its front
         eyes.append(centre * 2 - eyes[0])
+        grazing = 0.02  # front and back meet at the edge: no plain stripe between them
     for face in mesh.polygons:
         middle = world @ face.center
         normal = (world.to_3x3() @ face.normal).normalized()
         points = [middle, *(middle.lerp(world @ mesh.vertices[i].co, 0.6) for i in face.vertices)]
         for eye in eyes:
-            if normal.dot((eye - middle).normalized()) < 0.12:
+            if normal.dot((eye - middle).normalized()) < grazing:
                 continue
             if any((hit := scene.ray_cast(depsgraph, eye, (p - eye).normalized()))[0] and (hit[1] - p).length < radius * 0.02 for p in points):
                 face.material_index = slot

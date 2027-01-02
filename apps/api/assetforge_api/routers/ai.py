@@ -180,7 +180,8 @@ async def worker_ai(job_id: str, body: WorkerAiIn, request: Request, worker: Wor
     system, version, how, match = llm_spec.SYSTEM, llm_spec.PROMPT_VERSION, {}, None
     if body.task.startswith("object_"):
         # answers are remembered per job: an interrupted one continues where it was, a new one is a new try
-        system, version, how = llm_object.SYSTEM, f"{llm_object.PROMPT_VERSION}:{job_id}", {"reasoning_effort": llm_object.REASONING, "timeout_s": OBJECT_TIMEOUT_S}
+        system, version, how = llm_object.SYSTEM, f"{llm_object.PROMPT_VERSION}:{job_id}", {
+            "max_tokens": llm_object.MAX_ANSWER, "reasoning_effort": llm_object.REASONING, "timeout_s": OBJECT_TIMEOUT_S}
         images, prompt, schema, match = await run_in_threadpool(_object_question, body, [data for data, _ in refs], settings)
     elif body.task == "spec":
         images = refs

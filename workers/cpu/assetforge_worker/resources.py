@@ -126,7 +126,7 @@ def capabilities(cfg: WorkerConfig, blender_bin: str | None, ai: dict | None = N
     if bver:
         features += ["blender", "agent.building"]  # cloud-AI agent: the AI is reached through the API, the worker builds + renders
         if object_pipeline.ready(blender_bin):
-            features.append("agent.object")
+            features += ["agent.object", "agent.object-cut"]  # -cut: its scripts may call cut()
         scripts = Path(__file__).resolve().parents[3] / "scripts/engines"
         if (scripts / "prepare_game.py").is_file():
             features.extend(("asset.prepare", "asset.prepare-density"))

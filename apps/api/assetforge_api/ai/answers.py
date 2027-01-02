@@ -99,7 +99,7 @@ def _retry_at(exc: gateway.GatewayError, now: datetime) -> datetime | None:
 
 def generate_json(db: Session, settings, task: str, system: str, prompt: str, images: list[tuple[bytes, str]], schema: dict, prompt_version: str,
                   job_id: str = "", **how: Any) -> AiAnswer:
-    """``how`` (``reasoning_effort``, ``timeout_s``) changes how long the model takes, not what was asked: it is not part of the cache key."""
+    """``how`` (``max_tokens``, ``reasoning_effort``, ``timeout_s``) changes how long the model takes, not what was asked: it is not part of the cache key."""
     model = settings.llm_gateway_vision_model
     key = cache_key(task, prompt_version, model, schema, images, prompt)
     if (hit := db.get(AiCache, key)) is not None:
@@ -113,7 +113,7 @@ def generate_json(db: Session, settings, task: str, system: str, prompt: str, im
         raise AiUnavailable(str(exc)) from exc
     except gateway.GatewayError as exc:
         record_failure(db, exc, model=model, task=task, job_id=job_id)
-        if isinstance(exc, gateway.RequestRejected):
+        if isinstance(exc, (gateway.RequestRejected, gateway.TooLong)):
             raise AiRejected(str(exc)) from exc
         raise AiUnavailable(str(exc), _retry_at(exc, utcnow())) from exc
     record(db, model=model, task=task, job_id=job_id, status="ok", reply=reply)

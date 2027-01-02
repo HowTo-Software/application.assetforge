@@ -97,9 +97,13 @@ the asset. Choose **AI agent (Blender)** as the 3D AI in Hank Assets, or send `j
 * **Pictures:** cut-outs (transparent background) work best. Their outline and colours are measured, and every render is compared with the real outline
   from the camera angle that the model estimated. In the end the picture itself is projected onto the model, so labels, rust and grain are real. With a
   background nothing can be measured or projected: the model judges by eye and the result has plain colours.
-* **Result:** clean, light models. Good for tools, containers and simple objects; weak for cloth, animals and people. The sides and back that the picture
-  does not show have plain colours; a thing photographed flat gets the picture on its back too.
-* **Time:** nearly all of it is the model writing, a few minutes per answer on a local one. The asset keeps `agent/asset.py` (the script) and every round
+* **Parts from the real outline:** for everything seen from its broad side the script calls `cut()`, which takes a part straight out of the outline of the
+  cut-out and gives it depth and a rounded rim. The AI only decides the parts, their depth and their materials. When the outline overlap is 92% and the
+  score 6 or better, no more rounds are asked for.
+* **Result:** light models, very close to the picture from the front: tools, clothes, animals, food. Seen from the side they are a rounded relief of the
+  picture, and the back repeats the front. Things photographed from above at an angle (cans, pans, devices) are built freely and are less exact; what the
+  picture does not show has plain colours.
+* **Time:** nearly all of it is the model writing, about two minutes for a model with `cut()` on a local one, and up to a quarter of an hour for a free build. The asset keeps `agent/asset.py` (the script) and every round
   in `agent/history.json`; the Library shows them under the 3D preview.
 
 ## Adaptive GPU parallelism

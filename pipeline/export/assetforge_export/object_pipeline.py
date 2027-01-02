@@ -25,6 +25,7 @@ from typing import Any
 import assetforge_contract
 import assetforge_procedural
 import assetforge_validation
+import numpy as np
 from assetforge_contract import AssetManifest, LodInfo, ObjectParams, ValidationCheck, ValidationReport
 from assetforge_vision import llm_object
 from PIL import Image
@@ -42,6 +43,8 @@ PACKAGES = [Path(package.__file__).parents[1] for package in (assetforge_validat
 VIEWS = ("reference", "three_quarter", "back")  # the first from where the reference picture was taken
 REPAIRS = 3  # scripts that fail to build, in a row, before the round is given up
 RENDER_SIZE, RENDER_SAMPLES = 512, 24
+# With an outline this close, more rounds cost minutes each and did not improve the model in the trials
+GOOD_OUTLINE, GOOD_SCORE = 0.92, 6.0
 
 
 @dataclass
@@ -82,8 +85,10 @@ def _tail(folder: Path) -> str:
 class Workshop:
     """Builds and renders one script at a time, each in a folder of its own. Everything that touches what a script made runs in the sandbox."""
 
-    def __init__(self, root: Path, blender: str, budget: int, threads: int, timeout: float, size: int, samples: int) -> None:
+    def __init__(self, root: Path, blender: str, budget: int, threads: int, timeout: float, size: int, samples: int,
+                 outline: np.ndarray | None = None) -> None:
         self.root, self.blender, self.budget, self.threads, self.timeout, self.size, self.samples = root, blender, budget, threads, timeout, size, samples
+        self.outline = outline  # of the picture, for the helper cut()
         self.count = 0
 
     def _folder(self) -> Path:
@@ -121,6 +126,8 @@ class Workshop:
             raise ValueError(problem)
         folder = self._folder()
         (folder / "asset.py").write_text(code, encoding="utf-8")
+        if self.outline is not None:
+            np.save(folder / "outline.npy", self.outline)
         try:
             self._blender(folder, "build", "asset.py", str(self.budget))
             report = _json(folder / "report.json")
@@ -211,7 +218,9 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
     if not sandbox.available():
         raise PipelineError("agent.object needs a Linux kernel with Landlock: without the sandbox no script of an AI is run")
     ai = ai or proxy_ai_call(emit)
-    shop = Workshop(workdir / "builds", blender, params.polygon_budget, max(1, threads), min(blender_timeout, 300.0), RENDER_SIZE, RENDER_SAMPLES)
+    picture = workdir / "picture.png"
+    outline = llm_object.outline_grid(picture.read_bytes()) if picture.is_file() else None
+    shop = Workshop(workdir / "builds", blender, params.polygon_budget, max(1, threads), min(blender_timeout, 300.0), RENDER_SIZE, RENDER_SAMPLES, outline)
     target = params.target_score if params.target_score is not None else 8.0
     corrections = params.max_iterations if params.max_iterations is not None else 3
     models: set[str] = set()
@@ -229,6 +238,16 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         tell(f"IA: {task} via {reply.get('provider')}/{reply.get('model')}{' (cache)' if reply.get('cached') else ''} tokens={reply.get('total_tokens', 0)}")
         return {**reply["data"], "outline": reply.get("outline_match") or 0.0} if isinstance(reply.get("data"), dict) else {}
 
+    def ask_again(task: str, **body: Any) -> dict:
+        """An answer that could not be used (too long, for example) gets one more try."""
+        try:
+            return ask(task, **body)
+        except QuotaWait:
+            raise
+        except PipelineError as exc:
+            tell(f"{exc}; nova tentativa", "warning")
+            return ask(task, **body)
+
     def build(answer: dict) -> Round:
         for attempt in range(1, REPAIRS + 1):
             code = str(answer.get("code") or "")
@@ -242,13 +261,21 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         raise PipelineError(f"the AI could not write a script that builds: {error[:600]}")
 
     stage("ai_code", "start")
-    current = build(ask("object_code", subject=params.subject or job["name"]))
+    current = build(ask_again("object_code", subject=params.subject or job["name"]))
     stage("ai_code", "done", detail=f"{current.triangles} triângulos")
 
     stage("agent_loop", "start")
     rounds: list[Round] = []
     while True:
-        review = ask("object_review", renders_b64=[base64.b64encode(v.read_bytes()).decode("ascii") for v in current.views], code=current.code, facts=current.facts)
+        try:
+            review = ask_again("object_review", renders_b64=[base64.b64encode(v.read_bytes()).decode("ascii") for v in current.views], code=current.code, facts=current.facts)
+        except QuotaWait:
+            raise
+        except PipelineError as exc:
+            if not rounds:
+                raise
+            tell(str(exc), "warning")  # the rounds before it are good enough to deliver
+            break
         try:
             current.score = min(10.0, max(0.0, float(review.get("score") or 0)))
         except (TypeError, ValueError):
@@ -257,7 +284,8 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         current.outline = float(review.get("outline") or 0.0)
         rounds.append(current)
         tell(f"rodada {len(rounds)}: nota {current.score:.1f}/10, contorno {current.outline:.0%}; {'; '.join(current.issues[:3])}")
-        if current.score >= target or len(rounds) > corrections:
+        best = max(rounds, key=lambda r: (r.score, r.outline))
+        if best.score >= target or (best.outline >= GOOD_OUTLINE and best.score >= GOOD_SCORE) or len(rounds) > corrections:
             break
         try:
             current = build(review)
@@ -266,21 +294,21 @@ def run_object_job(job: dict, workdir: Path, emit: Emit, ai: AiCall | None = Non
         except PipelineError as exc:  # a correction that never builds does not spoil the rounds before it
             tell(str(exc), "warning")
             break
-    best = max(rounds, key=lambda r: (r.score, r.outline))
-    picture = workdir / "picture.png"
-    projected = picture.is_file() and shop.project(best, picture)
+    projected = outline is not None and shop.project(best, picture)
     tell("a imagem foi projetada no modelo" if projected else "o modelo fica em cores lisas (a imagem não é um recorte)")
     stage("agent_loop", "done", detail=f"melhor nota {best.score:.1f}/10 em {len(rounds)} rodada(s)")
-    return _deliver(job, params, workdir / "out", rounds, best, target, sorted(models), projected, stage)
+    return _deliver(job, params, workdir / "out", rounds, best, target, sorted(models), projected, outline, stage)
 
 
 def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], best: Round, target: float, models: list[str], projected: bool,
-             stage: Callable[..., None]) -> dict:
+             outline: np.ndarray | None, stage: Callable[..., None]) -> dict:
     stage("validate_outputs", "start")
     (out / "agent").mkdir(parents=True)
     shutil.copyfile(best.model, out / "model.glb")
     shutil.copyfile(best.thumbnail, out / "thumbnail.png")
     (out / "agent" / "asset.py").write_text(best.code, encoding="utf-8")
+    if outline is not None:
+        np.save(out / "agent" / "outline.npy", outline)  # what cut() reads: with it the script can be run again
     history = []
     for n, r in enumerate(rounds):
         renders = []
@@ -299,7 +327,7 @@ def _deliver(job: dict, params: ObjectParams, out: Path, rounds: list[Round], be
     stage("validate_outputs", "done")
 
     stage("package", "start")
-    roles = {".glb": ("interchange", "glb"), ".png": ("preview", "png"), ".json": ("report", "json"), ".py": ("editable", "py")}
+    roles = {".glb": ("interchange", "glb"), ".png": ("preview", "png"), ".json": ("report", "json"), ".py": ("editable", "py"), ".npy": ("metadata", "npy")}
     files = [_file_entry(p, out, *roles[p.suffix]) for p in sorted(out.rglob("*")) if p.is_file()]
     x, y, z = best.size_m
     manifest = AssetManifest(

@@ -66,7 +66,7 @@ def requirements_for(job_type: str, formats: list[str], vram_mb: int = 7000, pro
         # cloud AI is reached through the API; the worker only needs Blender (build + review renders) and some CPU
         return {"features": ["agent.building", "blender"], "cpu_cores": 4, "ram_mb": 4096, "vram_mb": 0}
     if job_type == "agent.object":  # most of its time is spent waiting for the AI
-        return {"features": ["agent.object", "blender"], "cpu_cores": 4, "ram_mb": 5120, "vram_mb": 0}  # 4 GB in the sandbox (sandbox.MAX_MEMORY)
+        return {"features": ["agent.object", "agent.object-cut", "blender"], "cpu_cores": 4, "ram_mb": 5120, "vram_mb": 0}  # 4 GB in the sandbox (sandbox.MAX_MEMORY)
     if job_type.startswith("ai."):
         # generative jobs need a ComfyUI/Intel-GPU node, Blender for post-processing, and reserve VRAM
         return {"features": [job_type, "comfyui", "blender"], "cpu_cores": 2, "ram_mb": 8192, "vram_mb": vram_mb}

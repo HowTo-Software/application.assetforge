@@ -357,7 +357,7 @@ def test_contract_infers_the_tier_from_text_and_agrees_with_the_vision_package()
 def test_the_ai_agent_builds_a_shipment_on_cpu_workers(client, admin, make_worker):
     sid = create(client, admin, upload(client, admin, make_zip({"solo.png": archive_files()["solo.png"]})), engine="blender-agent", polygon_budget=0)
     wait_status(client, admin, sid, ("ready", "failed"))
-    worker = make_worker(features=("blender", "agent.object"))
+    worker = make_worker(features=("blender", "agent.object", "agent.object-cut"))
     agent = next(e for e in client.get("/api/v1/shipments/engines", headers=admin).json()["items"] if e["id"] == "blender-agent")
     assert agent["workers"] == 1
     assert client.post(f"/api/v1/shipments/{sid}/enqueue", headers=admin, json={}).json()["jobs_created"] == 1
